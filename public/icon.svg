@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bgGrad" cx="35%" cy="30%" r="80%">
+      <stop offset="0%" stop-color="#007D5C" />
+      <stop offset="100%" stop-color="#00523C" />
+    </radialGradient>
+    <radialGradient id="ballGrad" cx="35%" cy="30%" r="75%">
+      <stop offset="0%" stop-color="#FF4258" />
+      <stop offset="100%" stop-color="#D91B32" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)" />
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#F59E0B" stroke-width="10" opacity="0.85" />
+  <circle cx="256" cy="256" r="144" fill="url(#ballGrad)" />
+  <path
+    d="M172 152 C232 212, 280 300, 340 360"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="11"
+    stroke-linecap="round"
+    stroke-dasharray="16 14"
+    opacity="0.92"
+  />
+  <path
+    d="M150 174 C210 234, 258 322, 318 382"
+    fill="none"
+    stroke="#FDE68A"
+    stroke-width="8"
+    stroke-linecap="round"
+    stroke-dasharray="14 16"
+    opacity="0.9"
+  />
+</svg>

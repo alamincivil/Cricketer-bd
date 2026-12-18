@@ -1,0 +1,534 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateId(id) {
+      return id is string && id.size() == 10 && id.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'alamin.civil01966@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.role in ['super_admin', 'editor']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFormatStats(stats) {
+      return stats is map
+        && stats.keys().hasAll(['matches', 'runs', 'wickets'])
+        && stats.keys().hasOnly([
+          'matches', 'runs', 'wickets',
+          'battingAvg', 'strikeRate', 'highScore', 'hundreds', 'fifties',
+          'economy', 'fiveWickets', 'bestBowling'
+        ])
+        && stats.matches is int && stats.matches >= 0 && stats.matches <= 2000
+        && stats.runs is int && stats.runs >= 0 && stats.runs <= 50000
+        && stats.wickets is int && stats.wickets >= 0 && stats.wickets <= 2000
+        && (!('battingAvg' in stats) || (stats.battingAvg is number && stats.battingAvg >= 0 && stats.battingAvg <= 200))
+        && (!('strikeRate' in stats) || (stats.strikeRate is number && stats.strikeRate >= 0 && stats.strikeRate <= 500))
+        && (!('highScore' in stats) || (stats.highScore is string && stats.highScore.size() <= 16 && stats.highScore.matches('^([0-9]{1,3}\\*?)?$')))
+        && (!('hundreds' in stats) || (stats.hundreds is int && stats.hundreds >= 0 && stats.hundreds <= 200))
+        && (!('fifties' in stats) || (stats.fifties is int && stats.fifties >= 0 && stats.fifties <= 300))
+        && (!('economy' in stats) || (stats.economy is number && stats.economy >= 0 && stats.economy <= 36))
+        && (!('fiveWickets' in stats) || (stats.fiveWickets is int && stats.fiveWickets >= 0 && stats.fiveWickets <= 100))
+        && (!('bestBowling' in stats) || (stats.bestBowling is string && stats.bestBowling.size() <= 16 && stats.bestBowling.matches('^([0-9]{1,2}/[0-9]{1,3})?$')));
+    }
+
+    function isValidStatsSummary(stats) {
+      return stats is map
+        && stats.keys().hasOnly(['test', 'odi', 't20i'])
+        && (!('test' in stats) || isValidFormatStats(stats.test))
+        && (!('odi' in stats) || isValidFormatStats(stats.odi))
+        && (!('t20i' in stats) || isValidFormatStats(stats.t20i));
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'knownAs', 'dob', 'birthPlace', 'district',
+          'role', 'formats', 'eraTags', 'statsSummary', 'bioEn', 'bioBn',
+          'sourceUrls', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fullName', 'knownAs', 'dob', 'birthPlace', 'birthPlaceBn', 'district',
+          'role', 'division', 'formats', 'eraTags', 'statsSummary', 'bioEn', 'bioBn',
+          'achievementsEn', 'achievementsBn', 'awards', 'sourceUrls', 'imageUrl',
+          'featured', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.knownAs is string && data.knownAs.size() >= 1 && data.knownAs.size() <= 80
+        && data.dob is string && data.dob.size() <= 32
+        && data.birthPlace is string && data.birthPlace.size() <= 160
+        && (!('birthPlaceBn' in data) || (data.birthPlaceBn is string && data.birthPlaceBn.size() <= 160))
+        && data.district is string && data.district.size() <= 80
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 60
+        && (!('division' in data) || data.division in ['men', 'women', 'domestic'])
+        && data.formats is list && data.formats.size() <= 5 && (data.formats.size() == 0 || data.formats[0] is string)
+        && data.eraTags is list && data.eraTags.size() <= 10 && (data.eraTags.size() == 0 || data.eraTags[0] is string)
+        && isValidStatsSummary(data.statsSummary)
+        && data.bioEn is string && data.bioEn.size() <= 8000
+        && data.bioBn is string && data.bioBn.size() <= 8000
+        && data.sourceUrls is list && data.sourceUrls.size() <= 10 && (data.sourceUrls.size() == 0 || data.sourceUrls[0] is string)
+        && (!('achievementsEn' in data) || (data.achievementsEn is list && data.achievementsEn.size() <= 30 && (data.achievementsEn.size() == 0 || data.achievementsEn[0] is string)))
+        && (!('achievementsBn' in data) || (data.achievementsBn is list && data.achievementsBn.size() <= 30 && (data.achievementsBn.size() == 0 || data.achievementsBn[0] is string)))
+        && (!('awards' in data) || (data.awards is list && data.awards.size() <= 30 && (data.awards.size() == 0 || data.awards[0] is map)))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!('featured' in data) || data.featured is bool)
+        && (!('status' in data) || data.status in ['published', 'draft'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCaptain(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'format', 'tenure', 'matches', 'won', 'lost', 'drawn',
+          'winPercentage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'format', 'tenure', 'matches', 'won', 'lost', 'drawn',
+          'winPercentage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.format in ['Test', 'ODI', 'T20I']
+        && data.tenure is string && data.tenure.size() >= 1 && data.tenure.size() <= 40
+        && data.matches is int && data.matches >= 0 && data.matches <= 1000
+        && data.won is int && data.won >= 0 && data.won <= 1000
+        && data.lost is int && data.lost >= 0 && data.lost <= 1000
+        && data.drawn is int && data.drawn >= 0 && data.drawn <= 1000
+        && data.winPercentage is number && data.winPercentage >= 0 && data.winPercentage <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEra(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'decade', 'storyEn', 'eraTags', 'highlightPlayer',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'title', 'decade', 'storyEn', 'storyBn', 'eraTags', 'highlightPlayer',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.slug) && data.slug.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.decade is string && data.decade.size() >= 1 && data.decade.size() <= 40
+        && data.storyEn is string && data.storyEn.size() >= 1 && data.storyEn.size() <= 10000
+        && (!('storyBn' in data) || (data.storyBn is string && data.storyBn.size() <= 10000))
+        && data.eraTags is list && data.eraTags.size() <= 10 && (data.eraTags.size() == 0 || data.eraTags[0] is string)
+        && isValidId(data.highlightPlayer)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMilestone(data) {
+      return data.keys().hasAll([
+          'id', 'date', 'title', 'description', 'players', 'era',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'title', 'titleBn', 'description', 'descriptionBn', 'players', 'era',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('titleBn' in data) || (data.titleBn is string && data.titleBn.size() <= 160))
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
+        && (!('descriptionBn' in data) || (data.descriptionBn is string && data.descriptionBn.size() <= 2000))
+        && data.players is list && data.players.size() <= 20 && (data.players.size() == 0 || data.players[0] is string)
+        && data.era in ['pioneers', 'golden-era', 'modern-stars']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuizQuestion(data) {
+      return data.keys().hasAll(['id', 'question', 'options', 'answer', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'question', 'questionBn', 'options', 'optionsBn', 'answer',
+          'category', 'explanationEn', 'explanationBn', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.question is string && data.question.size() >= 5 && data.question.size() <= 400
+        && (!('questionBn' in data) || (data.questionBn is string && data.questionBn.size() <= 400))
+        && data.options is list && data.options.size() == 4 && data.options[0] is string
+        && (!('optionsBn' in data) || (
+          data.optionsBn is list
+          && data.optionsBn.size() == 4
+          && data.optionsBn[0] is string && data.optionsBn[0].size() <= 200
+          && data.optionsBn[1] is string && data.optionsBn[1].size() <= 200
+          && data.optionsBn[2] is string && data.optionsBn[2].size() <= 200
+          && data.optionsBn[3] is string && data.optionsBn[3].size() <= 200
+        ))
+        && data.answer is string && data.answer.size() >= 1 && data.answer.size() <= 200
+        && (!('category' in data) || data.category in ['world-cups', 'womens-tigers', 'test-history', 'captains'])
+        && (!('explanationEn' in data) || (data.explanationEn is string && data.explanationEn.size() <= 600))
+        && (!('explanationBn' in data) || (data.explanationBn is string && data.explanationBn.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogMeta(data) {
+      return data.keys().hasAll(['version', 'updatedAt'])
+        && data.keys().hasOnly(['version', 'updatedBy', 'updatedAt'])
+        && data.version is int && data.version >= 1
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 200))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalyticsDailyShape(data) {
+      return data.keys().hasAll([
+          'date', 'totalViews', 'pageViews', 'playerViews', 'searches',
+          'zeroSearches', 'comparisons', 'quizStarts', 'quizCompletes',
+          'quizScoreSum', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'date', 'totalViews', 'pageViews', 'playerViews', 'searches',
+          'zeroSearches', 'comparisons', 'quizStarts', 'quizCompletes',
+          'quizScoreSum', 'mapClicks', 'districtClicks', 'dreamXiShares',
+          'statCardDownloads', 'createdAt', 'updatedAt'
+        ])
+        && isValidDateId(data.date)
+        && data.totalViews is int && data.totalViews >= 0
+        && data.pageViews is map
+        && data.pageViews.size() <= 20
+        && data.pageViews.keys().hasOnly([
+          'home', 'players', 'player_detail', 'captains', 'leaders',
+          'compare', 'milestones', 'tournaments', 'venues', 'districts', 'era',
+          'quiz', 'fanzone', 'about'
+        ])
+        && data.playerViews is map && data.playerViews.size() <= 200
+        && data.searches is map && data.searches.size() <= 150
+        && data.zeroSearches is map && data.zeroSearches.size() <= 150
+        && data.comparisons is int && data.comparisons >= 0
+        && data.quizStarts is int && data.quizStarts >= 0
+        && data.quizCompletes is int && data.quizCompletes >= 0
+        && data.quizScoreSum is int && data.quizScoreSum >= 0
+        && (!('mapClicks' in data) || (data.mapClicks is int && data.mapClicks >= 0))
+        && (!('districtClicks' in data) || (data.districtClicks is map && data.districtClicks.size() <= 80))
+        && (!('dreamXiShares' in data) || (data.dreamXiShares is int && data.dreamXiShares >= 0))
+        && (!('statCardDownloads' in data) || (data.statCardDownloads is int && data.statCardDownloads >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalyticsDailyCreate(data) {
+      return isValidAnalyticsDailyShape(data)
+        && data.totalViews <= 2
+        && data.pageViews.size() <= 2
+        && data.playerViews.size() <= 2
+        && data.searches.size() <= 2
+        && data.zeroSearches.size() <= 2
+        && data.comparisons <= 1
+        && data.quizStarts <= 1
+        && data.quizCompletes <= 1
+        && data.quizScoreSum <= 200
+        && (!('mapClicks' in data) || data.mapClicks <= 1)
+        && (!('districtClicks' in data) || data.districtClicks.size() <= 2)
+        && (!('dreamXiShares' in data) || data.dreamXiShares <= 1)
+        && (!('statCardDownloads' in data) || data.statCardDownloads <= 1);
+    }
+
+    function isValidAnalyticsDailyUpdate(data, oldData) {
+      return isValidAnalyticsDailyShape(data)
+        && data.totalViews >= oldData.totalViews && data.totalViews <= oldData.totalViews + 5
+        && data.comparisons >= oldData.comparisons && data.comparisons <= oldData.comparisons + 2
+        && data.quizStarts >= oldData.quizStarts && data.quizStarts <= oldData.quizStarts + 2
+        && data.quizCompletes >= oldData.quizCompletes && data.quizCompletes <= oldData.quizCompletes + 2
+        && data.quizScoreSum >= oldData.quizScoreSum && data.quizScoreSum <= oldData.quizScoreSum + 200
+        && (!('mapClicks' in data) || (!('mapClicks' in oldData) ? data.mapClicks <= 2 : (data.mapClicks >= oldData.mapClicks && data.mapClicks <= oldData.mapClicks + 2)))
+        && (!('dreamXiShares' in data) || (!('dreamXiShares' in oldData) ? data.dreamXiShares <= 2 : (data.dreamXiShares >= oldData.dreamXiShares && data.dreamXiShares <= oldData.dreamXiShares + 2)))
+        && (!('statCardDownloads' in data) || (!('statCardDownloads' in oldData) ? data.statCardDownloads <= 2 : (data.statCardDownloads >= oldData.statCardDownloads && data.statCardDownloads <= oldData.statCardDownloads + 2)));
+    }
+
+    function isValidCorrectionOptionalFields(data) {
+      return (!('playerId' in data) || isValidId(data.playerId))
+        && (!('playerName' in data) || (data.playerName is string && data.playerName.size() <= 120))
+        && (!('pagePath' in data) || (data.pagePath is string && data.pagePath.size() <= 200))
+        && (!('reporterName' in data) || (data.reporterName is string && data.reporterName.size() <= 80))
+        && (!('reporterContact' in data) || (data.reporterContact is string && data.reporterContact.size() <= 160));
+    }
+
+    function isValidCorrectionCreate(data) {
+      return data.keys().hasAll(['id', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'category', 'message', 'status',
+          'playerId', 'playerName', 'pagePath', 'reporterName', 'reporterContact',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.category in ['player_stats', 'player_bio', 'missing_player', 'contributor', 'other']
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 1500
+        && data.status == 'pending'
+        && isValidCorrectionOptionalFields(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCorrectionUpdate(data) {
+      return data.keys().hasAll(['id', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'category', 'message', 'status',
+          'playerId', 'playerName', 'pagePath', 'reporterName', 'reporterContact',
+          'adminNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.category in ['player_stats', 'player_bio', 'missing_player', 'contributor', 'other']
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 1500
+        && data.status in ['pending', 'reviewed', 'resolved', 'dismissed']
+        && isValidCorrectionOptionalFields(data)
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 1000))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // Startup connection test document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Catalog cache version sentinel
+    match /meta/{docId} {
+      allow get: if docId == 'catalog';
+      allow create: if isAdmin()
+        && docId == 'catalog'
+        && isValidCatalogMeta(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && docId == 'catalog'
+        && isValidCatalogMeta(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['version', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && docId == 'catalog';
+    }
+
+    // Admins RBAC collection
+    match /admins/{userId} {
+      allow get: if isAdmin() || (isVerifiedUser() && request.auth.uid == userId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdmin(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidAdmin(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Players collection
+    match /players/{playerId} {
+      allow get: if isValidId(playerId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(playerId)
+        && isValidPlayer(incoming())
+        && incoming().id == playerId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(playerId)
+        && isValidPlayer(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'knownAs', 'dob', 'birthPlace', 'birthPlaceBn', 'district',
+          'role', 'division', 'formats', 'eraTags', 'statsSummary', 'bioEn', 'bioBn',
+          'achievementsEn', 'achievementsBn', 'awards', 'sourceUrls', 'imageUrl',
+          'featured', 'status', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(playerId);
+    }
+
+    // Captains collection
+    match /captains/{captainDocId} {
+      allow get: if isValidId(captainDocId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(captainDocId)
+        && isValidCaptain(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(captainDocId)
+        && isValidCaptain(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'format', 'tenure', 'matches', 'won', 'lost', 'drawn',
+          'winPercentage', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(captainDocId);
+    }
+
+    // Eras collection
+    match /eras/{eraSlug} {
+      allow get: if isValidId(eraSlug);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(eraSlug)
+        && isValidEra(incoming())
+        && incoming().slug == eraSlug
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(eraSlug)
+        && isValidEra(incoming())
+        && incoming().slug == existing().slug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'decade', 'storyEn', 'storyBn', 'eraTags', 'highlightPlayer', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(eraSlug);
+    }
+
+    // Milestones collection
+    match /milestones/{milestoneId} {
+      allow get: if isValidId(milestoneId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(milestoneId)
+        && isValidMilestone(incoming())
+        && incoming().id == milestoneId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(milestoneId)
+        && isValidMilestone(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'title', 'titleBn', 'description', 'descriptionBn', 'players', 'era', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(milestoneId);
+    }
+
+    // Quiz Questions collection
+    match /quizQuestions/{questionId} {
+      allow get: if isValidId(questionId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(questionId)
+        && isValidQuizQuestion(incoming())
+        && incoming().id == questionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(questionId)
+        && isValidQuizQuestion(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'question', 'questionBn', 'options', 'optionsBn', 'answer',
+          'category', 'explanationEn', 'explanationBn', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(questionId);
+    }
+
+    // Daily Aggregated Analytics (Private reads to Admin; strictly bounded increments)
+    match /analyticsDaily/{dateId} {
+      allow get: if isAdmin() && isValidDateId(dateId);
+      allow list: if isAdmin();
+      allow create: if isValidDateId(dateId)
+        && isValidAnalyticsDailyCreate(incoming())
+        && incoming().date == dateId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDateId(dateId)
+        && isValidAnalyticsDailyUpdate(incoming(), existing())
+        && incoming().date == existing().date
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalViews', 'pageViews', 'playerViews', 'searches', 'zeroSearches',
+          'comparisons', 'quizStarts', 'quizCompletes', 'quizScoreSum',
+          'mapClicks', 'districtClicks', 'dreamXiShares', 'statCardDownloads',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidDateId(dateId);
+    }
+
+    // Community Corrections & Contributor Inbox (Public create-only; Admin read/moderate/delete)
+    match /corrections/{correctionId} {
+      allow get: if isAdmin() && isValidId(correctionId);
+      allow list: if isAdmin();
+      allow create: if isValidId(correctionId)
+        && isValidCorrectionCreate(incoming())
+        && incoming().id == correctionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(correctionId)
+        && isValidCorrectionUpdate(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNote', 'reviewedBy', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(correctionId);
+    }
+  }
+}

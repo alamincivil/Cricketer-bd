@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 
@@ -15,22 +15,26 @@ interface AnalyticsProps {
 export default function Analytics({ children, event, params }: AnalyticsProps) {
   const location = useLocation();
   const { track } = useTrackEvent();
+  const paramsKey = JSON.stringify(params ?? null);
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
 
-  // Track page views on route change
+  // Track page views on route change when acting as global route tracker (no custom event prop)
   useEffect(() => {
+    if (event !== undefined) return;
     track('page_view', {
       page_path: location.pathname,
       page_title: document.title,
       page_location: window.location.href,
     });
-  }, [location.pathname, track]);
+  }, [location.pathname, event, track]);
 
-  // Track custom event if provided
+  // Track custom event only when event name or serialized params actually change
   useEffect(() => {
     if (event) {
-      track(event, params);
+      track(event, paramsRef.current);
     }
-  }, [event, params, track]);
+  }, [event, paramsKey, track]);
 
   return <>{children}</>;
 }

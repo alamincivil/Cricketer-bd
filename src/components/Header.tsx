@@ -1,75 +1,308 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, Trophy, Heart } from 'lucide-react';
+import { Menu, X, Trophy, Heart, ChevronDown, Search } from 'lucide-react';
 import { useFavorites } from '../hooks/useFavorites';
+import { useLanguage } from '../contexts/LanguageContext';
+import { formatNumber } from '../i18n/translations';
+import LanguageToggle from './LanguageToggle';
+import ThemeToggle from './ThemeToggle';
+import PWAInstallButton from './PWAInstallButton';
+import CommandPalette from './CommandPalette';
 
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const location = useLocation();
   const { favoriteIds } = useFavorites();
+  const { lang, t } = useLanguage();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
 
-  const navLinks = [
-    { name: 'Home', path: '/' },
-    { name: 'Players', path: '/players' },
-    { name: 'Captains', path: '/captains' },
-    { name: 'Leaders', path: '/leaders' },
-    { name: 'Compare', path: '/compare' },
-    { name: 'Quiz', path: '/quiz' },
-    { name: 'Fan Zone', path: '/fanzone' },
-    { name: 'About', path: '/about' },
+  useEffect(() => {
+    setIsMenuOpen(false);
+    setIsMoreOpen(false);
+    setIsSearchOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const handleGlobalShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsMenuOpen(false);
+        setIsMoreOpen(false);
+        setIsSearchOpen((prev) => !prev);
+        return;
+      }
+
+      if (
+        event.key === '/' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !isSearchOpen
+      ) {
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setIsMenuOpen(false);
+        setIsMoreOpen(false);
+        setIsSearchOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, [isSearchOpen]);
+
+  useEffect(() => {
+    if (!isMenuOpen && !isMoreOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (isMoreOpen) setIsMoreOpen(false);
+        if (isMenuOpen) {
+          setIsMenuOpen(false);
+          menuButtonRef.current?.focus();
+        }
+      }
+    };
+    const handleClickOutside = (event: MouseEvent) => {
+      if (isMoreOpen && moreRef.current && !moreRef.current.contains(event.target as Node)) {
+        setIsMoreOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isMenuOpen, isMoreOpen]);
+
+  const primaryDesktopLinks = [
+    { name: t.nav.players, path: '/players' },
+    { name: t.nav.captains, path: '/captains' },
+    { name: t.nav.leaders, path: '/leaders' },
+    { name: t.nav.compare, path: '/compare' },
   ];
 
-  const isActive = (path: string) => location.pathname === path;
+  const moreLinks = [
+    { name: t.nav.milestones, path: '/milestones' },
+    { name: t.nav.tournaments, path: '/tournaments' },
+    { name: t.nav.venues, path: '/venues' },
+    { name: t.nav.districts, path: '/districts' },
+    { name: t.nav.quiz, path: '/quiz' },
+    { name: t.nav.about, path: '/about' },
+  ];
+
+  const mobileNavLinks = [
+    { name: t.nav.home, path: '/' },
+    { name: t.nav.players, path: '/players' },
+    { name: t.nav.captains, path: '/captains' },
+    { name: t.nav.leaders, path: '/leaders' },
+    { name: t.nav.milestones, path: '/milestones' },
+    { name: t.nav.tournaments, path: '/tournaments' },
+    { name: t.nav.venues, path: '/venues' },
+    { name: t.nav.districts, path: '/districts' },
+    { name: t.nav.compare, path: '/compare' },
+    { name: t.nav.quiz, path: '/quiz' },
+    { name: t.nav.fanZone, path: '/fanzone' },
+    { name: t.nav.about, path: '/about' },
+  ];
+
+  const isActive = (path: string) => {
+    if (path === '/') return location.pathname === '/';
+    return location.pathname === path || location.pathname.startsWith(`${path}/`);
+  };
+
+  const isMoreSectionActive = moreLinks.some((link) => isActive(link.path));
+  const isFanZoneActive = isActive('/fanzone');
 
   return (
-    <header className="bg-flag-500 text-white shadow-lg sticky top-0 z-50">
+    <header className="bg-flag-500 dark:bg-[#043628] dark:border-b dark:border-emerald-950/80 text-white shadow-lg sticky top-0 z-50 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16 items-center">
-          <div className="flex items-center">
-            <Link to="/" className="flex items-center space-x-2 group">
+        <div className="flex justify-between h-16 items-center gap-6">
+          {/* Zone 1: Brand */}
+          <div className="flex items-center shrink-0">
+            <Link to="/" className="flex items-center space-x-2 group rounded-lg px-1">
               <div className="bg-flag-red-500 p-1.5 rounded-full group-hover:scale-110 transition-transform">
-                <Trophy className="w-6 h-6 text-flag-gold-400" />
+                <Trophy className="w-6 h-6 text-flag-gold-400" aria-hidden="true" />
               </div>
-              <span className="text-xl font-bold tracking-tight">Cricketer.bd</span>
+              <span className="text-xl font-bold tracking-tight whitespace-nowrap">Cricketer.bd</span>
             </Link>
           </div>
 
-          {/* Favorites Badge (Desktop) */}
-          <div className="hidden md:flex items-center ml-auto mr-8">
-            <div className="flex items-center space-x-1.5 bg-white/10 px-3 py-1.5 rounded-full border border-white/20">
-              <Heart className={`w-4 h-4 ${favoriteIds.length > 0 ? 'fill-flag-red-500 text-flag-red-500' : 'text-white'}`} />
-              <span className="text-xs font-bold">{favoriteIds.length}</span>
-            </div>
-          </div>
+          {/* Zone 2: Desktop Navigation (concise 5-item bar to prevent lg: crowding) */}
+          <nav
+            aria-label={t.a11y.mainNavLabel}
+            className="hidden lg:flex items-center gap-6 xl:gap-8"
+          >
+            {primaryDesktopLinks.map((link) => {
+              const active = isActive(link.path);
+              return (
+                <Link
+                  key={link.path}
+                  to={link.path}
+                  aria-current={active ? 'page' : undefined}
+                  className={`text-sm font-medium transition-colors hover:text-flag-gold-400 whitespace-nowrap shrink-0 py-1 rounded-sm ${
+                    active
+                      ? 'text-flag-gold-400 border-b-2 border-flag-gold-400'
+                      : 'text-white'
+                  }`}
+                >
+                  {link.name}
+                </Link>
+              );
+            })}
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex space-x-8">
-            {navLinks.map((link) => (
-              <Link
-                key={link.path}
-                to={link.path}
-                className={`text-sm font-medium transition-colors hover:text-flag-gold-400 flex items-center gap-1.5 ${
-                  isActive(link.path) ? 'text-flag-gold-400 border-b-2 border-flag-gold-400' : 'text-white'
+            <div className="relative" ref={moreRef}>
+              <button
+                type="button"
+                onClick={() => setIsMoreOpen((prev) => !prev)}
+                aria-expanded={isMoreOpen}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1 text-sm font-medium transition-colors hover:text-flag-gold-400 whitespace-nowrap shrink-0 py-1 rounded-sm cursor-pointer ${
+                  isMoreSectionActive
+                    ? 'text-flag-gold-400 border-b-2 border-flag-gold-400'
+                    : 'text-white'
                 }`}
               >
-                <span>{link.name}</span>
-                {link.path === '/fanzone' && favoriteIds.length > 0 && (
-                  <span className="flex items-center gap-1 bg-flag-red-500 text-[10px] px-1.5 py-0.5 rounded-full text-white animate-pulse">
-                    <Heart className="w-2 h-2 fill-white" />
-                    {favoriteIds.length}
-                  </span>
-                )}
-              </Link>
-            ))}
+                <span>{t.nav.more}</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    isMoreOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {isMoreOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-xl shadow-xl border border-gray-100 dark:border-slate-800 py-1.5 z-50"
+                >
+                  {moreLinks.map((link) => {
+                    const active = isActive(link.path);
+                    return (
+                      <Link
+                        key={link.path}
+                        to={link.path}
+                        role="menuitem"
+                        aria-current={active ? 'page' : undefined}
+                        className={`block px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-flag-50 dark:bg-emerald-950/60 text-flag-500 dark:text-emerald-400 font-semibold'
+                            : 'text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-flag-500 dark:hover:text-emerald-400'
+                        }`}
+                      >
+                        {link.name}
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </nav>
 
-          {/* Mobile menu button */}
-          <div className="md:hidden flex items-center">
+          {/* Zone 3: Desktop Actions */}
+          <div className="hidden lg:flex items-center gap-2.5 shrink-0">
             <button
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="inline-flex items-center justify-center p-2 rounded-md hover:bg-flag-600 focus:outline-none"
+              type="button"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label={t.quickSearch.openAria}
+              aria-keyshortcuts="Control+K Meta+K"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline">{t.quickSearch.buttonLabel}</span>
+              <kbd className="hidden xl:inline font-mono text-[10px] text-white/75 border-l border-white/20 pl-1.5">
+                ⌘K
+              </kbd>
+            </button>
+            <Link
+              to="/fanzone"
+              aria-current={isFanZoneActive ? 'page' : undefined}
+              aria-label={t.nav.openFanZone}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                isFanZoneActive
+                  ? 'bg-flag-gold-400 text-gray-950 border-flag-gold-300'
+                  : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+              }`}
+            >
+              <Heart
+                aria-hidden="true"
+                className={`w-3.5 h-3.5 ${
+                  favoriteIds.length > 0
+                    ? 'fill-flag-red-500 text-flag-red-500'
+                    : isFanZoneActive
+                      ? 'text-gray-950'
+                      : 'text-white'
+                }`}
+              />
+              <span>{t.nav.fanZone}</span>
+              {favoriteIds.length > 0 && (
+                <span className="bg-flag-red-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+                  {formatNumber(favoriteIds.length, lang)}
+                </span>
+              )}
+            </Link>
+            <PWAInstallButton variant="header" compact />
+            <ThemeToggle variant="header" compact />
+            <LanguageToggle variant="header" />
+          </div>
+
+          {/* Mobile / Tablet Quick Actions */}
+          <div className="lg:hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setIsMenuOpen(false);
+                setIsSearchOpen(true);
+              }}
+              aria-label={t.quickSearch.openAria}
+              className="inline-flex items-center justify-center p-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white transition-colors cursor-pointer"
+            >
+              <Search className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <ThemeToggle variant="header" compact />
+            <PWAInstallButton variant="header" compact />
+            <LanguageToggle variant="header" compact />
+            <Link
+              to="/fanzone"
+              onClick={() => setIsMenuOpen(false)}
+              className="flex items-center space-x-1.5 bg-white/10 px-2.5 py-1.5 rounded-full border border-white/20 text-xs font-bold tabular-nums"
+              aria-label={t.nav.openFanZone}
+            >
+              <Heart
+                aria-hidden="true"
+                className={`w-4 h-4 ${
+                  favoriteIds.length > 0 ? 'fill-flag-red-500 text-flag-red-500' : 'text-white'
+                }`}
+              />
+              <span>{formatNumber(favoriteIds.length, lang)}</span>
+            </Link>
+            <button
+              ref={menuButtonRef}
+              type="button"
+              onClick={() => setIsMenuOpen(!isMenuOpen)}
+              aria-expanded={isMenuOpen}
+              aria-controls="mobile-primary-nav"
+              className="inline-flex items-center justify-center p-2 rounded-md hover:bg-flag-600"
+              aria-label={isMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
+            >
+              {isMenuOpen ? (
+                <X className="w-6 h-6" aria-hidden="true" />
+              ) : (
+                <Menu className="w-6 h-6" aria-hidden="true" />
+              )}
             </button>
           </div>
         </div>
@@ -77,38 +310,41 @@ export default function Header() {
 
       {/* Mobile Navigation */}
       {isMenuOpen && (
-        <div className="md:hidden bg-flag-600 border-t border-flag-500">
-          <div className="px-4 py-3 flex items-center justify-between border-b border-flag-500/50">
-            <span className="text-xs font-bold uppercase tracking-widest text-white/60">Your Favorites</span>
-            <div className="flex items-center space-x-2">
-              <Heart className={`w-4 h-4 ${favoriteIds.length > 0 ? 'fill-flag-red-500 text-flag-red-500' : 'text-white'}`} />
-              <span className="text-sm font-bold">{favoriteIds.length}</span>
-            </div>
-          </div>
+        <nav
+          id="mobile-primary-nav"
+          aria-label={t.a11y.mobileNavLabel}
+          className="lg:hidden bg-flag-600 dark:bg-slate-900 border-t border-flag-500 dark:border-slate-800"
+        >
           <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
-            {navLinks.map((link) => (
-              <Link
-                key={link.path}
-                to={link.path}
-                onClick={() => setIsMenuOpen(false)}
-                className={`flex items-center justify-between px-3 py-2 rounded-md text-base font-medium ${
-                  isActive(link.path)
-                    ? 'bg-flag-500 text-flag-gold-400'
-                    : 'text-white hover:bg-flag-500'
-                }`}
-              >
-                <span>{link.name}</span>
-                {link.path === '/fanzone' && favoriteIds.length > 0 && (
-                  <span className="flex items-center gap-1 bg-flag-red-500 text-[10px] px-2 py-1 rounded-full text-white">
-                    <Heart className="w-2.5 h-2.5 fill-white" />
-                    {favoriteIds.length}
-                  </span>
-                )}
-              </Link>
-            ))}
+            {mobileNavLinks.map((link) => {
+              const active = isActive(link.path);
+              return (
+                <Link
+                  key={link.path}
+                  to={link.path}
+                  onClick={() => setIsMenuOpen(false)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex items-center justify-between px-3 py-2 rounded-md text-base font-medium ${
+                    active
+                      ? 'bg-flag-500 text-flag-gold-400'
+                      : 'text-white hover:bg-flag-500'
+                  }`}
+                >
+                  <span>{link.name}</span>
+                  {link.path === '/fanzone' && favoriteIds.length > 0 && (
+                    <span className="flex items-center gap-1 bg-flag-red-500 text-[10px] px-2 py-1 rounded-full text-white tabular-nums">
+                      <Heart className="w-2.5 h-2.5 fill-white" aria-hidden="true" />
+                      {formatNumber(favoriteIds.length, lang)}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
           </div>
-        </div>
+        </nav>
       )}
+
+      <CommandPalette isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </header>
   );
 }

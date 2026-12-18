@@ -8,7 +8,7 @@
     "won": 0,
     "lost": 6,
     "drawn": 1,
-    "winPercentage": 0.00
+    "winPercentage": 0
   },
   {
     "id": "khaled-mashud",
@@ -19,7 +19,7 @@
     "won": 0,
     "lost": 12,
     "drawn": 0,
-    "winPercentage": 0.00
+    "winPercentage": 0
   },
   {
     "id": "habibul-bashar",
@@ -41,7 +41,7 @@
     "won": 0,
     "lost": 12,
     "drawn": 1,
-    "winPercentage": 0.00
+    "winPercentage": 0
   },
   {
     "id": "mashrafe-mortaza",
@@ -52,7 +52,7 @@
     "won": 1,
     "lost": 0,
     "drawn": 0,
-    "winPercentage": 100.00
+    "winPercentage": 100
   },
   {
     "id": "shakib-al-hasan",
@@ -77,7 +77,7 @@
     "winPercentage": 20.58
   },
   {
-    "id": "mahmudullah",
+    "id": "mahmudullah-riyad",
     "name": "Mahmudullah",
     "format": "Test",
     "tenure": "2018-2021",
@@ -103,11 +103,11 @@
     "name": "Najmul Hossain Shanto",
     "format": "Test",
     "tenure": "2023-Present",
-    "matches": 4,
-    "won": 2,
-    "lost": 2,
-    "drawn": 0,
-    "winPercentage": 50.00
+    "matches": 21,
+    "won": 9,
+    "lost": 11,
+    "drawn": 1,
+    "winPercentage": 42.86
   },
   {
     "id": "akram-khan",
@@ -129,7 +129,7 @@
     "won": 2,
     "lost": 14,
     "drawn": 0,
-    "winPercentage": 12.50
+    "winPercentage": 12.5
   },
   {
     "id": "naimur-rahman",
@@ -140,7 +140,7 @@
     "won": 0,
     "lost": 4,
     "drawn": 0,
-    "winPercentage": 0.00
+    "winPercentage": 0
   },
   {
     "id": "khaled-mashud",
@@ -180,11 +180,11 @@
     "name": "Shakib Al Hasan",
     "format": "ODI",
     "tenure": "2009-2023",
-    "matches": 52,
-    "won": 23,
-    "lost": 29,
-    "drawn": 0,
-    "winPercentage": 44.23
+    "matches": 62,
+    "won": 27,
+    "lost": 34,
+    "drawn": 1,
+    "winPercentage": 43.55
   },
   {
     "id": "mashrafe-mortaza",
@@ -223,12 +223,12 @@
     "id": "najmul-hossain-shanto",
     "name": "Najmul Hossain Shanto",
     "format": "ODI",
-    "tenure": "2023-Present",
-    "matches": 11,
-    "won": 3,
-    "lost": 8,
+    "tenure": "2023-2025",
+    "matches": 13,
+    "won": 4,
+    "lost": 9,
     "drawn": 0,
-    "winPercentage": 27.27
+    "winPercentage": 30.77
   },
   {
     "id": "mashrafe-mortaza",
@@ -253,7 +253,7 @@
     "winPercentage": 41.02
   },
   {
-    "id": "mahmudullah",
+    "id": "mahmudullah-riyad",
     "name": "Mahmudullah",
     "format": "T20I",
     "tenure": "2018-2022",
@@ -261,7 +261,7 @@
     "won": 16,
     "lost": 26,
     "drawn": 0,
-    "winPercentage": 37.20
+    "winPercentage": 37.2
   },
   {
     "id": "nurul-hasan",
@@ -272,6 +272,193 @@
     "won": 1,
     "lost": 4,
     "drawn": 0,
-    "winPercentage": 20.00
+    "winPercentage": 20
+  },
+  {
+    "id": "litton-das",
+    "name": "Litton Das",
+    "format": "Test",
+    "tenure": "2023",
+    "matches": 1,
+    "won": 1,
+    "lost": 0,
+    "drawn": 0,
+    "winPercentage": 100
+  },
+  {
+    "id": "mehidy-hasan-miraz",
+    "name": "Mehidy Hasan Miraz",
+    "format": "Test",
+    "tenure": "2024",
+    "matches": 2,
+    "won": 1,
+    "lost": 1,
+    "drawn": 0,
+    "winPercentage": 50
+  },
+  {
+    "id": "litton-das",
+    "name": "Litton Das",
+    "format": "ODI",
+    "tenure": "2022-2023",
+    "matches": 7,
+    "won": 3,
+    "lost": 3,
+    "drawn": 1,
+    "winPercentage": 42.86
+  },
+  {
+    "id": "mehidy-hasan-miraz",
+    "name": "Mehidy Hasan Miraz",
+    "format": "ODI",
+    "tenure": "2024-Present",
+    "matches": 19,
+    "won": 7,
+    "lost": 11,
+    "drawn": 1,
+    "winPercentage": 36.84
+  },
+  {
+    "id": "litton-das",
+    "name": "Litton Das",
+    "format": "T20I",
+    "tenure": "2021-Present",
+    "matches": 31,
+    "won": 16,
+    "lost": 14,
+    "drawn": 1,
+    "winPercentage": 51.61
+  },
+  {
+    "id": "saif-hassan",
+    "name": "Saif Hassan",
+    "format": "T20I",
+    "tenure": "2023",
+    "matches": 3,
+    "won": 2,
+    "lost": 1,
+    "drawn": 0,
+    "winPercentage": 66.67
+  },
+  {
+    "id": "najmul-hossain-shanto",
+    "name": "Najmul Hossain Shanto",
+    "format": "T20I",
+    "tenure": "2023-2024",
+    "matches": 24,
+    "won": 10,
+    "lost": 13,
+    "drawn": 1,
+    "winPercentage": 41.67
+  },
+  {
+    "id": "jaker-ali",
+    "name": "Jaker Ali",
+    "format": "T20I",
+    "tenure": "2025",
+    "matches": 5,
+    "won": 3,
+    "lost": 2,
+    "drawn": 0,
+    "winPercentage": 60
+  },
+  {
+    "id": "salma-khatun",
+    "name": "Salma Khatun",
+    "format": "ODI",
+    "tenure": "2011-2015",
+    "matches": 18,
+    "won": 4,
+    "lost": 13,
+    "drawn": 1,
+    "winPercentage": 22.22
+  },
+  {
+    "id": "jahanara-alam",
+    "name": "Jahanara Alam",
+    "format": "ODI",
+    "tenure": "2016",
+    "matches": 2,
+    "won": 1,
+    "lost": 0,
+    "drawn": 1,
+    "winPercentage": 50
+  },
+  {
+    "id": "rumana-ahmed",
+    "name": "Rumana Ahmed",
+    "format": "ODI",
+    "tenure": "2017-2021",
+    "matches": 16,
+    "won": 3,
+    "lost": 13,
+    "drawn": 0,
+    "winPercentage": 18.75
+  },
+  {
+    "id": "fahima-khatun",
+    "name": "Fahima Khatun",
+    "format": "ODI",
+    "tenure": "2021",
+    "matches": 2,
+    "won": 2,
+    "lost": 0,
+    "drawn": 0,
+    "winPercentage": 100
+  },
+  {
+    "id": "nigar-sultana",
+    "name": "Nigar Sultana",
+    "format": "ODI",
+    "tenure": "2021-Present",
+    "matches": 50,
+    "won": 15,
+    "lost": 29,
+    "drawn": 6,
+    "winPercentage": 30
+  },
+  {
+    "id": "salma-khatun",
+    "name": "Salma Khatun",
+    "format": "T20I",
+    "tenure": "2012-2020",
+    "matches": 65,
+    "won": 27,
+    "lost": 38,
+    "drawn": 0,
+    "winPercentage": 41.54
+  },
+  {
+    "id": "jahanara-alam",
+    "name": "Jahanara Alam",
+    "format": "T20I",
+    "tenure": "2014-2016",
+    "matches": 7,
+    "won": 0,
+    "lost": 7,
+    "drawn": 0,
+    "winPercentage": 0
+  },
+  {
+    "id": "rumana-ahmed",
+    "name": "Rumana Ahmed",
+    "format": "T20I",
+    "tenure": "2016",
+    "matches": 3,
+    "won": 0,
+    "lost": 3,
+    "drawn": 0,
+    "winPercentage": 0
+  },
+  {
+    "id": "nigar-sultana",
+    "name": "Nigar Sultana",
+    "format": "T20I",
+    "tenure": "2022-2026",
+    "matches": 80,
+    "won": 32,
+    "lost": 47,
+    "drawn": 1,
+    "winPercentage": 40
   }
 ]

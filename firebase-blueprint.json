@@ -1,0 +1,216 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator account allowed to manage Cricketer.bd content and view analytics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "editor"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Bangladesh cricket player profile, stats across formats, bilingual bio, awards, and district metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "knownAs": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dob": { "type": "string", "maxLength": 32 },
+        "birthPlace": { "type": "string", "maxLength": 160 },
+        "birthPlaceBn": { "type": "string", "maxLength": 160 },
+        "district": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "division": { "type": "string", "enum": ["men", "women", "domestic"] },
+        "formats": { "type": "array", "description": "Active formats played (max 5)" },
+        "eraTags": { "type": "array", "description": "Era tags (max 10)" },
+        "statsSummary": { "type": "object", "description": "Test, ODI, and T20I career stats (matches, runs, wickets, plus optional battingAvg, strikeRate, highScore, hundreds, fifties, economy, fiveWickets, bestBowling)" },
+        "bioEn": { "type": "string", "maxLength": 8000 },
+        "bioBn": { "type": "string", "maxLength": 8000 },
+        "achievementsEn": { "type": "array" },
+        "achievementsBn": { "type": "array" },
+        "awards": { "type": "array" },
+        "sourceUrls": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "knownAs", "dob", "birthPlace", "district", "role", "formats", "eraTags", "statsSummary", "bioEn", "bioBn", "sourceUrls", "createdAt", "updatedAt"]
+    },
+    "Captain": {
+      "title": "Captain",
+      "description": "Bangladesh national team captaincy tenure and win/loss record per format.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "format": { "type": "string", "enum": ["Test", "ODI", "T20I"] },
+        "tenure": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "matches": { "type": "number" },
+        "won": { "type": "number" },
+        "lost": { "type": "number" },
+        "drawn": { "type": "number" },
+        "winPercentage": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "format", "tenure", "matches", "won", "lost", "drawn", "winPercentage", "createdAt", "updatedAt"]
+    },
+    "Era": {
+      "title": "Era",
+      "description": "Historical cricket era narrative and highlight player reference.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "decade": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "storyEn": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "storyBn": { "type": "string", "maxLength": 10000 },
+        "eraTags": { "type": "array" },
+        "highlightPlayer": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "decade", "storyEn", "eraTags", "highlightPlayer", "createdAt", "updatedAt"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Historic milestone event in Bangladesh cricket history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleBn": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "descriptionBn": { "type": "string", "maxLength": 2000 },
+        "players": { "type": "array" },
+        "era": { "type": "string", "enum": ["pioneers", "golden-era", "modern-stars"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "title", "description", "players", "era", "createdAt", "updatedAt"]
+    },
+    "QuizQuestion": {
+      "title": "QuizQuestion",
+      "description": "Multiple-choice Bangladesh cricket trivia question.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "question": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "questionBn": { "type": "string", "maxLength": 400 },
+        "options": { "type": "array" },
+        "optionsBn": { "type": "array", "description": "Optional Bangla translations aligned by index with options (4 items)" },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["world-cups", "womens-tigers", "test-history", "captains"] },
+        "explanationEn": { "type": "string", "maxLength": 600 },
+        "explanationBn": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "question", "options", "answer", "createdAt", "updatedAt"]
+    },
+    "AnalyticsDaily": {
+      "title": "AnalyticsDaily",
+      "description": "Daily aggregated visitor and engagement metrics to stay within Spark free-tier quotas.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "totalViews": { "type": "number" },
+        "pageViews": { "type": "object" },
+        "playerViews": { "type": "object" },
+        "searches": { "type": "object" },
+        "zeroSearches": { "type": "object" },
+        "comparisons": { "type": "number" },
+        "quizStarts": { "type": "number" },
+        "quizCompletes": { "type": "number" },
+        "quizScoreSum": { "type": "number" },
+        "mapClicks": { "type": "number", "description": "Interactive Bangladesh cricket map district clicks" },
+        "districtClicks": { "type": "object", "description": "Per-district interactive map click counts (max 80 entries)" },
+        "dreamXiShares": { "type": "number", "description": "Dream XI share link copies" },
+        "statCardDownloads": { "type": "number", "description": "PNG stat card downloads and image exports" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "totalViews", "pageViews", "playerViews", "searches", "zeroSearches", "comparisons", "quizStarts", "quizCompletes", "quizScoreSum", "createdAt", "updatedAt"]
+    },
+    "CatalogMeta": {
+      "title": "CatalogMeta",
+      "description": "Lightweight version sentinel so public clients cache Firestore reads safely.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "updatedAt"]
+    },
+    "Correction": {
+      "title": "Correction",
+      "description": "Publicly submitted player correction, missing profile request, or contributor note reviewed privately by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["player_stats", "player_bio", "missing_player", "contributor", "other"] },
+        "message": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "resolved", "dismissed"] },
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "maxLength": 120 },
+        "pagePath": { "type": "string", "maxLength": 200 },
+        "reporterName": { "type": "string", "maxLength": 80 },
+        "reporterContact": { "type": "string", "maxLength": 160 },
+        "adminNote": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin user profiles for RBAC verification."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Publicly readable cricket player encyclopedia entries, writable only by admins."
+    },
+    "/captains/{captainDocId}": {
+      "schema": { "$ref": "#/entities/Captain" },
+      "description": "Publicly readable captaincy records keyed by playerSlug__format, writable only by admins."
+    },
+    "/eras/{eraSlug}": {
+      "schema": { "$ref": "#/entities/Era" },
+      "description": "Publicly readable era stories, writable only by admins."
+    },
+    "/milestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/Milestone" },
+      "description": "Publicly readable historic milestones, writable only by admins."
+    },
+    "/quizQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuizQuestion" },
+      "description": "Publicly readable cricket trivia questions, writable only by admins."
+    },
+    "/analyticsDaily/{dateId}": {
+      "schema": { "$ref": "#/entities/AnalyticsDaily" },
+      "description": "Daily aggregated engagement counters; writable via strict bounded increments and readable only by admins."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/CatalogMeta" },
+      "description": "Catalog cache version document (`catalog`) readable by public clients and writable only by admins."
+    },
+    "/corrections/{correctionId}": {
+      "schema": { "$ref": "#/entities/Correction" },
+      "description": "Publicly submittable correction and contributor inbox; readable, moderatable, and deletable exclusively by admins."
+    }
+  }
+}

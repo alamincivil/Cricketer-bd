@@ -1,12 +1,25 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, ChevronUp, ChevronDown, Trophy } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, ChevronUp, ChevronDown, Trophy } from 'lucide-react';
+import { useData } from '../contexts/DataContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import {
+  formatDecimal,
+  formatNumber,
+  translateCaptainName,
+  translateCaptainTenure,
+  translateDivisionShort,
+} from '../i18n/translations';
+import { getPlayerDivision } from '../services/players';
+import PlayerAvatar from './PlayerAvatar';
 
 interface Captain {
   id: string;
   name: string;
+  nameBn?: string;
   format: string;
   tenure: string;
+  isCurrent?: boolean;
   matches: number;
   won: number;
   lost: number;
@@ -14,192 +27,386 @@ interface Captain {
   winPercentage: number;
 }
 
+type SortKey = 'name' | 'matches' | 'won' | 'lost' | 'winPercentage';
+
 interface CaptainsTableProps {
   captains: Captain[];
+  showDivisionTag?: boolean;
 }
 
-export default function CaptainsTable({ captains }: CaptainsTableProps) {
-  const [sortKey, setSortKey] = useState<keyof Captain>('matches');
+export default function CaptainsTable({ captains, showDivisionTag = false }: CaptainsTableProps) {
+  const { players } = useData();
+  const { lang, t } = useLanguage();
+  const [sortKey, setSortKey] = useState<SortKey>('matches');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
-  const handleSort = (key: keyof Captain) => {
+  const playerMap = useMemo(() => {
+    const map = new Map<string, (typeof players)[number]>();
+    players.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [players]);
+
+  const handleSort = (key: SortKey) => {
     if (sortKey === key) {
       setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
     } else {
       setSortKey(key);
-      setSortOrder('desc');
+      setSortOrder(key === 'name' ? 'asc' : 'desc');
     }
   };
 
-  const sortedCaptains = [...captains].sort((a, b) => {
-    const aValue = a[sortKey];
-    const bValue = b[sortKey];
+  const sortedCaptains = useMemo(() => {
+    return [...captains].sort((a, b) => {
+      if (sortKey === 'name') {
+        const aName = translateCaptainName(a.name, lang, a.id, a.nameBn);
+        const bName = translateCaptainName(b.name, lang, b.id, b.nameBn);
+        const cmp = aName.localeCompare(bName, lang === 'bn' ? 'bn' : 'en');
+        if (cmp !== 0) return sortOrder === 'asc' ? cmp : -cmp;
+        return b.matches - a.matches;
+      }
 
-    if (typeof aValue === 'number' && typeof bValue === 'number') {
-      return sortOrder === 'asc' ? aValue - bValue : bValue - aValue;
+      const aValue = a[sortKey];
+      const bValue = b[sortKey];
+      if (aValue !== bValue) {
+        return sortOrder === 'asc' ? aValue - bValue : bValue - aValue;
+      }
+
+      if (b.matches !== a.matches) return b.matches - a.matches;
+      return b.won - a.won;
+    });
+  }, [captains, sortKey, sortOrder, lang]);
+
+  const maxWins = captains.length > 0 ? Math.max(...captains.map((c) => c.won)) : 0;
+
+  if (sortedCaptains.length === 0) {
+    return (
+      <div className="py-12 px-6 text-center text-sm text-gray-500 dark:text-slate-400">
+        {t.captainsPage.noCaptainsForFilter}
+      </div>
+    );
+  }
+
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey === key) {
+      return (
+        <span className="ml-1 inline-flex text-flag-500 dark:text-emerald-400" aria-hidden="true">
+          {sortOrder === 'asc' ? (
+            <ChevronUp className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" />
+          )}
+        </span>
+      );
     }
-    
-    const aStr = String(aValue).toLowerCase();
-    const bStr = String(bValue).toLowerCase();
-    
-    if (aStr < bStr) return sortOrder === 'asc' ? -1 : 1;
-    if (aStr > bStr) return sortOrder === 'asc' ? 1 : -1;
-    return 0;
-  });
+    return (
+      <span className="ml-1 inline-flex text-gray-300 dark:text-slate-600 group-hover/sort:text-gray-500 dark:group-hover/sort:text-slate-300 transition-colors" aria-hidden="true">
+        <ArrowUpDown className="w-3 h-3" />
+      </span>
+    );
+  };
 
-  const maxWins = Math.max(...captains.map(c => c.won));
+  const mobileSortOptions: { key: SortKey; label: string }[] = [
+    { key: 'matches', label: t.common.matches },
+    { key: 'won', label: t.captainsPage.won },
+    { key: 'lost', label: t.captainsPage.lost },
+    { key: 'winPercentage', label: t.captainsPage.winPct },
+    { key: 'name', label: t.captainsPage.captain },
+  ];
 
   return (
-    <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-      <div className="overflow-x-auto">
+    <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden">
+      {/* Desktop Table */}
+      <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-gray-50 border-b border-gray-100">
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500">Rank</th>
-              <th 
-                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 cursor-pointer hover:text-flag-500 transition-colors"
-                onClick={() => handleSort('name')}
-              >
-                <div className="flex items-center">
-                  Captain
-                  {sortKey === 'name' && (
-                    <span className="ml-1">
-                      {sortOrder === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                    </span>
-                  )}
-                </div>
+            <tr className="bg-gray-50 dark:bg-slate-800/80 border-b border-gray-100 dark:border-slate-800">
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400">
+                {t.captainsPage.rank}
               </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500">Tenure</th>
-              <th 
-                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 cursor-pointer hover:text-flag-500 transition-colors text-center"
-                onClick={() => handleSort('matches')}
+              <th
+                aria-sort={sortKey === 'name' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400"
               >
-                <div className="flex items-center justify-center">
-                  Matches
-                  {sortKey === 'matches' && (
-                    <span className="ml-1">
-                      {sortOrder === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                    </span>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSort('name')}
+                  className={`group/sort flex items-center uppercase tracking-widest transition-colors cursor-pointer ${
+                    sortKey === 'name' ? 'text-flag-500 dark:text-emerald-400' : 'hover:text-flag-500 dark:hover:text-emerald-400'
+                  }`}
+                >
+                  {t.captainsPage.captain}
+                  {renderSortIcon('name')}
+                </button>
               </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 text-center">Won</th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 text-center">Lost</th>
-              <th 
-                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 cursor-pointer hover:text-flag-500 transition-colors text-center"
-                onClick={() => handleSort('winPercentage')}
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400">
+                {t.captainsPage.tenure}
+              </th>
+              <th
+                aria-sort={sortKey === 'matches' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center"
               >
-                <div className="flex items-center justify-center">
-                  Win %
-                  {sortKey === 'winPercentage' && (
-                    <span className="ml-1">
-                      {sortOrder === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                    </span>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSort('matches')}
+                  className={`group/sort flex items-center justify-center w-full uppercase tracking-widest transition-colors cursor-pointer ${
+                    sortKey === 'matches' ? 'text-flag-500 dark:text-emerald-400' : 'hover:text-flag-500 dark:hover:text-emerald-400'
+                  }`}
+                >
+                  {t.common.matches}
+                  {renderSortIcon('matches')}
+                </button>
               </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 text-right">Profile</th>
+              <th
+                aria-sort={sortKey === 'won' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSort('won')}
+                  className={`group/sort flex items-center justify-center w-full uppercase tracking-widest transition-colors cursor-pointer ${
+                    sortKey === 'won' ? 'text-flag-500 dark:text-emerald-400' : 'hover:text-flag-500 dark:hover:text-emerald-400'
+                  }`}
+                >
+                  {t.captainsPage.won}
+                  {renderSortIcon('won')}
+                </button>
+              </th>
+              <th
+                aria-sort={sortKey === 'lost' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSort('lost')}
+                  className={`group/sort flex items-center justify-center w-full uppercase tracking-widest transition-colors cursor-pointer ${
+                    sortKey === 'lost' ? 'text-flag-500 dark:text-emerald-400' : 'hover:text-flag-500 dark:hover:text-emerald-400'
+                  }`}
+                >
+                  {t.captainsPage.lost}
+                  {renderSortIcon('lost')}
+                </button>
+              </th>
+              <th
+                aria-sort={sortKey === 'winPercentage' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSort('winPercentage')}
+                  className={`group/sort flex items-center justify-center w-full uppercase tracking-widest transition-colors cursor-pointer ${
+                    sortKey === 'winPercentage' ? 'text-flag-500 dark:text-emerald-400' : 'hover:text-flag-500 dark:hover:text-emerald-400'
+                  }`}
+                >
+                  {t.captainsPage.winPct}
+                  {renderSortIcon('winPercentage')}
+                </button>
+              </th>
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-right">
+                {t.captainsPage.profile}
+              </th>
             </tr>
           </thead>
           <tbody>
-            {sortedCaptains.map((captain, index) => (
-              <tr 
-                key={`${captain.id}-${captain.format}`}
-                className={`border-b border-gray-50 last:border-0 transition-colors hover:bg-gray-50/50 ${
-                  captain.tenure.includes('Present') ? 'bg-flag-gold-50/30' : ''
-                }`}
-              >
-                <td className="px-6 py-4 text-sm font-black text-gray-300">#{index + 1}</td>
-                <td className="px-6 py-4">
-                  <Link to={`/players/${captain.id}`} className="flex items-center gap-3 group">
-                    <div className="w-9 h-9 rounded-full overflow-hidden bg-flag-50 flex-shrink-0 border-2 border-gray-100">
-                      <img
-                        src={`https://picsum.photos/seed/${captain.id}/100/100`}
-                        alt={captain.name}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = 'none';
-                        }}
+            {sortedCaptains.map((captain, index) => {
+              const matched = playerMap.get(captain.id);
+              const isWomen = matched ? getPlayerDivision(matched) === 'women' : false;
+              const displayName = translateCaptainName(captain.name, lang, captain.id, captain.nameBn);
+              const displayTenure = translateCaptainTenure(captain.tenure, lang);
+              const isCurrentCaptain = captain.isCurrent ?? captain.tenure.includes('Present');
+
+              return (
+                <tr
+                  key={`${captain.id}-${captain.format}`}
+                  className={`border-b border-gray-50 dark:border-slate-800 last:border-0 transition-colors hover:bg-gray-50/50 dark:hover:bg-slate-800/50 ${
+                    isCurrentCaptain ? 'bg-flag-gold-50/30 dark:bg-amber-950/20' : ''
+                  }`}
+                >
+                  <td className="px-6 py-4 text-sm font-black text-gray-300 dark:text-slate-600 tabular-nums">
+                    #{formatNumber(index + 1, lang)}
+                  </td>
+                  <td className="px-6 py-4">
+                    <Link to={`/players/${captain.id}`} className="flex items-center gap-3 group">
+                      <PlayerAvatar
+                        name={matched?.fullName || captain.name}
+                        imageUrl={matched?.imageUrl}
+                        division={matched ? getPlayerDivision(matched) : 'men'}
+                        size="sm"
                       />
+                      <div className="min-w-0">
+                        <span className="font-bold text-gray-900 dark:text-slate-100 hover:text-flag-500 dark:hover:text-emerald-400 transition-colors group-hover:text-flag-500 dark:group-hover:text-emerald-400 block truncate">
+                          {displayName}
+                        </span>
+                        {showDivisionTag && isWomen && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-flag-500 dark:text-emerald-400">
+                            {translateDivisionShort('women', lang)}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                  </td>
+                  <td className="px-6 py-4 text-sm text-gray-500 dark:text-slate-400 font-medium">{displayTenure}</td>
+                  <td className="px-6 py-4 text-center font-mono font-bold text-gray-700 dark:text-slate-200 tabular-nums">
+                    {formatNumber(captain.matches, lang)}
+                  </td>
+                  <td
+                    className={`px-6 py-4 text-center font-mono font-bold tabular-nums ${
+                      captain.won === maxWins && maxWins > 0 ? 'text-flag-red-500 dark:text-rose-400' : 'text-green-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {formatNumber(captain.won, lang)}
+                  </td>
+                  <td className="px-6 py-4 text-center font-mono font-bold text-gray-400 dark:text-slate-400 tabular-nums">
+                    {formatNumber(captain.lost, lang)}
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 bg-gray-100 dark:bg-slate-800 rounded-full h-1.5 w-16">
+                        <div
+                          className="bg-flag-500 dark:bg-emerald-400 h-1.5 rounded-full"
+                          style={{ width: `${Math.min(captain.winPercentage, 100)}%` }}
+                        />
+                      </div>
+                      <span className="font-mono font-black text-flag-500 dark:text-emerald-400 text-sm whitespace-nowrap tabular-nums">
+                        {formatDecimal(captain.winPercentage, lang, 1)}%
+                      </span>
                     </div>
-                    <span className="font-bold text-gray-900 hover:text-flag-500 transition-colors group-hover:text-flag-500">
-                      {captain.name}
-                    </span>
-                  </Link>
-                </td>
-                <td className="px-6 py-4 text-sm text-gray-500 font-medium">{captain.tenure}</td>
-                <td className="px-6 py-4 text-center font-mono font-bold text-gray-700">{captain.matches}</td>
-                <td className={`px-6 py-4 text-center font-mono font-bold ${captain.won === maxWins ? 'text-flag-red-500' : 'text-green-600'}`}>
-                  {captain.won}
-                </td>
-                <td className="px-6 py-4 text-center font-mono font-bold text-gray-400">{captain.lost}</td>
-                <td className="px-6 py-4">
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 bg-gray-100 rounded-full h-1.5 w-16">
-                      <div
-                        className="bg-flag-500 h-1.5 rounded-full"
-                        style={{ width: `${Math.min(captain.winPercentage, 100)}%` }}
-                      />
-                    </div>
-                    <span className="font-mono font-black text-flag-500 text-sm whitespace-nowrap">
-                      {captain.winPercentage.toFixed(1)}%
-                    </span>
-                  </div>
-                </td>
-                <td className="px-6 py-4 text-right">
-                  <Link to={`/players/${captain.id}`} className="inline-flex items-center text-flag-500 hover:text-flag-600 transition-colors">
-                    <ChevronRight className="w-5 h-5" />
-                  </Link>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="px-6 py-4 text-right">
+                    <Link
+                      to={`/players/${captain.id}`}
+                      aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
+                      className="inline-flex items-center text-flag-500 dark:text-emerald-400 hover:text-flag-600 dark:hover:text-emerald-300 transition-colors"
+                    >
+                      <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                    </Link>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      
+
+      {/* Mobile Sort Controls */}
+      <div className="md:hidden px-4 py-3 bg-gray-50 dark:bg-slate-800/70 border-b border-gray-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400 dark:text-slate-400 whitespace-nowrap shrink-0">
+          {t.playersPage.sortBy}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {mobileSortOptions.map((opt) => {
+            const active = sortKey === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => handleSort(opt.key)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors border cursor-pointer ${
+                  active
+                    ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-300 dark:hover:border-slate-600'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {active &&
+                  (sortOrder === 'asc' ? (
+                    <ChevronUp className="w-3 h-3" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                  ))}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Mobile View Card List */}
-      <div className="md:hidden divide-y divide-gray-50">
-        {sortedCaptains.map((captain, index) => (
-          <div 
-            key={`${captain.id}-${captain.format}-mobile`} 
-            className={`p-6 ${captain.tenure.includes('Present') ? 'bg-flag-gold-50/30' : ''}`}
-          >
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <span className="text-[10px] font-black text-gray-300 uppercase tracking-widest block mb-1">Rank #{index + 1}</span>
-                <Link to={`/players/${captain.id}`} className="text-lg font-black text-gray-900 leading-tight">
-                  {captain.name}
-                </Link>
-                <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mt-1">{captain.tenure}</p>
-              </div>
-              <div className="bg-flag-50 p-2 rounded-xl">
-                <Trophy className="w-5 h-5 text-flag-500" />
-              </div>
-            </div>
-            
-            <div className="grid grid-cols-3 gap-4 bg-gray-50 rounded-2xl p-4">
-              <div className="text-center">
-                <p className="text-[10px] font-bold text-gray-400 uppercase mb-1">Matches</p>
-                <p className="font-mono font-black text-gray-900">{captain.matches}</p>
-              </div>
-              <div className="text-center">
-                <p className="text-[10px] font-bold text-gray-400 uppercase mb-1">Won</p>
-                <p className={`font-mono font-black ${captain.won === maxWins ? 'text-flag-red-500' : 'text-green-600'}`}>{captain.won}</p>
-              </div>
-              <div className="text-center">
-                <p className="text-[10px] font-bold text-gray-400 uppercase mb-1">Win %</p>
-                <p className="font-mono font-black text-flag-500">{captain.winPercentage.toFixed(1)}%</p>
-              </div>
-            </div>
-            
-            <Link 
-              to={`/players/${captain.id}`}
-              className="mt-4 w-full py-3 bg-white border border-gray-100 rounded-xl text-center text-xs font-bold text-gray-600 flex items-center justify-center hover:bg-gray-50 transition-colors"
+      <div className="md:hidden divide-y divide-gray-100 dark:divide-slate-800">
+        {sortedCaptains.map((captain, index) => {
+          const matched = playerMap.get(captain.id);
+          const isWomen = matched ? getPlayerDivision(matched) === 'women' : false;
+          const displayName = translateCaptainName(captain.name, lang, captain.id, captain.nameBn);
+          const displayTenure = translateCaptainTenure(captain.tenure, lang);
+          const isCurrentCaptain = captain.isCurrent ?? captain.tenure.includes('Present');
+
+          return (
+            <div
+              key={`${captain.id}-${captain.format}-mobile`}
+              className={`p-5 ${isCurrentCaptain ? 'bg-flag-gold-50/30 dark:bg-amber-950/20' : ''}`}
             >
-              VIEW FULL PROFILE <ChevronRight className="w-4 h-4 ml-1" />
-            </Link>
-          </div>
-        ))}
+              <div className="flex justify-between items-start gap-3 mb-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlayerAvatar
+                    name={matched?.fullName || captain.name}
+                    imageUrl={matched?.imageUrl}
+                    division={matched ? getPlayerDivision(matched) : 'men'}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-widest block mb-0.5 tabular-nums">
+                      {t.captainsPage.rank} #{formatNumber(index + 1, lang)}
+                    </span>
+                    <Link
+                      to={`/players/${captain.id}`}
+                      className="text-base font-black text-gray-900 dark:text-slate-100 leading-tight hover:text-flag-500 dark:hover:text-emerald-400 transition-colors block truncate"
+                    >
+                      {displayName}
+                    </Link>
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                      <p className="text-xs text-gray-500 dark:text-slate-400 font-bold tracking-wide">{displayTenure}</p>
+                      {showDivisionTag && isWomen && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-flag-500 dark:text-emerald-300 bg-flag-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">
+                          {translateDivisionShort('women', lang)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="bg-flag-50 dark:bg-emerald-950/60 p-2 rounded-xl shrink-0">
+                  <Trophy className="w-4 h-4 text-flag-500 dark:text-emerald-400" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 bg-gray-50 dark:bg-slate-800/70 rounded-2xl p-3">
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-gray-400 dark:text-slate-400 uppercase mb-1">{t.common.matches}</p>
+                  <p className="font-mono font-black text-sm text-gray-900 dark:text-slate-100 tabular-nums">
+                    {formatNumber(captain.matches, lang)}
+                  </p>
+                </div>
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-gray-400 dark:text-slate-400 uppercase mb-1">{t.captainsPage.won}</p>
+                  <p
+                    className={`font-mono font-black text-sm tabular-nums ${
+                      captain.won === maxWins && maxWins > 0 ? 'text-flag-red-500 dark:text-rose-400' : 'text-green-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {formatNumber(captain.won, lang)}
+                  </p>
+                </div>
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-gray-400 dark:text-slate-400 uppercase mb-1">{t.captainsPage.lost}</p>
+                  <p className="font-mono font-black text-sm text-gray-500 dark:text-slate-400 tabular-nums">
+                    {formatNumber(captain.lost, lang)}
+                  </p>
+                </div>
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-gray-400 dark:text-slate-400 uppercase mb-1">{t.captainsPage.winPct}</p>
+                  <p className="font-mono font-black text-sm text-flag-500 dark:text-emerald-400 tabular-nums">
+                    {formatDecimal(captain.winPercentage, lang, 1)}%
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                to={`/players/${captain.id}`}
+                aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
+                className="mt-3.5 w-full py-2.5 bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl text-center text-xs font-bold text-gray-600 dark:text-slate-200 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
+              >
+                {t.common.viewFullProfile} <ChevronRight className="w-4 h-4 ml-1" />
+              </Link>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

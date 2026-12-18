@@ -1,10 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Github, Twitter, Facebook, MessageSquare } from 'lucide-react';
+import { Trophy, MessageSquare, Brain, MapPin, TrendingUp } from 'lucide-react';
+import { useData } from '../contexts/DataContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { formatNumber } from '../i18n/translations';
+import CorrectionModal from './CorrectionModal';
+import ThemeToggle from './ThemeToggle';
 
 export default function Footer() {
+  const { players, milestones } = useData();
+  const { lang, t } = useLanguage();
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const currentYear = new Date().getFullYear();
+  const copyrightYear =
+    lang === 'bn' ? currentYear.toLocaleString('bn-BD', { useGrouping: false }) : currentYear;
+
   return (
-    <footer className="bg-gray-900 text-gray-300">
+    <footer className="bg-gray-900 dark:bg-slate-950 dark:border-t dark:border-slate-800/80 text-gray-300">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Main Footer Section */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8 py-12">
@@ -16,92 +28,114 @@ export default function Footer() {
               </div>
               <span className="text-xl font-bold text-white">Cricketer.bd</span>
             </div>
-            <p className="text-sm leading-relaxed max-w-md">
-              The ultimate portal for Bangladesh cricket fans. Discover biographies, career stats, and historic moments of our Tigers.
-            </p>
+            <p className="text-sm leading-relaxed max-w-md">{t.footer.tagline}</p>
             <div className="flex flex-wrap gap-2 mt-4">
-              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400">100+ Players</span>
-              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400">25+ Milestones</span>
-              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400">3 Formats</span>
+              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400 tabular-nums">
+                {formatNumber(players.length, lang)} {t.common.players}
+              </span>
+              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400 tabular-nums">
+                {formatNumber(milestones.length, lang)} {t.milestonesPage.milestonesLabel}
+              </span>
+              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400 tabular-nums">
+                {formatNumber(3, lang)} {t.common.formats}
+              </span>
             </div>
           </div>
 
           {/* COLUMN 2 — Explore */}
           <div className="lg:col-span-1">
-            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">Explore</h3>
+            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">{t.footer.explore}</h3>
             <ul className="space-y-2 text-sm">
-              <li><Link to="/" className="hover:text-flag-gold-400 transition-colors">Home</Link></li>
-              <li><Link to="/players" className="hover:text-flag-gold-400 transition-colors">Players</Link></li>
-              <li><Link to="/captains" className="hover:text-flag-gold-400 transition-colors">Captains</Link></li>
-              <li><Link to="/leaders" className="hover:text-flag-gold-400 transition-colors">Leaders</Link></li>
-              <li><Link to="/milestones" className="hover:text-flag-gold-400 transition-colors">Milestones</Link></li>
-              <li><Link to="/districts" className="hover:text-flag-gold-400 transition-colors">Districts</Link></li>
+              <li><Link to="/" className="hover:text-flag-gold-400 transition-colors">{t.nav.home}</Link></li>
+              <li><Link to="/players" className="hover:text-flag-gold-400 transition-colors">{t.nav.players}</Link></li>
+              <li><Link to="/captains" className="hover:text-flag-gold-400 transition-colors">{t.nav.captains}</Link></li>
+              <li><Link to="/leaders" className="hover:text-flag-gold-400 transition-colors">{t.nav.leaders}</Link></li>
+              <li><Link to="/milestones" className="hover:text-flag-gold-400 transition-colors">{t.nav.milestones}</Link></li>
+              <li><Link to="/districts" className="hover:text-flag-gold-400 transition-colors">{t.nav.districts}</Link></li>
             </ul>
           </div>
 
           {/* COLUMN 3 — Features */}
           <div className="lg:col-span-1">
-            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">Features</h3>
+            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">{t.footer.features}</h3>
             <ul className="space-y-2 text-sm">
-              <li><Link to="/compare" className="hover:text-flag-gold-400 transition-colors">Compare Players</Link></li>
-              <li><Link to="/quiz" className="hover:text-flag-gold-400 transition-colors">Cricket Quiz</Link></li>
-              <li><Link to="/fanzone" className="hover:text-flag-gold-400 transition-colors">Fan Zone</Link></li>
-              <li><Link to="/era/pioneers" className="hover:text-flag-gold-400 transition-colors">Era Stories</Link></li>
-              <li><Link to="/about" className="hover:text-flag-gold-400 transition-colors">About Us</Link></li>
+              <li><Link to="/compare" className="hover:text-flag-gold-400 transition-colors">{t.footer.comparePlayers}</Link></li>
+              <li><Link to="/quiz" className="hover:text-flag-gold-400 transition-colors">{t.footer.cricketQuiz}</Link></li>
+              <li><Link to="/fanzone" className="hover:text-flag-gold-400 transition-colors">{t.nav.fanZone}</Link></li>
+              <li><Link to="/era/pioneers" className="hover:text-flag-gold-400 transition-colors">{t.footer.eraStories}</Link></li>
+              <li><Link to="/tournaments" className="hover:text-flag-gold-400 transition-colors">{t.footer.tournamentsHub}</Link></li>
+              <li><Link to="/venues" className="hover:text-flag-gold-400 transition-colors">{t.footer.venuesGuide}</Link></li>
+              <li><Link to="/about" className="hover:text-flag-gold-400 transition-colors">{t.footer.aboutUs}</Link></li>
             </ul>
           </div>
 
-          {/* COLUMN 4 — Follow Tigers */}
+          {/* COLUMN 4 — Community */}
           <div className="lg:col-span-1">
-            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">Follow Tigers</h3>
-            <div className="flex flex-col space-y-3">
-              <a href="#" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors text-sm">
-                <Facebook className="w-4 h-4" />
-                <span>Facebook</span>
-              </a>
-              <a href="#" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors text-sm">
-                <Twitter className="w-4 h-4" />
-                <span>Twitter</span>
-              </a>
-              <a href="#" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors text-sm">
-                <Github className="w-4 h-4" />
-                <span>GitHub</span>
-              </a>
+            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">{t.footer.community}</h3>
+            <div className="flex flex-col space-y-3 text-sm">
+              <Link to="/leaders" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors">
+                <TrendingUp className="w-4 h-4" />
+                <span>{t.footer.allTimeLeaders}</span>
+              </Link>
+              <Link to="/districts" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors">
+                <MapPin className="w-4 h-4" />
+                <span>{t.footer.districtPride}</span>
+              </Link>
+              <Link to="/quiz" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors">
+                <Brain className="w-4 h-4" />
+                <span>{t.footer.triviaChallenge}</span>
+              </Link>
             </div>
-            <a href="mailto:contact@cricketer.bd" className="flex items-center gap-2 mt-6 text-xs text-gray-500 hover:text-gray-300 transition-colors">
-              <MessageSquare className="w-3 h-3" />
-              Suggest a Correction
-            </a>
+            <button
+              type="button"
+              onClick={() => setCorrectionOpen(true)}
+              className="flex items-center gap-2 mt-6 text-xs text-gray-400 hover:text-flag-gold-400 transition-colors cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              {t.footer.suggestCorrection}
+            </button>
           </div>
         </div>
 
-        {/* MIDDLE STATS BAR */}
+        {/* MIDDLE NAV BAR */}
         <div className="border-t border-gray-800 pt-8 pb-4">
           <div className="flex flex-wrap justify-center gap-6 text-xs text-gray-500">
-            <Link to="/players" className="hover:text-gray-300 transition-colors">Players</Link>
-            <Link to="/compare" className="hover:text-gray-300 transition-colors">Compare</Link>
-            <Link to="/quiz" className="hover:text-gray-300 transition-colors">Quiz</Link>
-            <Link to="/fanzone" className="hover:text-gray-300 transition-colors">Fan Zone</Link>
-            <Link to="/milestones" className="hover:text-gray-300 transition-colors">Milestones</Link>
-            <Link to="/captains" className="hover:text-gray-300 transition-colors">Captains</Link>
-            <Link to="/leaders" className="hover:text-gray-300 transition-colors">Leaders</Link>
-            <Link to="/about" className="hover:text-gray-300 transition-colors">About</Link>
+            <Link to="/players" className="hover:text-gray-300 transition-colors">{t.nav.players}</Link>
+            <Link to="/compare" className="hover:text-gray-300 transition-colors">{t.nav.compare}</Link>
+            <Link to="/quiz" className="hover:text-gray-300 transition-colors">{t.nav.quiz}</Link>
+            <Link to="/fanzone" className="hover:text-gray-300 transition-colors">{t.nav.fanZone}</Link>
+            <Link to="/milestones" className="hover:text-gray-300 transition-colors">{t.nav.milestones}</Link>
+            <Link to="/tournaments" className="hover:text-gray-300 transition-colors">{t.nav.tournaments}</Link>
+            <Link to="/venues" className="hover:text-gray-300 transition-colors">{t.nav.venues}</Link>
+            <Link to="/captains" className="hover:text-gray-300 transition-colors">{t.nav.captains}</Link>
+            <Link to="/leaders" className="hover:text-gray-300 transition-colors">{t.nav.leaders}</Link>
+            <Link to="/about" className="hover:text-gray-300 transition-colors">{t.nav.about}</Link>
+            <Link to="/admin" className="hover:text-gray-300 transition-colors">{t.footer.admin}</Link>
           </div>
         </div>
 
         {/* COPYRIGHT BAR */}
-        <div className="border-t border-gray-800 py-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-gray-500">
-          <p>© {new Date().getFullYear()} Cricketer.bd. All rights reserved. Made with ❤️ for Bangladesh Cricket.</p>
-          <div className="flex items-center gap-4">
-            <span className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-              <span>Live & Updated</span>
-            </span>
-            <span>•</span>
-            <span>Powered by the Tigers Community</span>
+        <div className="border-t border-gray-800 py-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-gray-400">
+          <p>© {copyrightYear} Cricketer.bd. {t.footer.rights}</p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <ThemeToggle variant="segmented" />
+            <span className="hidden sm:inline">{t.footer.encyclopedia}</span>
+            <span className="hidden sm:inline" aria-hidden="true">•</span>
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="text-gray-300 hover:text-flag-gold-400 transition-colors font-semibold cursor-pointer"
+            >
+              {t.a11y.backToTop} ↑
+            </button>
           </div>
         </div>
       </div>
+
+      <CorrectionModal
+        isOpen={correctionOpen}
+        onClose={() => setCorrectionOpen(false)}
+      />
     </footer>
   );
 }

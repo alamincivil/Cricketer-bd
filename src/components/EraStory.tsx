@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface EraStoryProps {
   story: string;
@@ -9,23 +10,24 @@ interface EraStoryProps {
 
 export default function EraStory({ story, title }: EraStoryProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const { t } = useLanguage();
 
   return (
-    <div className="bg-white rounded-3xl shadow-xl border border-gray-100 overflow-hidden relative group">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden relative group">
       {/* Background Gradient Accent */}
-      <div className="absolute top-0 right-0 w-64 h-64 bg-flag-500/5 rounded-full -mr-32 -mt-32 blur-3xl group-hover:bg-flag-500/10 transition-colors duration-500" />
+      <div className="absolute top-0 right-0 w-64 h-64 bg-flag-500/5 dark:bg-emerald-500/10 rounded-full -mr-32 -mt-32 blur-3xl group-hover:bg-flag-500/10 dark:group-hover:bg-emerald-500/15 transition-colors duration-500" />
       
-      <div className="p-8 md:p-12 relative z-10">
-        <div className="flex items-center space-x-4 mb-8">
-          <div className="w-12 h-12 bg-flag-50 rounded-2xl flex items-center justify-center">
-            <BookOpen className="w-6 h-6 text-flag-500" />
+      <div className="p-6 sm:p-8 relative z-10">
+        <div className="flex items-center space-x-3.5 mb-6">
+          <div className="w-11 h-11 bg-flag-50 dark:bg-emerald-950/60 rounded-xl flex items-center justify-center shrink-0">
+            <BookOpen className="w-5 h-5 text-flag-500 dark:text-emerald-400" />
           </div>
-          <h2 className="text-2xl font-black text-gray-900 uppercase tracking-tight">
-            The Story of <span className="text-flag-500">{title}</span>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight">
+            {t.eraPage.storyOf} <span className="text-flag-500 dark:text-emerald-400">{title}</span>
           </h2>
         </div>
 
-        <div className="prose prose-lg max-w-none text-gray-600 font-medium leading-relaxed">
+        <div className="prose prose-base sm:prose-lg max-w-none text-gray-600 dark:text-slate-300 font-medium leading-relaxed">
           <AnimatePresence initial={false}>
             <motion.div
               initial={false}
@@ -35,7 +37,7 @@ export default function EraStory({ story, title }: EraStoryProps) {
               <p className="whitespace-pre-line">{story}</p>
               
               {!isExpanded && (
-                <div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-white to-transparent" />
+                <div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-white dark:from-slate-900 to-transparent" />
               )}
             </motion.div>
           </AnimatePresence>
@@ -43,16 +45,16 @@ export default function EraStory({ story, title }: EraStoryProps) {
 
         <button
           onClick={() => setIsExpanded(!isExpanded)}
-          className="mt-8 flex items-center space-x-2 text-flag-500 font-black uppercase tracking-widest text-xs hover:text-flag-600 transition-colors"
+          className="mt-6 flex items-center space-x-2 text-flag-500 dark:text-emerald-400 font-bold uppercase tracking-wider text-xs hover:text-flag-600 dark:hover:text-emerald-300 transition-colors cursor-pointer"
         >
           {isExpanded ? (
             <>
-              <span>Read Less</span>
+              <span>{t.eraPage.readLess}</span>
               <ChevronUp className="w-4 h-4" />
             </>
           ) : (
             <>
-              <span>Read Full Era Story</span>
+              <span>{t.eraPage.readFullStory}</span>
               <ChevronDown className="w-4 h-4" />
             </>
           )}

@@ -1,18 +1,119 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Hind Siliguri", ui-sans-serif, system-ui, sans-serif;
+
+  --color-flag-50: #ECFDF5;
+  --color-flag-100: #D1FAE5;
+  --color-flag-200: #A7F3D0;
+  --color-flag-400: #10B981;
   --color-flag-500: #006A4E;
   --color-flag-600: #00563F;
+  --color-flag-700: #004432;
+  --color-flag-800: #003527;
+  --color-flag-green-100: #ECFDF5;
+
+  --color-flag-red-50: #FFF1F2;
+  --color-flag-red-100: #FFE4E6;
+  --color-flag-red-200: #FBC9CD;
+  --color-flag-red-300: #FDA4AF;
+  --color-flag-red-400: #FB7185;
   --color-flag-red-500: #F42A41;
   --color-flag-red-600: #D81E33;
-  --color-flag-red-200: #FBC9CD;
+
+  --color-flag-gold-50: #FFFBEB;
+  --color-flag-gold-200: #FDE68A;
+  --color-flag-gold-300: #FCD34D;
   --color-flag-gold-400: #F59E0B;
+  --color-flag-gold-500: #D97706;
+  --color-flag-gold-600: #B45309;
+  --color-flag-gold-900: #451A03;
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   body {
-    @apply bg-gray-50;
+    @apply bg-gray-50 text-gray-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  /* Prevent Latin wide tracking and tight leading from breaking Bengali ligatures/matras */
+  html[lang="bn"] {
+    line-height: 1.65;
+  }
+
+  html[lang="bn"] .tracking-widest,
+  html[lang="bn"] .tracking-wider,
+  html[lang="bn"] .tracking-tighter {
+    letter-spacing: 0.005em;
+  }
+
+  html[lang="bn"] h1,
+  html[lang="bn"] h2,
+  html[lang="bn"] h3 {
+    line-height: 1.25;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="button"]:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #006A4E;
+    outline-offset: 2px;
+  }
+
+  html.dark a:focus-visible,
+  html.dark button:focus-visible,
+  html.dark input:focus-visible,
+  html.dark select:focus-visible,
+  html.dark textarea:focus-visible,
+  html.dark [role="button"]:focus-visible,
+  html.dark [tabindex]:focus-visible {
+    outline: 2px solid #34D399;
+    outline-offset: 2px;
+  }
+
+  header a:focus-visible,
+  header button:focus-visible,
+  footer a:focus-visible,
+  footer button:focus-visible {
+    outline: 2px solid #F59E0B;
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

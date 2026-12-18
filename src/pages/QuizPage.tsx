@@ -1,231 +1,414 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
-import { 
-  Trophy, 
-  Star, 
-  CheckCircle, 
-  XCircle, 
-  ArrowRight, 
+import {
+  Trophy,
+  Star,
+  CheckCircle,
+  XCircle,
+  ArrowRight,
   Brain,
   RotateCcw,
-  History
+  History,
+  BookOpen,
+  Zap,
+  Clock,
+  Lightbulb,
 } from 'lucide-react';
 import SEOHead from '../components/SEOHead';
-
-interface Question {
-  id: number;
-  question: string;
-  options: string[];
-  answer: string;
-}
-
-const QUIZ_QUESTIONS: Question[] = [
-  {
-    id: 1,
-    question: "In which year did Bangladesh win the ICC Trophy to qualify for their first World Cup?",
-    options: ["1995", "1997", "1999", "2001"],
-    answer: "1997"
-  },
-  {
-    id: 2,
-    question: "Who scored a century in Bangladesh's inaugural Test match against India?",
-    options: ["Habibul Bashar", "Aminul Islam", "Akram Khan", "Khaled Mashud"],
-    answer: "Aminul Islam"
-  },
-  {
-    id: 3,
-    question: "Bangladesh defeated which country in their first-ever World Cup match win?",
-    options: ["India", "Kenya", "Scotland", "Pakistan"],
-    answer: "Pakistan"
-  },
-  {
-    id: 4,
-    question: "Which player's century led Bangladesh to a stunning win over Australia at Cardiff in 2005?",
-    options: ["Shakib Al Hasan", "Tamim Iqbal", "Mohammad Ashraful", "Habibul Bashar"],
-    answer: "Mohammad Ashraful"
-  },
-  {
-    id: 5,
-    question: "Bangladesh knocked out which team from the 2007 World Cup in Port of Spain?",
-    options: ["Pakistan", "Sri Lanka", "India", "Australia"],
-    answer: "India"
-  },
-  {
-    id: 6,
-    question: "Shakib Al Hasan became No.1 ODI all-rounder in which year?",
-    options: ["2007", "2008", "2009", "2010"],
-    answer: "2009"
-  },
-  {
-    id: 7,
-    question: "Who was the first Bangladeshi to score a double century in Test cricket?",
-    options: ["Tamim Iqbal", "Shakib Al Hasan", "Mominul Haque", "Mushfiqur Rahim"],
-    answer: "Mushfiqur Rahim"
-  },
-  {
-    id: 8,
-    question: "Bangladesh defeated England for the first time in a Test match in which city?",
-    options: ["Chittagong", "Dhaka", "Sylhet", "Khulna"],
-    answer: "Dhaka"
-  },
-  {
-    id: 9,
-    question: "Which bowler took 12 wickets in Bangladesh's first Test win vs England in 2016?",
-    options: ["Shakib Al Hasan", "Mustafizur Rahman", "Mehidy Hasan Miraz", "Taskin Ahmed"],
-    answer: "Mehidy Hasan Miraz"
-  },
-  {
-    id: 10,
-    question: "Bangladesh won the U19 World Cup in 2020 by defeating which country in the final?",
-    options: ["Pakistan", "India", "England", "Afghanistan"],
-    answer: "India"
-  },
-  {
-    id: 11,
-    question: "In which country did Bangladesh win their first-ever Test series away from home in 2009?",
-    options: ["Zimbabwe", "West Indies", "Ireland", "Kenya"],
-    answer: "West Indies"
-  },
-  {
-    id: 12,
-    question: "Bangladesh swept England 3-0 in T20Is in 2023. Who was Bangladesh's captain?",
-    options: ["Shakib Al Hasan", "Tamim Iqbal", "Litton Das", "Najmul Hossain Shanto"],
-    answer: "Najmul Hossain Shanto"
-  },
-  {
-    id: 13,
-    question: "In 2024, Bangladesh won a historic Test series in which country for the first time?",
-    options: ["India", "Australia", "Pakistan", "New Zealand"],
-    answer: "Pakistan"
-  },
-  {
-    id: 14,
-    question: "Which bowler dismissed the last wicket to seal Bangladesh's first Test win vs Australia in 2017?",
-    options: ["Mustafizur Rahman", "Taskin Ahmed", "Shakib Al Hasan", "Mehidy Hasan Miraz"],
-    answer: "Shakib Al Hasan"
-  },
-  {
-    id: 15,
-    question: "How many runs did Bangladesh win by in their first ODI win on home soil vs India in 2004?",
-    options: ["5 runs", "10 runs", "15 runs", "20 runs"],
-    answer: "15 runs"
-  }
-];
+import { useData } from '../contexts/DataContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { useTrackEvent } from '../hooks/useTrackEvent';
+import { formatNumber, getLocalizedQuizText } from '../i18n/translations';
+import {
+  DEFAULT_QUIZ_QUESTIONS,
+  QUIZ_CATEGORIES,
+  QuizCategory,
+  QuizQuestionItem,
+  getDefaultQuizMeta,
+} from '../data/defaultQuiz';
 
 type QuizState = 'START' | 'QUESTION' | 'RESULTS';
+type QuizMode = 'all' | 'quick10';
+type QuizDifficulty = 'standard' | 'blitz';
+type QuizCategoryFilter = 'all' | QuizCategory;
+
+const BLITZ_SECONDS_PER_QUESTION = 15;
+const TIMEOUT_SENTINEL = '__TIMEOUT__';
+
+interface QuizBestRecord {
+  score: number;
+  total: number;
+  pct: number;
+}
+
+type QuizBestMap = Record<string, QuizBestRecord>;
+
+const QUIZ_BEST_KEY = 'cricketerbd_quiz_best';
+
+function makeBestKey(
+  category: QuizCategoryFilter,
+  mode: QuizMode,
+  difficulty: QuizDifficulty
+): string {
+  return `${category}__${mode}__${difficulty}`;
+}
+
+function parseBestRecord(value: unknown): QuizBestRecord | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as Partial<QuizBestRecord>;
+  if (
+    typeof candidate.score === 'number' &&
+    typeof candidate.total === 'number' &&
+    typeof candidate.pct === 'number' &&
+    candidate.total > 0
+  ) {
+    return { score: candidate.score, total: candidate.total, pct: candidate.pct };
+  }
+  return undefined;
+}
+
+function readBestScores(): QuizBestMap {
+  try {
+    const raw = window.localStorage.getItem(QUIZ_BEST_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+
+    const next: QuizBestMap = {};
+    // Support legacy single-record format
+    const legacy = parseBestRecord(parsed);
+    if (legacy) {
+      const legacyMode: QuizMode = legacy.total === 10 ? 'quick10' : 'all';
+      next[makeBestKey('all', legacyMode, 'standard')] = legacy;
+      return next;
+    }
+
+    for (const [key, val] of Object.entries(parsed)) {
+      const rec = parseBestRecord(val);
+      if (!rec) continue;
+      if (key === 'all' || key === 'quick10') {
+        next[makeBestKey('all', key, 'standard')] = rec;
+      } else {
+        next[key] = rec;
+      }
+    }
+    return next;
+  } catch {
+    return {};
+  }
+}
 
 export default function QuizPage() {
+  const { quizQuestions: rawQuizQuestions } = useData();
+  const { lang, t } = useLanguage();
+  const { track } = useTrackEvent();
   const [state, setState] = useState<QuizState>('START');
+  const [categoryFilter, setCategoryFilter] = useState<QuizCategoryFilter>('all');
+  const [quizMode, setQuizMode] = useState<QuizMode>('all');
+  const [difficulty, setDifficulty] = useState<QuizDifficulty>('standard');
+
+  const [activeCategory, setActiveCategory] = useState<QuizCategoryFilter>('all');
+  const [activeMode, setActiveMode] = useState<QuizMode>('all');
+  const [activeDifficulty, setActiveDifficulty] = useState<QuizDifficulty>('standard');
+  const [activeQuestions, setActiveQuestions] = useState<QuizQuestionItem[] | null>(null);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [score, setScore] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [isAnswered, setIsAnswered] = useState(false);
-  const [userAnswers, setUserAnswers] = useState<{ questionIndex: number; selectedOption: string; isCorrect: boolean }[]>([]);
+  const [timeLeft, setTimeLeft] = useState(BLITZ_SECONDS_PER_QUESTION);
+  const [userAnswers, setUserAnswers] = useState<
+    { questionIndex: number; selectedOption: string; isCorrect: boolean }[]
+  >([]);
+  const [bestByKey, setBestByKey] = useState<QuizBestMap>(() => readBestScores());
 
+  const enrichedQuestions = useMemo(() => {
+    // If Firestore was seeded prior to quiz-21..24, transparently include missing built-in questions
+    const isLegacyBuiltInSeedOnly =
+      rawQuizQuestions.length === 20 &&
+      rawQuizQuestions.every((q) => {
+        const match = /^quiz-(\d+)$/.exec(q.id);
+        return Boolean(match && Number(match[1]) <= 20);
+      });
+
+    const combined = isLegacyBuiltInSeedOnly
+      ? [
+          ...rawQuizQuestions,
+          ...DEFAULT_QUIZ_QUESTIONS.filter(
+            (defQ) => !rawQuizQuestions.some((rawQ) => rawQ.id === defQ.id)
+          ),
+        ]
+      : rawQuizQuestions;
+
+    return combined
+      .map((q) => {
+        const meta = getDefaultQuizMeta(q.id);
+        return {
+          ...q,
+          category: q.category || meta?.category,
+          explanationEn: q.explanationEn?.trim() || meta?.explanationEn || '',
+          explanationBn: q.explanationBn?.trim() || meta?.explanationBn || '',
+        };
+      })
+      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  }, [rawQuizQuestions]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<QuizCategoryFilter, number> = {
+      all: enrichedQuestions.length,
+      'world-cups': 0,
+      'womens-tigers': 0,
+      'test-history': 0,
+      captains: 0,
+    };
+    for (const q of enrichedQuestions) {
+      if (q.category && q.category in counts) {
+        counts[q.category] += 1;
+      }
+    }
+    return counts;
+  }, [enrichedQuestions]);
+
+  const filteredQuestions = useMemo(() => {
+    if (categoryFilter === 'all') return enrichedQuestions;
+    return enrichedQuestions.filter((q) => q.category === categoryFilter);
+  }, [enrichedQuestions, categoryFilter]);
+
+  const effectiveSelectedMode: QuizMode =
+    filteredQuestions.length > 10 ? quizMode : 'all';
+
+  const QUIZ_QUESTIONS = activeQuestions ?? filteredQuestions;
   const currentQuestion = QUIZ_QUESTIONS[currentQuestionIndex];
 
-  const handleStartQuiz = () => {
+  const getCategoryLabel = useCallback(
+    (cat: QuizCategoryFilter): string => {
+      switch (cat) {
+        case 'world-cups':
+          return t.quizPage.catWorldCups;
+        case 'womens-tigers':
+          return t.quizPage.catWomensTigers;
+        case 'test-history':
+          return t.quizPage.catTestHistory;
+        case 'captains':
+          return t.quizPage.catCaptains;
+        default:
+          return t.quizPage.allCategories;
+      }
+    },
+    [t]
+  );
+
+  const getLocalizedExplanation = useCallback(
+    (q: QuizQuestionItem): string => {
+      const meta = getDefaultQuizMeta(q.id);
+      const enText = q.explanationEn?.trim() || meta?.explanationEn || '';
+      const bnText = q.explanationBn?.trim() || meta?.explanationBn || '';
+      if (lang === 'bn') {
+        return bnText || enText;
+      }
+      return enText || bnText;
+    },
+    [lang]
+  );
+
+  const handleStartQuiz = (modeOverride?: QuizMode) => {
+    const pool = filteredQuestions.length > 0 ? filteredQuestions : enrichedQuestions;
+    const mode: QuizMode = pool.length > 10 ? (modeOverride ?? effectiveSelectedMode) : 'all';
+    let selected = pool;
+    if (mode === 'quick10' && pool.length > 10) {
+      const copy = [...pool];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      selected = copy.slice(0, 10);
+    }
+
+    setActiveCategory(categoryFilter);
+    setActiveMode(mode);
+    setActiveDifficulty(difficulty);
+    setActiveQuestions(selected);
     setState('QUESTION');
     setCurrentQuestionIndex(0);
     setScore(0);
     setSelectedOption(null);
     setIsAnswered(false);
+    setTimeLeft(BLITZ_SECONDS_PER_QUESTION);
     setUserAnswers([]);
+    track('quiz_start', {
+      mode,
+      difficulty,
+      category: categoryFilter,
+      total: selected.length,
+    });
   };
 
-  const handleOptionClick = (option: string) => {
-    if (isAnswered) return;
+  const lockAnswer = useCallback(
+    (option: string) => {
+      if (isAnswered || !currentQuestion) return;
 
-    const isCorrect = option === currentQuestion.answer;
-    setSelectedOption(option);
-    setIsAnswered(true);
-    
-    if (isCorrect) {
-      setScore(prev => prev + 1);
+      const isCorrect = option !== TIMEOUT_SENTINEL && option === currentQuestion.answer;
+      setSelectedOption(option);
+      setIsAnswered(true);
+
+      if (isCorrect) {
+        setScore((prev) => prev + 1);
+      }
+
+      setUserAnswers((prev) => {
+        if (prev.some((a) => a.questionIndex === currentQuestionIndex)) {
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            questionIndex: currentQuestionIndex,
+            selectedOption: option,
+            isCorrect,
+          },
+        ];
+      });
+    },
+    [isAnswered, currentQuestion, currentQuestionIndex]
+  );
+
+  // Blitz countdown timer
+  useEffect(() => {
+    if (state !== 'QUESTION' || activeDifficulty !== 'blitz' || isAnswered) {
+      return;
     }
 
-    setUserAnswers(prev => [
-      ...prev,
-      {
-        questionIndex: currentQuestionIndex,
-        selectedOption: option,
-        isCorrect
-      }
-    ]);
+    if (timeLeft <= 0) {
+      lockAnswer(TIMEOUT_SENTINEL);
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setTimeLeft((prev) => Math.max(0, prev - 1));
+    }, 1000);
+
+    return () => window.clearTimeout(timerId);
+  }, [state, activeDifficulty, isAnswered, timeLeft, lockAnswer]);
+
+  const handleOptionClick = (option: string) => {
+    lockAnswer(option);
   };
 
   const handleNextQuestion = () => {
     if (currentQuestionIndex < QUIZ_QUESTIONS.length - 1) {
-      setCurrentQuestionIndex(prev => prev + 1);
+      setCurrentQuestionIndex((prev) => prev + 1);
       setSelectedOption(null);
       setIsAnswered(false);
+      setTimeLeft(BLITZ_SECONDS_PER_QUESTION);
     } else {
+      const total = QUIZ_QUESTIONS.length;
+      const pct = total > 0 ? Math.round((score / total) * 100) : 0;
+      const candidate: QuizBestRecord = { score, total, pct };
+      const bestKey = makeBestKey(activeCategory, activeMode, activeDifficulty);
+      const prevModeBest = bestByKey[bestKey];
+      if (
+        !prevModeBest ||
+        pct > prevModeBest.pct ||
+        (pct === prevModeBest.pct && score > prevModeBest.score)
+      ) {
+        const updatedBest: QuizBestMap = { ...bestByKey, [bestKey]: candidate };
+        setBestByKey(updatedBest);
+        try {
+          window.localStorage.setItem(QUIZ_BEST_KEY, JSON.stringify(updatedBest));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+      track('quiz_complete', { score, total });
       setState('RESULTS');
     }
   };
 
   const getPerformanceLabel = () => {
-    if (score >= 13) return "🏆 Cricket Legend!";
-    if (score >= 10) return "⭐ Outstanding!";
-    if (score >= 7) return "👏 Good Effort!";
-    if (score >= 4) return "📚 Keep Learning!";
-    return "🏏 Just Getting Started!";
+    const pct = QUIZ_QUESTIONS.length > 0 ? score / QUIZ_QUESTIONS.length : 0;
+    if (pct >= 0.85) return t.quizPage.perfLegend;
+    if (pct >= 0.65) return t.quizPage.perfOutstanding;
+    if (pct >= 0.45) return t.quizPage.perfGood;
+    if (pct >= 0.25) return t.quizPage.perfLearning;
+    return t.quizPage.perfStart;
   };
 
   const getScoreColor = () => {
-    if (score >= 10) return "text-[#006a4e]";
-    if (score >= 6) return "text-amber-500";
-    return "text-[#f42a41]";
+    const pct = QUIZ_QUESTIONS.length > 0 ? score / QUIZ_QUESTIONS.length : 0;
+    if (pct >= 0.65) return 'text-[#006a4e] dark:text-emerald-400';
+    if (pct >= 0.4) return 'text-amber-500 dark:text-amber-400';
+    return 'text-[#f42a41] dark:text-rose-400';
   };
 
+  const localizedCurrentQuestion = currentQuestion
+    ? getLocalizedQuizText(currentQuestion.id, currentQuestion.question, '', lang, {
+        questionBn: currentQuestion.questionBn,
+      }).question
+    : '';
+
+  const currentFact = currentQuestion ? getLocalizedExplanation(currentQuestion) : '';
+  const startBestKey = makeBestKey(categoryFilter, effectiveSelectedMode, difficulty);
+  const startBestRecord = bestByKey[startBestKey];
+  const activeBestKey = makeBestKey(activeCategory, activeMode, activeDifficulty);
+  const activeBestRecord = bestByKey[activeBestKey];
+
+  const availableCategoryFilters: QuizCategoryFilter[] = [
+    'all',
+    ...QUIZ_CATEGORIES.filter((cat) => categoryCounts[cat] > 0),
+  ];
+
+  const plannedQuestionCount =
+    effectiveSelectedMode === 'quick10' && filteredQuestions.length > 10
+      ? 10
+      : filteredQuestions.length;
+
   return (
-    <div className="bg-gray-50 min-h-screen pb-20">
-      <Helmet>
-        <title>Cricket Quiz | Cricketer.bd</title>
-      </Helmet>
-      <SEOHead 
-        title="Cricket Quiz | Cricketer.bd" 
-        description="Test your knowledge about Bangladesh cricket history with our fun trivia quiz. 15 questions about historic moments."
+    <div className="bg-gray-50 dark:bg-slate-950 min-h-screen pb-20">
+      <SEOHead
+        title={t.quizPage.seoTitle}
+        description={`${enrichedQuestions.length} ${t.quizPage.subtitleSuffix}`}
       />
 
       {/* Hero Header */}
-      <div className="bg-[#006a4e] py-16 md:py-24 relative overflow-hidden">
+      <div className="bg-flag-500 dark:bg-[#043628] py-14 md:py-20 relative overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 relative z-10 text-center">
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center space-x-2 bg-white/10 px-4 py-1.5 rounded-full border border-white/20 mb-6"
+            className="inline-flex items-center space-x-2 bg-white/10 px-4 py-1.5 rounded-full border border-white/20 mb-5"
           >
-            <span className="text-[10px] font-black uppercase tracking-widest text-white">🏏 Bangladesh Cricket Trivia</span>
+            <Brain className="w-3.5 h-3.5 text-flag-gold-400" />
+            <span className="text-xs font-bold uppercase tracking-wider text-white/90">
+              {t.quizPage.badge}
+            </span>
           </motion.div>
-          
-          <motion.h1 
+
+          <motion.h1
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="text-4xl md:text-7xl font-black text-white uppercase tracking-tighter leading-none mb-4"
+            className="text-4xl md:text-6xl font-extrabold text-white uppercase tracking-tight leading-tight mb-4"
           >
-            Test Your <span className="text-amber-400">Knowledge</span>
+            {t.quizPage.titlePrefix}{' '}
+            <span className="text-flag-gold-400">{t.quizPage.titleHighlight}</span>
           </motion.h1>
-          
-          <motion.p 
+
+          <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.2 }}
-            className="text-white/70 font-medium max-w-xl mx-auto"
+            className="text-base md:text-lg text-white/80 font-medium max-w-xl mx-auto tabular-nums"
           >
-            15 questions about the historic moments of Bangladesh cricket
+            {formatNumber(enrichedQuestions.length, lang)} {t.quizPage.subtitleSuffix}
           </motion.p>
         </div>
-        
+
         {/* Decorative Background */}
         <div className="absolute top-0 right-0 -mr-20 -mt-20 opacity-10 pointer-events-none">
           <Brain className="w-96 h-96 text-white" />
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto px-4 -mt-12 relative z-20">
+      <div className="max-w-3xl mx-auto px-4 -mt-10 relative z-20">
         <AnimatePresence mode="wait">
           {state === 'START' && (
             <motion.div
@@ -233,100 +416,312 @@ export default function QuizPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              className="bg-white rounded-[2.5rem] p-8 md:p-12 shadow-xl border border-gray-100 text-center"
+              className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-sm border border-gray-100 dark:border-slate-800 text-center"
             >
-              <div className="w-24 h-24 bg-flag-50 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-inner">
-                <Trophy className="w-12 h-12 text-[#006a4e]" />
+              <div className="w-16 h-16 bg-flag-50 dark:bg-emerald-950/60 rounded-2xl flex items-center justify-center mx-auto mb-5">
+                <Trophy className="w-8 h-8 text-flag-500 dark:text-emerald-400" />
               </div>
-              
-              <h2 className="text-3xl font-black text-gray-900 uppercase tracking-tight mb-8">Ready for the Challenge?</h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-12">
-                <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                  <Brain className="w-6 h-6 text-[#006a4e] mx-auto mb-2" />
-                  <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">15 Questions</p>
+
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-6">
+                {t.quizPage.readyTitle}
+              </h2>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+                <div className="bg-gray-50 dark:bg-slate-800/70 p-4 rounded-2xl border border-gray-100 dark:border-slate-800">
+                  <Brain className="w-6 h-6 text-[#006a4e] dark:text-emerald-400 mx-auto mb-2" />
+                  <p className="text-[10px] font-black text-gray-500 dark:text-slate-400 uppercase tracking-widest tabular-nums">
+                    {formatNumber(plannedQuestionCount, lang)} {t.quizPage.questionsLabel}
+                  </p>
                 </div>
-                <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                  <History className="w-6 h-6 text-[#006a4e] mx-auto mb-2" />
-                  <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Cricket History</p>
+                <div className="bg-gray-50 dark:bg-slate-800/70 p-4 rounded-2xl border border-gray-100 dark:border-slate-800">
+                  <History className="w-6 h-6 text-[#006a4e] dark:text-emerald-400 mx-auto mb-2" />
+                  <p className="text-[10px] font-black text-gray-500 dark:text-slate-400 uppercase tracking-widest">
+                    {t.quizPage.cricketHistory}
+                  </p>
                 </div>
-                <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                  <Star className="w-6 h-6 text-[#006a4e] mx-auto mb-2" />
-                  <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Instant Results</p>
+                <div className="bg-gray-50 dark:bg-slate-800/70 p-4 rounded-2xl border border-gray-100 dark:border-slate-800">
+                  <Star className="w-6 h-6 text-[#006a4e] dark:text-emerald-400 mx-auto mb-2" />
+                  <p className="text-[10px] font-black text-gray-500 dark:text-slate-400 uppercase tracking-widest">
+                    {t.quizPage.instantResults}
+                  </p>
                 </div>
               </div>
 
+              {/* Category Filter */}
+              <div className="mb-7 text-left">
+                <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-400 mb-3 text-center">
+                  {t.quizPage.categoryLabel}
+                </p>
+                <div
+                  className="flex flex-wrap items-center justify-center gap-2"
+                  role="group"
+                  aria-label={t.quizPage.categoryLabel}
+                >
+                  {availableCategoryFilters.map((cat) => {
+                    const active = categoryFilter === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setCategoryFilter(cat)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer tabular-nums ${
+                          active
+                            ? 'bg-[#006a4e] text-white border-[#006a4e] shadow-sm'
+                            : 'bg-gray-50 dark:bg-slate-800/70 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-[#006a4e] dark:hover:border-emerald-400 hover:text-[#006a4e] dark:hover:text-emerald-400'
+                        }`}
+                      >
+                        {getCategoryLabel(cat)} ({formatNumber(categoryCounts[cat], lang)})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Difficulty / Pace Selector */}
+              <div className="mb-7 text-left">
+                <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-400 mb-3 text-center">
+                  {t.quizPage.difficultyLabel}
+                </p>
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg mx-auto"
+                  role="group"
+                  aria-label={t.quizPage.difficultyLabel}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDifficulty('standard')}
+                    className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
+                      difficulty === 'standard'
+                        ? 'border-[#006a4e] dark:border-emerald-500 bg-flag-50/70 dark:bg-emerald-950/60'
+                        : 'border-gray-100 dark:border-slate-800 bg-gray-50 dark:bg-slate-800/60 hover:border-gray-200 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <BookOpen
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        difficulty === 'standard' ? 'text-[#006a4e] dark:text-emerald-400' : 'text-gray-400 dark:text-slate-500'
+                      }`}
+                    />
+                    <div>
+                      <p className="text-xs font-black uppercase tracking-wide text-gray-900 dark:text-slate-100">
+                        {t.quizPage.standardMode}
+                      </p>
+                      <p className="text-[11px] text-gray-500 dark:text-slate-400 mt-0.5">{t.quizPage.standardDesc}</p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDifficulty('blitz')}
+                    className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
+                      difficulty === 'blitz'
+                        ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/50'
+                        : 'border-gray-100 dark:border-slate-800 bg-gray-50 dark:bg-slate-800/60 hover:border-gray-200 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <Zap
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        difficulty === 'blitz' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400 dark:text-slate-500'
+                      }`}
+                    />
+                    <div>
+                      <p className="text-xs font-black uppercase tracking-wide text-gray-900 dark:text-slate-100">
+                        {t.quizPage.blitzMode}
+                      </p>
+                      <p className="text-[11px] text-gray-500 dark:text-slate-400 mt-0.5">{t.quizPage.blitzDesc}</p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Round Length Toggle */}
+              {filteredQuestions.length > 10 && (
+                <div
+                  className="inline-flex items-center p-1 bg-gray-100 dark:bg-slate-800 rounded-xl mb-6"
+                  role="group"
+                  aria-label={t.quizPage.questionsLabel}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setQuizMode('all')}
+                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer tabular-nums ${
+                      effectiveSelectedMode === 'all'
+                        ? 'bg-[#006a4e] text-white shadow-sm'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {t.quizPage.allQuestionsMode} ({formatNumber(filteredQuestions.length, lang)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuizMode('quick10')}
+                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer tabular-nums ${
+                      effectiveSelectedMode === 'quick10'
+                        ? 'bg-[#006a4e] text-white shadow-sm'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {t.quizPage.quickMixMode} ({formatNumber(10, lang)})
+                  </button>
+                </div>
+              )}
+
+              {startBestRecord && (
+                <p className="text-xs font-bold text-gray-500 dark:text-slate-400 mb-6 tabular-nums">
+                  {t.quizPage.personalBest}{' '}
+                  <span className="text-[#006a4e] dark:text-emerald-400">
+                    {formatNumber(startBestRecord.score, lang)}/
+                    {formatNumber(startBestRecord.total, lang)} (
+                    {formatNumber(startBestRecord.pct, lang)}%)
+                  </span>
+                </p>
+              )}
+
               <button
-                onClick={handleStartQuiz}
-                className="w-full py-5 bg-[#006a4e] text-white rounded-2xl font-black uppercase tracking-widest hover:bg-[#005a42] transition-all shadow-lg hover:shadow-xl active:scale-95"
+                onClick={() => handleStartQuiz()}
+                disabled={filteredQuestions.length === 0}
+                className="w-full py-5 bg-[#006a4e] text-white rounded-2xl font-black uppercase tracking-widest hover:bg-[#005a42] transition-all shadow-lg hover:shadow-xl active:scale-95 cursor-pointer disabled:opacity-50"
               >
-                Start Quiz
+                {t.quizPage.startQuiz}
               </button>
             </motion.div>
           )}
 
-          {state === 'QUESTION' && (
+          {state === 'QUESTION' && currentQuestion && (
             <motion.div
-              key={`question-${currentQuestionIndex}`}
+              key={`question-${currentQuestion.id}-${currentQuestionIndex}`}
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -20 }}
               className="space-y-6"
             >
-              {/* Progress Bar */}
-              <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-100">
-                <div className="flex justify-between items-center mb-4">
-                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
-                    Question {currentQuestionIndex + 1} of {QUIZ_QUESTIONS.length}
-                  </span>
-                  <div className="flex items-center space-x-1.5 bg-flag-50 px-3 py-1 rounded-full">
-                    <Star className="w-3 h-3 text-[#006a4e] fill-[#006a4e]" />
-                    <span className="text-xs font-black text-[#006a4e]">Score: {score}</span>
+              {/* Progress Bar & Blitz Timer */}
+              <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-slate-800">
+                <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+                  <div className="flex items-center gap-2 text-[10px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-widest tabular-nums">
+                    <span>
+                      {t.quizPage.questionWord} {formatNumber(currentQuestionIndex + 1, lang)}{' '}
+                      {t.quizPage.ofWord} {formatNumber(QUIZ_QUESTIONS.length, lang)}
+                    </span>
+                    {currentQuestion.category && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#006a4e] dark:text-emerald-400">
+                          {getCategoryLabel(currentQuestion.category)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    {activeDifficulty === 'blitz' && (
+                      <div
+                        className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black tabular-nums border ${
+                          timeLeft <= 4 && !isAnswered
+                            ? 'bg-red-50 dark:bg-rose-950/60 text-[#f42a41] dark:text-rose-400 border-red-200 dark:border-rose-800'
+                            : timeLeft <= 7 && !isAnswered
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                            : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>
+                          {formatNumber(timeLeft, lang)}
+                          {t.quizPage.secondsShort}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center space-x-1.5 bg-flag-50 dark:bg-emerald-950/60 px-3 py-1 rounded-full">
+                      <Star className="w-3 h-3 text-[#006a4e] dark:text-emerald-400 fill-[#006a4e] dark:fill-emerald-400" />
+                      <span className="text-xs font-black text-[#006a4e] dark:text-emerald-400 tabular-nums">
+                        {t.quizPage.scoreLabel} {formatNumber(score, lang)}
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                  <motion.div 
+
+                <div className="h-2 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <motion.div
                     initial={{ width: 0 }}
-                    animate={{ width: `${((currentQuestionIndex + 1) / QUIZ_QUESTIONS.length) * 100}%` }}
-                    className="h-full bg-[#006a4e]"
+                    animate={{
+                      width: `${((currentQuestionIndex + 1) / QUIZ_QUESTIONS.length) * 100}%`,
+                    }}
+                    className="h-full bg-[#006a4e] dark:bg-emerald-400"
                   />
                 </div>
+
+                {activeDifficulty === 'blitz' && (
+                  <div className="h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        timeLeft <= 4
+                          ? 'bg-[#f42a41]'
+                          : timeLeft <= 7
+                          ? 'bg-amber-500'
+                          : 'bg-amber-400'
+                      }`}
+                      style={{
+                        width: `${(timeLeft / BLITZ_SECONDS_PER_QUESTION) * 100}%`,
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Question Card */}
-              <div className="bg-white p-8 md:p-12 rounded-[2.5rem] shadow-xl border border-gray-100">
-                <h2 className="text-2xl md:text-3xl font-black text-gray-900 mb-8 leading-tight">
-                  {currentQuestion.question}
+              <div className="bg-white dark:bg-slate-900 p-6 sm:p-10 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800">
+                <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 dark:text-slate-100 mb-6 leading-snug">
+                  {localizedCurrentQuestion}
                 </h2>
+
+                {isAnswered && selectedOption === TIMEOUT_SENTINEL && (
+                  <div className="mb-6 px-4 py-3 rounded-2xl bg-red-50 dark:bg-rose-950/60 border border-red-200 dark:border-rose-800 text-[#f42a41] dark:text-rose-300 flex items-center gap-2 text-xs font-black uppercase tracking-wider">
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>{t.quizPage.timeUpLabel}</span>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-4">
                   {currentQuestion.options.map((option, idx) => {
-                    let buttonClass = "bg-white border-gray-100 text-gray-700 hover:border-[#006a4e] hover:bg-flag-50";
+                    let buttonClass =
+                      'bg-white dark:bg-slate-800/70 border-gray-100 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:border-[#006a4e] dark:hover:border-emerald-400 hover:bg-flag-50 dark:hover:bg-emerald-950/50';
                     let Icon = null;
 
                     if (isAnswered) {
                       if (option === currentQuestion.answer) {
-                        buttonClass = "bg-[#006a4e] border-[#006a4e] text-white";
+                        buttonClass = 'bg-[#006a4e] border-[#006a4e] text-white';
                         Icon = CheckCircle;
                       } else if (option === selectedOption) {
-                        buttonClass = "bg-[#f42a41] border-[#f42a41] text-white";
+                        buttonClass = 'bg-[#f42a41] border-[#f42a41] text-white';
                         Icon = XCircle;
                       } else {
-                        buttonClass = "bg-white border-gray-100 text-gray-300 opacity-50";
+                        buttonClass =
+                          'bg-white dark:bg-slate-900 border-gray-100 dark:border-slate-800 text-gray-300 dark:text-slate-600 opacity-50';
                       }
                     }
 
+                    const displayOption = getLocalizedQuizText(
+                      currentQuestion.id,
+                      currentQuestion.question,
+                      option,
+                      lang,
+                      {
+                        questionBn: currentQuestion.questionBn,
+                        optionsBn: currentQuestion.optionsBn,
+                        optionIndex: idx,
+                      }
+                    ).option;
+
                     return (
                       <motion.button
-                        key={option}
+                        key={`${option}-${idx}`}
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: idx * 0.05 }}
                         disabled={isAnswered}
                         onClick={() => handleOptionClick(option)}
-                        className={`flex items-center justify-between p-5 rounded-2xl border-2 font-bold text-left transition-all ${buttonClass}`}
+                        className={`flex items-center justify-between p-5 rounded-2xl border-2 font-bold text-left transition-all cursor-pointer disabled:cursor-default ${buttonClass}`}
                       >
-                        <span>{option}</span>
+                        <span>{displayOption}</span>
                         {Icon && <Icon className="w-5 h-5 flex-shrink-0" />}
                       </motion.button>
                     );
@@ -338,13 +733,29 @@ export default function QuizPage() {
                     <motion.div
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      className="mt-8"
+                      className="mt-8 space-y-5"
                     >
+                      {currentFact && (
+                        <div className="p-5 rounded-2xl bg-flag-50/60 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-900/60 border-l-4 border-l-[#006a4e] dark:border-l-emerald-400 text-left">
+                          <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[#006a4e] dark:text-emerald-400 mb-1.5">
+                            <Lightbulb className="w-3.5 h-3.5" />
+                            <span>{t.quizPage.historicalFactLabel}</span>
+                          </div>
+                          <p className="text-sm text-gray-700 dark:text-slate-200 leading-relaxed font-medium">
+                            {currentFact}
+                          </p>
+                        </div>
+                      )}
+
                       <button
                         onClick={handleNextQuestion}
-                        className="w-full py-4 bg-gray-900 text-white rounded-2xl font-black uppercase tracking-widest hover:bg-black transition-all flex items-center justify-center space-x-2"
+                        className="w-full py-4 bg-gray-900 dark:bg-emerald-600 text-white rounded-2xl font-black uppercase tracking-widest hover:bg-black dark:hover:bg-emerald-500 transition-all flex items-center justify-center space-x-2 cursor-pointer"
                       >
-                        <span>{currentQuestionIndex === QUIZ_QUESTIONS.length - 1 ? 'See Results' : 'Next Question'}</span>
+                        <span>
+                          {currentQuestionIndex === QUIZ_QUESTIONS.length - 1
+                            ? t.quizPage.seeResults
+                            : t.quizPage.nextQuestion}
+                        </span>
                         <ArrowRight className="w-4 h-4" />
                       </button>
                     </motion.div>
@@ -362,60 +773,143 @@ export default function QuizPage() {
               className="space-y-8"
             >
               {/* Score Card */}
-              <div className="bg-white rounded-[2.5rem] p-12 shadow-xl border border-gray-100 text-center">
-                <div className="w-20 h-20 bg-flag-50 rounded-3xl flex items-center justify-center mx-auto mb-6">
-                  <Trophy className="w-10 h-10 text-[#006a4e]" />
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-sm border border-gray-100 dark:border-slate-800 text-center">
+                <div className="w-16 h-16 bg-flag-50 dark:bg-emerald-950/60 rounded-2xl flex items-center justify-center mx-auto mb-5">
+                  <Trophy className="w-8 h-8 text-flag-500 dark:text-emerald-400" />
                 </div>
-                
-                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Your Final Score</p>
-                <h2 className={`text-7xl font-black mb-4 ${getScoreColor()}`}>
-                  {score} <span className="text-gray-200 text-4xl">/ {QUIZ_QUESTIONS.length}</span>
+
+                <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                  {getCategoryLabel(activeCategory)} ·{' '}
+                  {activeDifficulty === 'blitz' ? t.quizPage.blitzMode : t.quizPage.standardMode}
+                </p>
+                <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+                  {t.quizPage.yourFinalScore}
+                </p>
+                <h2 className={`text-6xl sm:text-7xl font-extrabold mb-4 tabular-nums ${getScoreColor()}`}>
+                  {formatNumber(score, lang)}{' '}
+                  <span className="text-gray-300 dark:text-slate-700 text-3xl sm:text-4xl">
+                    / {formatNumber(QUIZ_QUESTIONS.length, lang)}
+                  </span>
                 </h2>
-                
-                <p className="text-2xl font-black text-gray-900 uppercase tracking-tight mb-8">
+
+                <p className="text-2xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-4">
                   {getPerformanceLabel()}
                 </p>
 
-                <div className="flex flex-col md:flex-row gap-4">
+                {activeBestRecord && (
+                  <p className="text-xs font-bold text-gray-500 dark:text-slate-400 mb-8 tabular-nums">
+                    {t.quizPage.personalBest}{' '}
+                    <span className="text-flag-500 dark:text-emerald-400">
+                      {formatNumber(activeBestRecord.score, lang)}/
+                      {formatNumber(activeBestRecord.total, lang)} (
+                      {formatNumber(activeBestRecord.pct, lang)}%)
+                    </span>
+                  </p>
+                )}
+
+                <div className="flex flex-col md:flex-row gap-3">
                   <button
-                    onClick={handleStartQuiz}
-                    className="flex-1 py-4 bg-[#006a4e] text-white rounded-2xl font-black uppercase tracking-widest hover:bg-[#005a42] transition-all flex items-center justify-center space-x-2"
+                    onClick={() => handleStartQuiz(activeMode)}
+                    className="flex-1 py-3.5 bg-flag-500 text-white rounded-xl font-bold uppercase tracking-wider text-xs hover:bg-flag-600 transition-all flex items-center justify-center space-x-2 cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    <span>Play Again</span>
+                    <span>{t.quizPage.playAgain}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setState('START')}
+                    className="flex-1 py-3.5 bg-gray-100 dark:bg-slate-800 text-gray-800 dark:text-slate-200 rounded-xl font-bold uppercase tracking-wider text-xs hover:bg-gray-200 dark:hover:bg-slate-700 transition-all cursor-pointer"
+                  >
+                    {t.quizPage.categoryLabel}
                   </button>
                   <Link
                     to="/milestones"
-                    className="flex-1 py-4 bg-gray-900 text-white rounded-2xl font-black uppercase tracking-widest hover:bg-black transition-all flex items-center justify-center space-x-2"
+                    className="flex-1 py-3.5 bg-gray-900 dark:bg-slate-800 dark:border dark:border-slate-700 text-white rounded-xl font-bold uppercase tracking-wider text-xs hover:bg-black dark:hover:bg-slate-700 transition-all flex items-center justify-center space-x-2"
                   >
                     <History className="w-4 h-4" />
-                    <span>View Milestones</span>
+                    <span>{t.quizPage.viewMilestones}</span>
                   </Link>
                 </div>
               </div>
 
               {/* Summary List */}
-              <div className="bg-white rounded-[2.5rem] p-8 md:p-12 shadow-xl border border-gray-100">
-                <h3 className="text-xl font-black text-gray-900 uppercase tracking-tight mb-8 border-b border-gray-100 pb-4">
-                  Question Summary
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-sm border border-gray-100 dark:border-slate-800">
+                <h3 className="text-xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-6 border-b border-gray-100 dark:border-slate-800 pb-4">
+                  {t.quizPage.questionSummary}
                 </h3>
-                
+
                 <div className="space-y-6">
                   {QUIZ_QUESTIONS.map((q, idx) => {
-                    const answer = userAnswers.find(a => a.questionIndex === idx);
+                    const answer = userAnswers.find((a) => a.questionIndex === idx);
+                    const isTimeout = answer?.selectedOption === TIMEOUT_SENTINEL;
+                    const locQ = getLocalizedQuizText(q.id, q.question, q.answer, lang, {
+                      questionBn: q.questionBn,
+                      optionsBn: q.optionsBn,
+                      optionIndex: q.options.indexOf(q.answer),
+                    });
+                    const locUser = isTimeout
+                      ? t.quizPage.timedOutAnswer
+                      : answer
+                      ? getLocalizedQuizText(q.id, q.question, answer.selectedOption, lang, {
+                          questionBn: q.questionBn,
+                          optionsBn: q.optionsBn,
+                          optionIndex: q.options.indexOf(answer.selectedOption),
+                        }).option
+                      : '';
+                    const fact = getLocalizedExplanation(q);
+
                     return (
-                      <div key={q.id} className="flex items-start space-x-4">
-                        <div className={`mt-1 flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center ${answer?.isCorrect ? 'bg-flag-50 text-[#006a4e]' : 'bg-red-50 text-[#f42a41]'}`}>
-                          {answer?.isCorrect ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                      <div
+                        key={q.id}
+                        className="flex items-start space-x-4 pb-6 border-b border-gray-100 dark:border-slate-800 last:border-b-0 last:pb-0"
+                      >
+                        <div
+                          className={`mt-1 flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center ${
+                            answer?.isCorrect
+                              ? 'bg-flag-50 dark:bg-emerald-950/60 text-[#006a4e] dark:text-emerald-400'
+                              : 'bg-red-50 dark:bg-rose-950/60 text-[#f42a41] dark:text-rose-400'
+                          }`}
+                        >
+                          {answer?.isCorrect ? (
+                            <CheckCircle className="w-4 h-4" />
+                          ) : (
+                            <XCircle className="w-4 h-4" />
+                          )}
                         </div>
-                        <div>
-                          <p className="text-sm font-bold text-gray-900 mb-1">{q.question}</p>
-                          <p className="text-xs text-gray-500">
-                            Correct Answer: <span className="font-bold text-[#006a4e]">{q.answer}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <span
+                              className={`text-[10px] font-black uppercase tracking-widest ${
+                                answer?.isCorrect
+                                  ? 'text-[#006a4e] dark:text-emerald-400'
+                                  : 'text-[#f42a41] dark:text-rose-400'
+                              }`}
+                            >
+                              {answer?.isCorrect
+                                ? t.quizPage.correctBadge
+                                : isTimeout
+                                ? t.quizPage.timeUpLabel
+                                : t.quizPage.incorrectBadge}
+                            </span>
+                            {q.category && (
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-slate-400">
+                                · {getCategoryLabel(q.category)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-bold text-gray-900 dark:text-slate-100 mb-1">{locQ.question}</p>
+                          <p className="text-xs text-gray-500 dark:text-slate-400">
+                            {t.quizPage.correctAnswer}{' '}
+                            <span className="font-bold text-[#006a4e] dark:text-emerald-400">{locQ.option}</span>
                           </p>
                           {!answer?.isCorrect && (
-                            <p className="text-xs text-[#f42a41] mt-0.5">
-                              Your Answer: <span className="font-bold">{answer?.selectedOption}</span>
+                            <p className="text-xs text-[#f42a41] dark:text-rose-400 mt-0.5">
+                              {t.quizPage.yourAnswer} <span className="font-bold">{locUser}</span>
+                            </p>
+                          )}
+                          {fact && (
+                            <p className="text-xs text-gray-600 dark:text-slate-300 mt-2 pl-3 border-l-2 border-emerald-200 dark:border-emerald-800 leading-relaxed">
+                              {fact}
                             </p>
                           )}
                         </div>

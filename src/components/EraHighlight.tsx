@@ -1,61 +1,80 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, Star, History, Zap } from 'lucide-react';
+import { Star, History, Zap } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useData } from '../contexts/DataContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { formatNumber, getLocalizedEra } from '../i18n/translations';
 
-const eras = [
-  {
-    id: 'pioneers',
-    title: 'The Pioneers',
-    description: 'The era of the first Test and the 1999 World Cup upset.',
+const ERA_STYLES: Record<string, { icon: typeof History; color: string; accent: string; fallbackDesc: string }> = {
+  pioneers: {
     icon: History,
     color: 'bg-flag-red-500',
     accent: 'text-flag-red-100',
-    label: '1990s'
+    fallbackDesc: 'The era of the first Test and the 1999 World Cup upset.',
   },
-  {
-    id: 'golden-era',
-    title: 'The Golden Era',
-    description: 'When Bangladesh gained Test status and produced its first superstars.',
+  'golden-era': {
     icon: Star,
     color: 'bg-flag-gold-400',
     accent: 'text-flag-gold-900',
-    label: '2000s'
+    fallbackDesc: 'When Bangladesh gained Test status and produced its first superstars.',
   },
-  {
-    id: 'modern-stars',
-    title: 'The Modern Stars',
-    description: 'A decade of dominance and consistent victories in all formats.',
+  'modern-stars': {
     icon: Zap,
     color: 'bg-flag-500',
     accent: 'text-flag-green-100',
-    label: '2010s+'
+    fallbackDesc: 'A decade of dominance and consistent victories in all formats.',
   },
-];
+};
 
 export default function EraHighlight() {
+  const { eras, players } = useData();
+  const { lang, t } = useLanguage();
+
+  const eraCards = useMemo(() => {
+    return eras.map((era) => {
+      const style = ERA_STYLES[era.slug] || ERA_STYLES['modern-stars'];
+      const count = players.filter((p) => p.eraTags.some((t) => era.eraTags.includes(t))).length;
+      const localized = getLocalizedEra(era, lang);
+      const separator = lang === 'bn' ? '।' : '. ';
+      const firstSentence = localized.story
+        ? `${localized.story.split(separator)[0]}${lang === 'bn' ? '।' : '.'}`
+        : style.fallbackDesc;
+      return {
+        id: era.slug,
+        title: localized.title,
+        description: firstSentence,
+        icon: style.icon,
+        color: style.color,
+        accent: style.accent,
+        label: localized.decade,
+        count,
+      };
+    });
+  }, [eras, players, lang]);
+
   return (
-    <section className="py-20">
-      <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 space-y-4 md:space-y-0">
+    <div>
+      <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 space-y-4 md:space-y-0">
         <div>
-          <h2 className="text-4xl md:text-5xl font-black text-gray-900 uppercase tracking-tighter mb-4">
-            Explore by <span className="text-flag-500">Era</span>
+          <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-2">
+            {t.home.exploreEraPrefix} <span className="text-flag-500 dark:text-emerald-400">{t.home.exploreEraHighlight}</span>
           </h2>
-          <p className="text-gray-500 font-medium max-w-xl text-lg">
-            Travel through time and discover the legends who built Bangladesh cricket from the ground up.
+          <p className="text-gray-600 dark:text-slate-400 font-medium max-w-xl text-base md:text-lg">
+            {t.home.exploreEraDesc}
           </p>
         </div>
         <Link 
           to="/players" 
-          className="inline-flex items-center space-x-2 text-flag-red-500 font-black uppercase tracking-widest text-sm hover:text-flag-red-600 transition-colors"
+          className="inline-flex items-center space-x-2 text-flag-red-500 dark:text-rose-400 font-bold uppercase tracking-wider text-xs hover:text-flag-red-600 dark:hover:text-rose-300 transition-colors"
         >
-          <span>View All Eras</span>
+          <span>{t.home.viewAllEras}</span>
           <History className="w-4 h-4" />
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        {eras.map((era, index) => (
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {eraCards.map((era, index) => (
           <motion.div
             key={era.id}
             initial={{ opacity: 0, y: 20 }}
@@ -65,21 +84,23 @@ export default function EraHighlight() {
           >
             <Link 
               to={`/era/${era.id}`}
-              className={`${era.color} p-8 rounded-[2rem] shadow-xl hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-2 block h-full relative overflow-hidden group`}
+              className={`${era.color} p-6 sm:p-8 rounded-2xl shadow-md hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1.5 block h-full relative overflow-hidden group`}
             >
-              <div className="relative z-10">
-                <div className="bg-white/20 p-4 rounded-2xl w-fit mb-6 backdrop-blur-sm group-hover:scale-110 transition-transform">
-                  <era.icon className={`w-8 h-8 ${era.accent}`} />
+              <div className="relative z-10 flex flex-col h-full justify-between">
+                <div>
+                  <div className="bg-white/20 p-3.5 rounded-xl w-fit mb-5 backdrop-blur-sm group-hover:scale-105 transition-transform">
+                    <era.icon className={`w-7 h-7 ${era.accent}`} />
+                  </div>
+                  <h3 className={`text-2xl font-extrabold uppercase tracking-tight mb-2.5 ${era.accent}`}>
+                    {era.title}
+                  </h3>
+                  <p className={`text-sm font-medium leading-relaxed ${era.accent} opacity-90`}>
+                    {era.description}
+                  </p>
                 </div>
-                <h3 className={`text-2xl font-black uppercase tracking-tight mb-3 ${era.accent}`}>
-                  {era.title}
-                </h3>
-                <p className={`font-medium leading-relaxed ${era.accent} opacity-80`}>
-                  {era.description}
-                </p>
-                <div className={`mt-8 flex items-center space-x-2 font-black uppercase tracking-widest text-xs ${era.accent}`}>
-                  <span>Explore {era.label}</span>
-                  <History className="w-4 h-4" />
+                <div className={`mt-6 pt-4 border-t border-white/15 flex items-center space-x-2 font-bold uppercase tracking-wider text-xs tabular-nums ${era.accent}`}>
+                  <span>{t.home.exploreWord} {era.label} • {formatNumber(era.count, lang)} {t.home.tigersWord}</span>
+                  <History className="w-4 h-4 shrink-0" />
                 </div>
               </div>
               
@@ -91,6 +112,6 @@ export default function EraHighlight() {
           </motion.div>
         ))}
       </div>
-    </section>
+    </div>
   );
 }

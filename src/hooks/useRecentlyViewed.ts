@@ -3,29 +3,32 @@ import { useState, useEffect, useCallback } from 'react';
 const RECENT_KEY = 'cricketer.bd:recently_viewed';
 const MAX_RECENT = 10;
 
-export const useRecentlyViewed = () => {
-  const [recentIds, setRecentIds] = useState<string[]>([]);
-
-  // Load recently viewed from localStorage on mount
-  useEffect(() => {
+function readRecentIds(): string[] {
+  try {
     const saved = localStorage.getItem(RECENT_KEY);
-    if (saved) {
-      try {
-        setRecentIds(JSON.parse(saved));
-      } catch (e) {
-        console.error('Failed to parse recently viewed', e);
-      }
-    }
-  }, []);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
-  // Save recently viewed to localStorage whenever they change
+export const useRecentlyViewed = () => {
+  const [recentIds, setRecentIds] = useState<string[]>(readRecentIds);
+
   useEffect(() => {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds));
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds));
+    } catch {
+      // ignore localStorage quota errors
+    }
   }, [recentIds]);
 
   const addRecent = useCallback((playerId: string) => {
-    setRecentIds(prev => {
-      const filtered = prev.filter(id => id !== playerId);
+    setRecentIds((prev) => {
+      if (prev[0] === playerId) return prev;
+      const filtered = prev.filter((id) => id !== playerId);
       return [playerId, ...filtered].slice(0, MAX_RECENT);
     });
   }, []);
@@ -37,6 +40,6 @@ export const useRecentlyViewed = () => {
   return {
     recentIds,
     addRecent,
-    clearRecent
+    clearRecent,
   };
 };

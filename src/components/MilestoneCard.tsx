@@ -1,14 +1,25 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Calendar, Users, ArrowRight } from 'lucide-react';
+import { Trophy, Calendar, ArrowRight } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useData } from '../contexts/DataContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import {
+  getLocalizedMilestone,
+  getLocalizedPlayerName,
+  translateCaptainName,
+  translateEraTag,
+} from '../i18n/translations';
+import PlayerAvatar from './PlayerAvatar';
 
 interface MilestoneCardProps {
   milestone: {
     id: string;
     date: string;
     title: string;
+    titleBn?: string;
     description: string;
+    descriptionBn?: string;
     players: string[];
     era: string;
   };
@@ -16,12 +27,26 @@ interface MilestoneCardProps {
 }
 
 export default function MilestoneCard({ milestone, index }: MilestoneCardProps) {
-  const year = new Date(milestone.date).getFullYear();
-  const formattedDate = new Date(milestone.date).toLocaleDateString('en-GB', {
+  const { players } = useData();
+  const { lang, t } = useLanguage();
+  const parsedMatch = milestone.date.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
+  const year = parsedMatch ? Number(parsedMatch[1]) : new Date(milestone.date).getUTCFullYear();
+  const utcDate = parsedMatch
+    ? new Date(
+        Date.UTC(
+          year,
+          Math.max(0, (Number(parsedMatch[2]) || 1) - 1),
+          Number(parsedMatch[3]) || 1
+        )
+      )
+    : new Date(milestone.date);
+  const formattedDate = utcDate.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB', {
     day: 'numeric',
     month: 'long',
-    year: 'numeric'
+    year: 'numeric',
+    timeZone: 'UTC',
   });
+  const localized = getLocalizedMilestone(milestone, lang);
 
   return (
     <motion.div
@@ -34,63 +59,68 @@ export default function MilestoneCard({ milestone, index }: MilestoneCardProps) 
     >
       {/* Date Indicator (Center Line) */}
       <div className="absolute left-0 md:left-1/2 transform md:-translate-x-1/2 flex flex-col items-center z-10">
-        <div className="w-12 h-12 bg-flag-500 rounded-full border-4 border-white shadow-lg flex items-center justify-center text-white font-black text-xs">
-          {year}
+        <div className="w-12 h-12 bg-flag-500 rounded-full border-4 border-white dark:border-slate-900 shadow-lg flex items-center justify-center text-white font-black text-xs tabular-nums">
+          {lang === 'bn' ? year.toLocaleString('bn-BD', { useGrouping: false }) : year}
         </div>
-        <div className="w-1 h-full bg-gray-100 absolute top-12 -z-10" />
+        <div className="w-1 h-full bg-gray-100 dark:bg-slate-800 absolute top-12 -z-10" />
       </div>
 
       {/* Content Card */}
-      <div className={`w-full md:w-[45%] ml-16 md:ml-0 group`}>
-        <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-100 hover:shadow-2xl hover:shadow-flag-500/10 transition-all duration-500 relative overflow-hidden">
+      <div className="w-full md:w-[45%] ml-16 md:ml-0 group">
+        <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 hover:shadow-xl hover:shadow-flag-500/10 hover:border-flag-200 dark:hover:border-emerald-800 transition-all duration-300 relative overflow-hidden">
           {/* Background Accent */}
-          <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none group-hover:scale-110 transition-transform duration-700">
-            <Trophy className="w-32 h-32 text-flag-500" />
+          <div className="absolute top-0 right-0 p-6 opacity-5 pointer-events-none group-hover:scale-110 transition-transform duration-700">
+            <Trophy className="w-28 h-28 text-flag-500 dark:text-emerald-400" />
           </div>
 
           <div className="relative z-10">
-            <div className="flex items-center space-x-3 mb-4">
-              <span className="px-4 py-1.5 bg-flag-50 text-flag-500 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center">
-                <Calendar className="w-3 h-3 mr-2" />
+            <div className="flex items-center gap-2 mb-4 flex-wrap">
+              <span className="px-3 py-1 bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-300 rounded-full text-[11px] font-bold uppercase tracking-wider flex items-center">
+                <Calendar className="w-3 h-3 mr-1.5" />
                 {formattedDate}
               </span>
-              <span className="px-4 py-1.5 bg-gray-100 text-gray-500 rounded-full text-[10px] font-black uppercase tracking-widest">
-                {milestone.era.replace('-', ' ')}
+              <span className="px-3 py-1 bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 rounded-full text-[11px] font-bold uppercase tracking-wider">
+                {translateEraTag(milestone.era, lang)}
               </span>
             </div>
 
-            <h3 className="text-2xl md:text-3xl font-black text-gray-900 mb-4 uppercase tracking-tight leading-none group-hover:text-flag-500 transition-colors">
-              {milestone.title}
+            <h3 className="text-xl md:text-2xl font-extrabold text-gray-900 dark:text-slate-100 mb-3 uppercase tracking-tight leading-snug group-hover:text-flag-500 dark:group-hover:text-emerald-400 transition-colors">
+              {localized.title}
             </h3>
 
-            <p className="text-gray-500 font-medium leading-relaxed mb-8">
-              {milestone.description}
+            <p className="text-sm sm:text-base text-gray-600 dark:text-slate-300 font-medium leading-relaxed mb-6">
+              {localized.description}
             </p>
 
             {milestone.players.length > 0 && (
-              <div className="space-y-4">
-                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Key Figures</p>
-                <div className="flex flex-wrap gap-3">
-                  {milestone.players.map((playerId) => (
-                    <Link
-                      key={playerId}
-                      to={`/players/${playerId}`}
-                      className="flex items-center space-x-2 bg-gray-50 hover:bg-flag-50 px-4 py-2 rounded-2xl border border-gray-100 hover:border-flag-200 transition-all group/player"
-                    >
-                      <div className="w-6 h-6 rounded-full bg-gray-200 overflow-hidden">
-                        <img 
-                          src={`https://picsum.photos/seed/${playerId}/100/100`} 
-                          alt={playerId} 
-                          className="w-full h-full object-cover grayscale group-hover/player:grayscale-0 transition-all"
-                          referrerPolicy="no-referrer"
+              <div className="space-y-3 pt-4 border-t border-gray-100 dark:border-slate-800">
+                <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">{t.milestonesPage.keyFigures}</p>
+                <div className="flex flex-wrap gap-2.5">
+                  {milestone.players.map((playerId) => {
+                    const matched = players.find((p) => p.id === playerId);
+                    const fallbackEn = playerId.replace(/-/g, ' ');
+                    const displayName = matched
+                      ? getLocalizedPlayerName(matched, lang, 'short')
+                      : translateCaptainName(fallbackEn, lang, playerId);
+                    return (
+                      <Link
+                        key={playerId}
+                        to={`/players/${playerId}`}
+                        className="flex items-center space-x-2 bg-gray-50 dark:bg-slate-800 hover:bg-flag-50 dark:hover:bg-emerald-950/60 px-3.5 py-2 rounded-xl border border-gray-100 dark:border-slate-700 hover:border-flag-200 dark:hover:border-emerald-700 transition-all group/player"
+                      >
+                        <PlayerAvatar
+                          name={matched?.fullName || fallbackEn}
+                          imageUrl={matched?.imageUrl}
+                          size="xs"
+                          className="grayscale group-hover/player:grayscale-0 transition-all"
                         />
-                      </div>
-                      <span className="text-xs font-bold text-gray-600 group-hover/player:text-flag-500 capitalize">
-                        {playerId.replace(/-/g, ' ')}
-                      </span>
-                      <ArrowRight className="w-3 h-3 text-gray-300 group-hover/player:text-flag-500 transform group-hover/player:translate-x-1 transition-all" />
-                    </Link>
-                  ))}
+                        <span className="text-xs font-bold text-gray-700 dark:text-slate-200 group-hover/player:text-flag-500 dark:group-hover/player:text-emerald-400 capitalize">
+                          {displayName}
+                        </span>
+                        <ArrowRight className="w-3 h-3 text-gray-400 dark:text-slate-500 group-hover/player:text-flag-500 dark:group-hover/player:text-emerald-400 transform group-hover/player:translate-x-0.5 transition-all" />
+                      </Link>
+                    );
+                  })}
                 </div>
               </div>
             )}

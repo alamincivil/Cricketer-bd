@@ -1,100 +1,77 @@
-import React, { useEffect, useState } from 'react';
-import { Languages, ChevronDown } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { useTrackEvent } from '../hooks/useTrackEvent';
+import React from 'react';
+import { useLanguage } from '../contexts/LanguageContext';
 
-type Language = 'en' | 'bn';
+interface LanguageToggleProps {
+  variant?: 'light' | 'header';
+  compact?: boolean;
+}
 
-export default function LanguageToggle() {
-  const { track } = useTrackEvent();
-  const [lang, setLang] = useState<Language>(() => {
-    const saved = localStorage.getItem('preferred_lang');
-    return (saved as Language) || 'en';
-  });
-  const [isOpen, setIsOpen] = useState(false);
+export default function LanguageToggle({ variant = 'light', compact = false }: LanguageToggleProps) {
+  const { lang, setLang, t } = useLanguage();
 
-  useEffect(() => {
-    localStorage.setItem('preferred_lang', lang);
-    window.dispatchEvent(new Event('languageChange'));
-    track('language_toggle', { language: lang });
-  }, [lang, track]);
-
-  const toggleLanguage = (newLang: Language) => {
-    setLang(newLang);
-    setIsOpen(false);
-  };
-
-  return (
-    <div className="relative">
-      {/* Desktop View */}
-      <div className="hidden md:flex items-center bg-gray-100 rounded-full p-1 border border-gray-200">
+  if (variant === 'header') {
+    return (
+      <div
+        className="inline-flex items-center bg-white/10 rounded-full p-0.5 border border-white/20 shrink-0"
+        role="group"
+        aria-label={t.a11y.languageSelector}
+      >
         <button
-          onClick={() => toggleLanguage('en')}
-          className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+          type="button"
+          onClick={() => setLang('en')}
+          aria-pressed={lang === 'en'}
+          className={`${
+            compact ? 'px-2 py-1 text-[11px]' : 'px-3 py-1 text-xs'
+          } rounded-full font-bold transition-all whitespace-nowrap cursor-pointer ${
             lang === 'en'
               ? 'bg-flag-red-500 text-white shadow-sm'
-              : 'text-gray-500 hover:text-gray-700'
+              : 'text-white/80 hover:text-white'
           }`}
         >
           EN
         </button>
         <button
-          onClick={() => toggleLanguage('bn')}
-          className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+          type="button"
+          onClick={() => setLang('bn')}
+          aria-pressed={lang === 'bn'}
+          className={`${
+            compact ? 'px-2 py-1 text-[11px]' : 'px-3 py-1 text-xs'
+          } rounded-full font-bold transition-all whitespace-nowrap cursor-pointer ${
             lang === 'bn'
-              ? 'bg-flag-500 text-white shadow-sm'
-              : 'text-gray-500 hover:text-gray-700'
+              ? 'bg-flag-gold-400 text-gray-900 shadow-sm'
+              : 'text-white/80 hover:text-white'
           }`}
         >
           বাংলা
         </button>
       </div>
+    );
+  }
 
-      {/* Mobile View */}
-      <div className="md:hidden">
-        <button
-          onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center space-x-1 bg-white border border-gray-200 px-3 py-2 rounded-lg text-sm font-bold text-gray-700 active:bg-gray-50"
-        >
-          <Languages className="w-4 h-4 text-flag-500" />
-          <span>{lang === 'en' ? 'EN' : 'বাংলা'}</span>
-          <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-        </button>
-
-        <AnimatePresence>
-          {isOpen && (
-            <>
-              <div 
-                className="fixed inset-0 z-40" 
-                onClick={() => setIsOpen(false)} 
-              />
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 10 }}
-                className="absolute right-0 mt-2 w-32 bg-white rounded-xl shadow-xl border border-gray-100 z-50 overflow-hidden"
-              >
-                <button
-                  onClick={() => toggleLanguage('en')}
-                  className={`w-full text-left px-4 py-3 text-sm font-bold ${
-                    lang === 'en' ? 'bg-flag-red-50 text-flag-red-600' : 'text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  English (EN)
-                </button>
-                <button
-                  onClick={() => toggleLanguage('bn')}
-                  className={`w-full text-left px-4 py-3 text-sm font-bold ${
-                    lang === 'bn' ? 'bg-flag-50 text-flag-500' : 'text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  বাংলা (BN)
-                </button>
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
-      </div>
+  return (
+    <div
+      className="inline-flex items-center bg-gray-100 dark:bg-slate-800 rounded-full p-1 border border-gray-200 dark:border-slate-700 shrink-0"
+      role="group"
+      aria-label={t.a11y.languageSelector}
+    >
+      <button
+        type="button"
+        onClick={() => setLang('en')}
+        aria-pressed={lang === 'en'}
+        className="px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer data-[active=true]:bg-flag-red-500 data-[active=true]:text-white data-[active=true]:shadow-sm text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
+        data-active={lang === 'en'}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang('bn')}
+        aria-pressed={lang === 'bn'}
+        className="px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer data-[active=true]:bg-flag-500 data-[active=true]:text-white data-[active=true]:shadow-sm text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
+        data-active={lang === 'bn'}
+      >
+        বাংলা
+      </button>
     </div>
   );
 }
