@@ -52,14 +52,24 @@ export const PlayerDetailPage = lazyWithRetry(() => import('../pages/PlayerDetai
 export const EraPage = lazyWithRetry(() => import('../pages/EraPage'));
 export const CaptainsPage = lazyWithRetry(() => import('../pages/CaptainsPage'));
 export const LeadersPage = lazyWithRetry(() => import('../pages/LeadersPage'));
+export const RecordsPage = lazyWithRetry(() => import('../pages/RecordsPage'));
+export const CapsPage = lazyWithRetry(() => import('../pages/CapsPage'));
+export const FixturesPage = lazyWithRetry(() => import('../pages/FixturesPage'));
+export const DebatesPage = lazyWithRetry(() => import('../pages/DebatesPage'));
 export const DistrictsPage = lazyWithRetry(() => import('../pages/DistrictsPage'));
 export const AboutPage = lazyWithRetry(() => import('../pages/AboutPage'));
 export const ComparisonPage = lazyWithRetry(() => import('../pages/ComparisonPage'));
 export const MilestonesPage = lazyWithRetry(() => import('../pages/MilestonesPage'));
+export const MatchesPage = lazyWithRetry(() => import('../pages/MatchesPage'));
 export const TournamentsPage = lazyWithRetry(() => import('../pages/TournamentsPage'));
+export const DomesticPage = lazyWithRetry(() => import('../pages/DomesticPage'));
 export const VenuesPage = lazyWithRetry(() => import('../pages/VenuesPage'));
+export const DailyPage = lazyWithRetry(() => import('../pages/DailyPage'));
+export const GamesPage = lazyWithRetry(() => import('../pages/GamesPage'));
 export const QuizPage = lazyWithRetry(() => import('../pages/QuizPage'));
 export const FanZonePage = lazyWithRetry(() => import('../pages/FanZonePage'));
+export const PassportPage = lazyWithRetry(() => import('../pages/PassportPage'));
+export const RivalriesPage = lazyWithRetry(() => import('../pages/RivalriesPage'));
 export const NotFoundPage = lazyWithRetry(() => import('../pages/NotFoundPage'));
 
 export const AdminLoginPage = lazyWithRetry(() => import('../pages/admin/AdminLoginPage'));
@@ -70,6 +80,7 @@ export const AdminPlayersPage = lazyWithRetry(() => import('../pages/admin/Admin
 export const AdminPortraitsPage = lazyWithRetry(() => import('../pages/admin/AdminPortraitsPage'));
 export const AdminCaptainsPage = lazyWithRetry(() => import('../pages/admin/AdminCaptainsPage'));
 export const AdminMilestonesPage = lazyWithRetry(() => import('../pages/admin/AdminMilestonesPage'));
+export const AdminTournamentsPage = lazyWithRetry(() => import('../pages/admin/AdminTournamentsPage'));
 export const AdminErasPage = lazyWithRetry(() => import('../pages/admin/AdminErasPage'));
 export const AdminQuizPage = lazyWithRetry(() => import('../pages/admin/AdminQuizPage'));
 export const AdminCorrectionsPage = lazyWithRetry(() => import('../pages/admin/AdminCorrectionsPage'));

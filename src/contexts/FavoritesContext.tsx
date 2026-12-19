@@ -8,6 +8,7 @@ interface FavoritesContextValue {
   addFavorite: (id: string) => void;
   removeFavorite: (id: string) => void;
   toggleFavorite: (id: string) => void;
+  replaceFavorites: (ids: string[]) => void;
 }
 
 const FavoritesContext = createContext<FavoritesContextValue | undefined>(undefined);
@@ -63,6 +64,18 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const replaceFavorites = useCallback((ids: string[]) => {
+    const unique = Array.from(
+      new Set(ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+    ).slice(0, 200);
+    setFavoriteIds((prev) => {
+      if (prev.length === unique.length && prev.every((v, idx) => v === unique[idx])) {
+        return prev;
+      }
+      return unique;
+    });
+  }, []);
+
   return (
     <FavoritesContext.Provider
       value={{
@@ -71,6 +84,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         addFavorite,
         removeFavorite,
         toggleFavorite,
+        replaceFavorites,
       }}
     >
       {children}

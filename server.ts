@@ -1,9 +1,11 @@
 import 'dotenv/config';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import fs from 'fs';
 import { createServer as createHttpServer } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { injectSocialMetaIntoHtml, resolveSocialMetaForRequest } from './server/ogMeta.ts';
 
 interface ScoreInning {
   r: number;
@@ -15,6 +17,7 @@ interface ScoreInning {
 interface SanitizedMatch {
   id: string;
   name: string;
+  matchType?: string;
   status: string;
   venue: string;
   date: string;
@@ -51,6 +54,7 @@ function sanitizeMatch(raw: Record<string, unknown>): SanitizedMatch {
   return {
     id: typeof raw.id === 'string' ? raw.id : String(raw.id || ''),
     name: typeof raw.name === 'string' ? raw.name : '',
+    matchType: typeof raw.matchType === 'string' ? raw.matchType : undefined,
     status: typeof raw.status === 'string' ? raw.status : '',
     venue: typeof raw.venue === 'string' ? raw.venue : '',
     date: typeof raw.date === 'string' ? raw.date : '',
@@ -60,6 +64,12 @@ function sanitizeMatch(raw: Record<string, unknown>): SanitizedMatch {
     matchStarted: Boolean(raw.matchStarted),
     matchEnded: Boolean(raw.matchEnded),
   };
+}
+
+function isStaticAssetPath(urlPath: string): boolean {
+  if (urlPath.startsWith('/api/')) return true;
+  const lastSegment = urlPath.split('/').pop() || '';
+  return /\.[a-zA-Z0-9]{1,8}$/.test(lastSegment) && !lastSegment.endsWith('.html');
 }
 
 async function startServer() {
@@ -121,7 +131,7 @@ async function startServer() {
           const nameText = typeof m.name === 'string' ? m.name.toLowerCase() : '';
           return teamsText.includes('bangladesh') || nameText.includes('bangladesh');
         })
-        .slice(0, 4)
+        .slice(0, 8)
         .map(sanitizeMatch);
 
       cachedMatches = bangladeshMatches;
@@ -142,9 +152,13 @@ async function startServer() {
   });
 
   const distDir = path.join(__dirname, 'dist');
+  const distIndexPath = path.join(distDir, 'index.html');
+  let cachedDistHtml: string | null = null;
+
   const serveDist = () => {
     app.use(
       express.static(distDir, {
+        index: false,
         setHeaders: (res, filePath) => {
           const base = path.basename(filePath);
           if (base === 'sw.js' || base === 'manifest.webmanifest' || base === 'index.html') {
@@ -155,9 +169,25 @@ async function startServer() {
         },
       })
     );
-    app.get('*', (_req: Request, res: Response) => {
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distDir, 'index.html'));
+
+    app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+      if (isStaticAssetPath(req.path)) {
+        next();
+        return;
+      }
+      try {
+        if (!cachedDistHtml) {
+          cachedDistHtml = fs.readFileSync(distIndexPath, 'utf8');
+        }
+        const meta = await resolveSocialMetaForRequest(req);
+        const html = injectSocialMetaIntoHtml(cachedDistHtml, meta);
+        res.status(200);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(html);
+      } catch (err) {
+        next(err);
+      }
     });
   };
 
@@ -172,9 +202,30 @@ async function startServer() {
           middlewareMode: true,
           hmr: isHmrDisabled ? false : { server: httpServer },
         },
-        appType: 'spa',
+        appType: 'custom',
       });
       app.use(vite.middlewares);
+
+      const devIndexPath = path.join(__dirname, 'index.html');
+      app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+        if (isStaticAssetPath(req.path)) {
+          next();
+          return;
+        }
+        try {
+          const rawTemplate = fs.readFileSync(devIndexPath, 'utf8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+          const meta = await resolveSocialMetaForRequest(req);
+          const html = injectSocialMetaIntoHtml(transformed, meta);
+          res.status(200);
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.send(html);
+        } catch (err) {
+          vite.ssrFixStacktrace(err as Error);
+          next(err);
+        }
+      });
     } catch {
       serveDist();
     }

@@ -82,7 +82,7 @@ export default function AdminDashboardPage() {
       });
       await refreshCatalog(true);
       setSeedMessage(
-        `Seeded ${counts.players} players, ${counts.captains} captains, ${counts.eras} eras, ${counts.milestones} milestones, and ${counts.quiz} quiz questions.`
+        `Seeded ${counts.players} players, ${counts.captains} captains, ${counts.eras} eras, ${counts.milestones} milestones, ${counts.tournaments} tournaments, and ${counts.quiz} quiz questions.`
       );
     } catch (err) {
       setSeedMessage(err instanceof Error ? err.message : 'Failed to seed database.');

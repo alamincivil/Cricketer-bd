@@ -36,14 +36,24 @@ const VALID_PAGE_KEYS = new Set([
   'player_detail',
   'captains',
   'leaders',
+  'records',
+  'caps',
+  'fixtures',
+  'debates',
+  'daily',
   'compare',
   'milestones',
+  'matches',
   'tournaments',
+  'domestic',
   'venues',
   'districts',
   'era',
+  'games',
   'quiz',
   'fanzone',
+  'passport',
+  'rivalries',
   'about',
 ]);
 
@@ -62,14 +72,24 @@ export function mapPathToPageKey(pathname: string): string | null {
   if (pathname.startsWith('/players/')) return 'player_detail';
   if (pathname === '/captains') return 'captains';
   if (pathname === '/leaders') return 'leaders';
+  if (pathname === '/records') return 'records';
+  if (pathname === '/caps') return 'caps';
+  if (pathname === '/fixtures') return 'fixtures';
+  if (pathname === '/debates') return 'debates';
+  if (pathname === '/daily') return 'daily';
   if (pathname === '/compare') return 'compare';
   if (pathname === '/milestones') return 'milestones';
+  if (pathname === '/matches' || pathname.startsWith('/matches/')) return 'matches';
   if (pathname === '/tournaments' || pathname.startsWith('/tournaments/')) return 'tournaments';
+  if (pathname === '/domestic' || pathname.startsWith('/domestic/')) return 'domestic';
   if (pathname === '/venues' || pathname.startsWith('/venues/')) return 'venues';
   if (pathname.startsWith('/districts')) return 'districts';
   if (pathname.startsWith('/era')) return 'era';
+  if (pathname === '/games' || pathname.startsWith('/games/')) return 'games';
   if (pathname === '/quiz') return 'quiz';
   if (pathname === '/fanzone') return 'fanzone';
+  if (pathname === '/passport') return 'passport';
+  if (pathname === '/rivalries' || pathname.startsWith('/rivalries/')) return 'rivalries';
   if (pathname === '/about') return 'about';
   return null;
 }

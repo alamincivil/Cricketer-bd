@@ -1,16 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Heart, Users, TrendingUp, Zap, ArrowRight, History, Trash2, BookOpen, Wifi, WifiOff, RefreshCw, Download, CheckCircle2, Smartphone, Moon } from 'lucide-react';
+import { Heart, Users, TrendingUp, Zap, ArrowRight, History, Trash2, BookOpen, Wifi, WifiOff, RefreshCw, Download, CheckCircle2, Smartphone, Moon, Gamepad2, Scale, Search, BadgeCheck } from 'lucide-react';
 import { useFavorites } from '../hooks/useFavorites';
 import { useRecentlyViewed } from '../hooks/useRecentlyViewed';
 import { useOfflineReading } from '../hooks/useOfflineReading';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useData } from '../contexts/DataContext';
+import { useFanSync } from '../contexts/FanSyncContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatNumber } from '../i18n/translations';
+import { computeFanActivitySnapshot, evaluateTigerBadges } from '../utils/fanPassport';
 import PlayerCard from '../components/PlayerCard';
 import DreamXIBuilder from '../components/DreamXIBuilder';
+import FanAccountCard from '../components/FanAccountCard';
 import SEOHead from '../components/SEOHead';
 import PWAInstallButton from '../components/PWAInstallButton';
 import ThemeToggle from '../components/ThemeToggle';
@@ -21,12 +24,18 @@ export default function FanZonePage() {
   const { offlineIds, saveManyOffline, cachePortraitsForPlayers } = useOfflineReading();
   const { isOnline, offlineReady } = useOnlineStatus();
   const { players: allPlayers, lastSyncedAt, refreshCatalog } = useData();
+  const { passport } = useFanSync();
   const { lang, t } = useLanguage();
   const [searchParams] = useSearchParams();
   const hasSharedXi = Boolean(searchParams.get('xi') && searchParams.get('p'));
   const [syncingCatalog, setSyncingCatalog] = useState(false);
   const [cachingPortraits, setCachingPortraits] = useState(false);
   const [portraitStatus, setPortraitStatus] = useState<string | null>(null);
+
+  const passportSummary = useMemo(() => {
+    const snap = computeFanActivitySnapshot(favoriteIds, passport);
+    return evaluateTigerBadges(snap);
+  }, [favoriteIds, passport]);
 
   const favoritePlayers = useMemo(() => {
     return allPlayers.filter(player => favoriteIds.includes(player.id));
@@ -174,6 +183,73 @@ export default function FanZonePage() {
 
       <div className="max-w-7xl mx-auto px-4 -mt-10 relative z-20 space-y-12">
         {hasSharedXi && <DreamXIBuilder />}
+        <FanAccountCard />
+
+        {/* Tigers Fan Passport & Unlockable Badges Hub Banner */}
+        <section className="rounded-2xl bg-[#03261d] text-white border border-amber-400/35 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+              <BadgeCheck className="w-6 h-6 text-amber-300" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-black uppercase tracking-[0.16em] text-amber-300 tabular-nums">
+                {lang === 'bn'
+                  ? `স্তর ${formatNumber(passportSummary.rank.level, 'bn')} · ${passportSummary.rank.titleBn} · ${formatNumber(passportSummary.unlockedCount, 'bn')}/${formatNumber(passportSummary.badges.length, 'bn')} ব্যাজ`
+                  : `Tier ${passportSummary.rank.level} · ${passportSummary.rank.titleEn} · ${passportSummary.unlockedCount}/${passportSummary.badges.length} Badges`}
+              </div>
+              <h2 className="text-lg sm:text-xl font-black text-white leading-snug mt-0.5">
+                {lang === 'bn'
+                  ? `${passport.fanName} — টাইগার্স ফ্যান পাসপোর্ট`
+                  : `${passport.fanName} — Tigers Fan Passport`}
+              </h2>
+              <p className="text-xs sm:text-sm text-emerald-100/85 mt-1">
+                {lang === 'bn'
+                  ? 'নিজ জেলা ও প্রিয় কিংবদন্তি সেট করুন, ১২টি টাইগার ব্যাজ আনলক করুন এবং হোয়াটসঅ্যাপের জন্য PNG পাসপোর্ট কার্ড ডাউনলোড করুন।'
+                  : 'Customize your Home District & Favorite Legend, unlock 12 cross-portal Tiger Badges, and download bilingual PNG Passport Cards.'}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/passport"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 self-start sm:self-center shadow-xs"
+          >
+            <span>{lang === 'bn' ? 'পাসপোর্ট খুলুন' : 'Open Fan Passport'}</span>
+            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </Link>
+        </section>
+
+        {/* All-Time Debate Arena Entry Banner */}
+        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-flag-50 dark:bg-emerald-950/60 border border-flag-200/70 dark:border-emerald-900/70 flex items-center justify-center shrink-0">
+              <Scale className="w-6 h-6 text-flag-600 dark:text-emerald-400" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-black uppercase tracking-[0.16em] text-flag-600 dark:text-emerald-400">
+                {lang === 'bn' ? 'লাইভ ফ্যান ভোটিং ও যুগের লড়াই' : 'Live Community Showdowns'}
+              </div>
+              <h2 className="text-lg sm:text-xl font-black text-gray-900 dark:text-slate-100 leading-snug mt-0.5">
+                {lang === 'bn'
+                  ? 'সর্বকালের বিতর্ক মঞ্চ — আপনার রায় দিন'
+                  : 'All-Time Debate Arena & Era Battle Hub'}
+              </h2>
+              <p className="text-xs sm:text-sm text-gray-600 dark:text-slate-400 mt-1">
+                {lang === 'bn'
+                  ? '২০০৭ বনাম ২০১৫ বিশ্বকাপ, তামিম বনাম মুশফিক, মাশরাফি বনাম সাকিব ও নারী টাইগ্রেস বিতর্কে ভোট দিন এবং PNG রায় কার্ড শেয়ার করুন।'
+                  : 'Settle 10 classic Bangladesh cricket debates—Era Battles, Player Duels, Greatest Wins & Tigresses milestones—and export bilingual PNG Verdict Cards.'}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/debates"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-flag-600 hover:bg-flag-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 self-start sm:self-center shadow-xs"
+          >
+            <span>{lang === 'bn' ? 'বিতর্ক মঞ্চে প্রবেশ করুন' : 'Enter Debate Arena'}</span>
+            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </Link>
+        </section>
 
         <AnimatePresence mode="wait">
           {!hasFavorites ? (
@@ -297,6 +373,43 @@ export default function FanZonePage() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Tigers Mini-Games Arcade Launch Strip */}
+        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-200 dark:border-slate-800 shadow-sm p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-flag-50 dark:bg-emerald-950/70 text-flag-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Gamepad2 className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-flag-600 dark:text-emerald-400">
+                {t.gamesPage.fanZonePromoBadge}
+              </p>
+              <h2 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-slate-100 tracking-tight mt-0.5">
+                {t.gamesPage.fanZonePromoTitle}
+              </h2>
+              <p className="text-sm text-gray-600 dark:text-slate-300 mt-1 max-w-2xl leading-relaxed">
+                {t.gamesPage.fanZonePromoDesc}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              to="/games?game=guess"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 shadow-xs"
+            >
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.gamesPage.playGuessBtn}</span>
+            </Link>
+            <Link
+              to="/games?game=duel"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gray-900 dark:bg-slate-800 hover:bg-black dark:hover:bg-slate-700 text-white text-xs font-bold transition-colors border border-transparent dark:border-slate-700 whitespace-nowrap shrink-0"
+            >
+              <Scale className="w-3.5 h-3.5 text-flag-gold-400" aria-hidden="true" />
+              <span>{t.gamesPage.playDuelBtn}</span>
+            </Link>
+          </div>
+        </section>
 
         {!hasSharedXi && <DreamXIBuilder />}
 

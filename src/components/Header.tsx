@@ -1,6 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, Trophy, Heart, ChevronDown, Search } from 'lucide-react';
+import {
+  Menu,
+  X,
+  Trophy,
+  Heart,
+  ChevronDown,
+  Search,
+  ScrollText,
+  History,
+  Medal,
+  Building2,
+  Map,
+  Gamepad2,
+  HelpCircle,
+  Info,
+  BookMarked,
+  Flame,
+  Award,
+  CalendarDays,
+  Scale,
+  BadgeCheck,
+  Swords,
+} from 'lucide-react';
 import { useFavorites } from '../hooks/useFavorites';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatNumber } from '../i18n/translations';
@@ -94,27 +116,74 @@ export default function Header() {
     { name: t.nav.compare, path: '/compare' },
   ];
 
-  const moreLinks = [
-    { name: t.nav.milestones, path: '/milestones' },
-    { name: t.nav.tournaments, path: '/tournaments' },
-    { name: t.nav.venues, path: '/venues' },
-    { name: t.nav.districts, path: '/districts' },
-    { name: t.nav.quiz, path: '/quiz' },
-    { name: t.nav.about, path: '/about' },
+  const exploreGroups: Array<{
+    title: string;
+    links: Array<{
+      name: string;
+      path: string;
+      icon: React.ComponentType<{
+        className?: string;
+        'aria-hidden'?: React.AriaAttributes['aria-hidden'];
+      }>;
+    }>;
+  }> = [
+    {
+      title: t.nav.exploreHistoryGroup,
+      links: [
+        { name: t.nav.rivalries, path: '/rivalries', icon: Swords },
+        { name: t.nav.records, path: '/records', icon: BookMarked },
+        { name: t.nav.caps, path: '/caps', icon: Award },
+        { name: t.nav.matches, path: '/matches', icon: ScrollText },
+        { name: t.nav.milestones, path: '/milestones', icon: History },
+        { name: t.nav.tournaments, path: '/tournaments', icon: Medal },
+      ],
+    },
+    {
+      title: t.nav.exploreHubsGroup,
+      links: [
+        { name: t.nav.domestic, path: '/domestic', icon: Trophy },
+        { name: t.nav.venues, path: '/venues', icon: Building2 },
+        { name: t.nav.districts, path: '/districts', icon: Map },
+      ],
+    },
+    {
+      title: t.nav.explorePlayGroup,
+      links: [
+        { name: t.nav.passport, path: '/passport', icon: BadgeCheck },
+        { name: t.nav.fixtures, path: '/fixtures', icon: CalendarDays },
+        { name: t.nav.debates, path: '/debates', icon: Scale },
+        { name: t.nav.daily, path: '/daily', icon: Flame },
+        { name: t.nav.games, path: '/games', icon: Gamepad2 },
+        { name: t.nav.quiz, path: '/quiz', icon: HelpCircle },
+        { name: t.nav.about, path: '/about', icon: Info },
+      ],
+    },
   ];
+
+  const allExploreLinks = exploreGroups.flatMap((group) => group.links);
 
   const mobileNavLinks = [
     { name: t.nav.home, path: '/' },
     { name: t.nav.players, path: '/players' },
     { name: t.nav.captains, path: '/captains' },
     { name: t.nav.leaders, path: '/leaders' },
+    { name: t.nav.rivalries, path: '/rivalries' },
+    { name: t.nav.records, path: '/records' },
+    { name: t.nav.caps, path: '/caps' },
+    { name: t.nav.matches, path: '/matches' },
     { name: t.nav.milestones, path: '/milestones' },
     { name: t.nav.tournaments, path: '/tournaments' },
+    { name: t.nav.domestic, path: '/domestic' },
     { name: t.nav.venues, path: '/venues' },
     { name: t.nav.districts, path: '/districts' },
     { name: t.nav.compare, path: '/compare' },
+    { name: t.nav.fixtures, path: '/fixtures' },
+    { name: t.nav.debates, path: '/debates' },
+    { name: t.nav.daily, path: '/daily' },
+    { name: t.nav.games, path: '/games' },
     { name: t.nav.quiz, path: '/quiz' },
     { name: t.nav.fanZone, path: '/fanzone' },
+    { name: t.nav.passport, path: '/passport' },
     { name: t.nav.about, path: '/about' },
   ];
 
@@ -123,7 +192,7 @@ export default function Header() {
     return location.pathname === path || location.pathname.startsWith(`${path}/`);
   };
 
-  const isMoreSectionActive = moreLinks.some((link) => isActive(link.path));
+  const isMoreSectionActive = allExploreLinks.some((link) => isActive(link.path));
   const isFanZoneActive = isActive('/fanzone');
 
   return (
@@ -187,26 +256,37 @@ export default function Header() {
               {isMoreOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-xl shadow-xl border border-gray-100 dark:border-slate-800 py-1.5 z-50"
+                  className="absolute right-0 mt-2.5 w-[560px] max-w-[92vw] bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-gray-200/80 dark:border-slate-800 p-4 z-50"
                 >
-                  {moreLinks.map((link) => {
-                    const active = isActive(link.path);
-                    return (
-                      <Link
-                        key={link.path}
-                        to={link.path}
-                        role="menuitem"
-                        aria-current={active ? 'page' : undefined}
-                        className={`block px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                          active
-                            ? 'bg-flag-50 dark:bg-emerald-950/60 text-flag-500 dark:text-emerald-400 font-semibold'
-                            : 'text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-flag-500 dark:hover:text-emerald-400'
-                        }`}
-                      >
-                        {link.name}
-                      </Link>
-                    );
-                  })}
+                  <div className="grid grid-cols-3 gap-4">
+                    {exploreGroups.map((group) => (
+                      <div key={group.title} className="space-y-1.5">
+                        <p className="px-2.5 pb-1 text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500 border-b border-gray-100 dark:border-slate-800">
+                          {group.title}
+                        </p>
+                        {group.links.map((link) => {
+                          const Icon = link.icon;
+                          const active = isActive(link.path);
+                          return (
+                            <Link
+                              key={link.path}
+                              to={link.path}
+                              role="menuitem"
+                              aria-current={active ? 'page' : undefined}
+                              className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                                active
+                                  ? 'bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400'
+                                  : 'text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-flag-600 dark:hover:text-emerald-400'
+                              }`}
+                            >
+                              <Icon className="w-4 h-4 shrink-0 opacity-80" aria-hidden="true" />
+                              <span className="truncate">{link.name}</span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

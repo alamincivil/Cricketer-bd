@@ -14,93 +14,45 @@ import {
   Zap,
   Clock,
   Lightbulb,
+  Cloud,
+  Send,
+  Check,
 } from 'lucide-react';
 import SEOHead from '../components/SEOHead';
+import QuizLeaderboard from '../components/QuizLeaderboard';
+import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
+import { useFanSync } from '../contexts/FanSyncContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import { formatNumber, getLocalizedQuizText } from '../i18n/translations';
 import {
   DEFAULT_QUIZ_QUESTIONS,
   QUIZ_CATEGORIES,
-  QuizCategory,
   QuizQuestionItem,
   getDefaultQuizMeta,
 } from '../data/defaultQuiz';
+import {
+  QUIZ_BEST_CHANGED_EVENT,
+  QuizBestMap,
+  QuizBestRecord,
+  QuizCategoryFilter,
+  QuizDifficulty,
+  QuizMode,
+  makeQuizBestKey,
+  readQuizBestScores,
+  writeQuizBestScores,
+} from '../utils/quizStorage';
 
 type QuizState = 'START' | 'QUESTION' | 'RESULTS';
-type QuizMode = 'all' | 'quick10';
-type QuizDifficulty = 'standard' | 'blitz';
-type QuizCategoryFilter = 'all' | QuizCategory;
 
 const BLITZ_SECONDS_PER_QUESTION = 15;
 const TIMEOUT_SENTINEL = '__TIMEOUT__';
 
-interface QuizBestRecord {
-  score: number;
-  total: number;
-  pct: number;
-}
-
-type QuizBestMap = Record<string, QuizBestRecord>;
-
-const QUIZ_BEST_KEY = 'cricketerbd_quiz_best';
-
-function makeBestKey(
-  category: QuizCategoryFilter,
-  mode: QuizMode,
-  difficulty: QuizDifficulty
-): string {
-  return `${category}__${mode}__${difficulty}`;
-}
-
-function parseBestRecord(value: unknown): QuizBestRecord | undefined {
-  if (!value || typeof value !== 'object') return undefined;
-  const candidate = value as Partial<QuizBestRecord>;
-  if (
-    typeof candidate.score === 'number' &&
-    typeof candidate.total === 'number' &&
-    typeof candidate.pct === 'number' &&
-    candidate.total > 0
-  ) {
-    return { score: candidate.score, total: candidate.total, pct: candidate.pct };
-  }
-  return undefined;
-}
-
-function readBestScores(): QuizBestMap {
-  try {
-    const raw = window.localStorage.getItem(QUIZ_BEST_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return {};
-
-    const next: QuizBestMap = {};
-    // Support legacy single-record format
-    const legacy = parseBestRecord(parsed);
-    if (legacy) {
-      const legacyMode: QuizMode = legacy.total === 10 ? 'quick10' : 'all';
-      next[makeBestKey('all', legacyMode, 'standard')] = legacy;
-      return next;
-    }
-
-    for (const [key, val] of Object.entries(parsed)) {
-      const rec = parseBestRecord(val);
-      if (!rec) continue;
-      if (key === 'all' || key === 'quick10') {
-        next[makeBestKey('all', key, 'standard')] = rec;
-      } else {
-        next[key] = rec;
-      }
-    }
-    return next;
-  } catch {
-    return {};
-  }
-}
-
 export default function QuizPage() {
   const { quizQuestions: rawQuizQuestions } = useData();
+  const { signInWithGoogle, authReady } = useAuth();
+  const { isSignedIn, leaderboardOptIn, publishQuizScore } = useFanSync();
   const { lang, t } = useLanguage();
   const { track } = useTrackEvent();
   const [state, setState] = useState<QuizState>('START');
@@ -120,7 +72,22 @@ export default function QuizPage() {
   const [userAnswers, setUserAnswers] = useState<
     { questionIndex: number; selectedOption: string; isCorrect: boolean }[]
   >([]);
-  const [bestByKey, setBestByKey] = useState<QuizBestMap>(() => readBestScores());
+  const [bestByKey, setBestByKey] = useState<QuizBestMap>(() => readQuizBestScores());
+  const [postingScore, setPostingScore] = useState(false);
+  const [scorePosted, setScorePosted] = useState(false);
+  const [leaderboardVersion, setLeaderboardVersion] = useState(0);
+
+  useEffect(() => {
+    const syncBest = () => {
+      setBestByKey(readQuizBestScores());
+    };
+    window.addEventListener(QUIZ_BEST_CHANGED_EVENT, syncBest);
+    window.addEventListener('storage', syncBest);
+    return () => {
+      window.removeEventListener(QUIZ_BEST_CHANGED_EVENT, syncBest);
+      window.removeEventListener('storage', syncBest);
+    };
+  }, []);
 
   const enrichedQuestions = useMemo(() => {
     // If Firestore was seeded prior to quiz-21..24, transparently include missing built-in questions
@@ -235,6 +202,8 @@ export default function QuizPage() {
     setIsAnswered(false);
     setTimeLeft(BLITZ_SECONDS_PER_QUESTION);
     setUserAnswers([]);
+    setScorePosted(false);
+    setPostingScore(false);
     track('quiz_start', {
       mode,
       difficulty,
@@ -304,7 +273,7 @@ export default function QuizPage() {
       const total = QUIZ_QUESTIONS.length;
       const pct = total > 0 ? Math.round((score / total) * 100) : 0;
       const candidate: QuizBestRecord = { score, total, pct };
-      const bestKey = makeBestKey(activeCategory, activeMode, activeDifficulty);
+      const bestKey = makeQuizBestKey(activeCategory, activeMode, activeDifficulty);
       const prevModeBest = bestByKey[bestKey];
       if (
         !prevModeBest ||
@@ -313,14 +282,56 @@ export default function QuizPage() {
       ) {
         const updatedBest: QuizBestMap = { ...bestByKey, [bestKey]: candidate };
         setBestByKey(updatedBest);
-        try {
-          window.localStorage.setItem(QUIZ_BEST_KEY, JSON.stringify(updatedBest));
-        } catch {
-          // Ignore storage quota errors
-        }
+        writeQuizBestScores(updatedBest, true);
       }
       track('quiz_complete', { score, total });
       setState('RESULTS');
+
+      // If signed in and opted into the community leaderboard, auto-post the result
+      if (isSignedIn && leaderboardOptIn && total > 0) {
+        setPostingScore(true);
+        void publishQuizScore({
+          category: activeCategory,
+          mode: activeMode,
+          difficulty: activeDifficulty,
+          score,
+          total,
+          pct,
+        })
+          .then((ok) => {
+            if (ok) {
+              setScorePosted(true);
+              setLeaderboardVersion((v) => v + 1);
+            }
+          })
+          .finally(() => {
+            setPostingScore(false);
+          });
+      }
+    }
+  };
+
+  const handlePublishToLeaderboard = async (forceOptIn = false) => {
+    const total = QUIZ_QUESTIONS.length;
+    if (total <= 0 || postingScore) return;
+    const pct = Math.round((score / total) * 100);
+    setPostingScore(true);
+    try {
+      const ok = await publishQuizScore({
+        category: activeCategory,
+        mode: activeMode,
+        difficulty: activeDifficulty,
+        score,
+        total,
+        pct,
+        forceOptIn,
+      });
+      if (ok) {
+        setScorePosted(true);
+        setLeaderboardVersion((v) => v + 1);
+      }
+    } finally {
+      setPostingScore(false);
     }
   };
 
@@ -347,9 +358,9 @@ export default function QuizPage() {
     : '';
 
   const currentFact = currentQuestion ? getLocalizedExplanation(currentQuestion) : '';
-  const startBestKey = makeBestKey(categoryFilter, effectiveSelectedMode, difficulty);
+  const startBestKey = makeQuizBestKey(categoryFilter, effectiveSelectedMode, difficulty);
   const startBestRecord = bestByKey[startBestKey];
-  const activeBestKey = makeBestKey(activeCategory, activeMode, activeDifficulty);
+  const activeBestKey = makeQuizBestKey(activeCategory, activeMode, activeDifficulty);
   const activeBestRecord = bestByKey[activeBestKey];
 
   const availableCategoryFilters: QuizCategoryFilter[] = [
@@ -416,8 +427,9 @@ export default function QuizPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-sm border border-gray-100 dark:border-slate-800 text-center"
+              className="space-y-8"
             >
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-sm border border-gray-100 dark:border-slate-800 text-center">
               <div className="w-16 h-16 bg-flag-50 dark:bg-emerald-950/60 rounded-2xl flex items-center justify-center mx-auto mb-5">
                 <Trophy className="w-8 h-8 text-flag-500 dark:text-emerald-400" />
               </div>
@@ -575,13 +587,19 @@ export default function QuizPage() {
                 </p>
               )}
 
-              <button
-                onClick={() => handleStartQuiz()}
-                disabled={filteredQuestions.length === 0}
-                className="w-full py-5 bg-[#006a4e] text-white rounded-2xl font-black uppercase tracking-widest hover:bg-[#005a42] transition-all shadow-lg hover:shadow-xl active:scale-95 cursor-pointer disabled:opacity-50"
-              >
-                {t.quizPage.startQuiz}
-              </button>
+                <button
+                  onClick={() => handleStartQuiz()}
+                  disabled={filteredQuestions.length === 0}
+                  className="w-full py-5 bg-[#006a4e] text-white rounded-2xl font-black uppercase tracking-widest hover:bg-[#005a42] transition-all shadow-lg hover:shadow-xl active:scale-95 cursor-pointer disabled:opacity-50"
+                >
+                  {t.quizPage.startQuiz}
+                </button>
+              </div>
+
+              <QuizLeaderboard
+                defaultCategory={categoryFilter}
+                refreshTrigger={leaderboardVersion}
+              />
             </motion.div>
           )}
 
@@ -807,6 +825,73 @@ export default function QuizPage() {
                   </p>
                 )}
 
+                {/* Optional Community Trivia Leaderboard Publish Box */}
+                <div className="mb-6 p-4 rounded-2xl bg-gray-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700/80 text-left">
+                  {isSignedIn ? (
+                    scorePosted ? (
+                      <div className="flex items-center justify-between gap-3 text-xs font-bold text-flag-600 dark:text-emerald-400">
+                        <span className="inline-flex items-center gap-2">
+                          <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>{t.quizLeaderboard.postedBadge}</span>
+                        </span>
+                      </div>
+                    ) : leaderboardOptIn ? (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-xs font-medium text-gray-600 dark:text-slate-300">
+                          {t.quizLeaderboard.subtitle}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handlePublishToLeaderboard(false)}
+                          disabled={postingScore}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {postingScore
+                              ? t.fanSync.syncingLabel
+                              : t.quizLeaderboard.postScoreBtn}
+                          </span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-xs font-medium text-gray-600 dark:text-slate-300">
+                          {t.fanSync.optInDesc}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handlePublishToLeaderboard(true)}
+                          disabled={postingScore}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {postingScore
+                              ? t.fanSync.syncingLabel
+                              : t.quizLeaderboard.optInAndPostBtn}
+                          </span>
+                        </button>
+                      </div>
+                    )
+                  ) : (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-xs font-medium text-gray-600 dark:text-slate-300 leading-relaxed">
+                        {t.quizLeaderboard.signInPrompt}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void signInWithGoogle()}
+                        disabled={!authReady}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-600 hover:border-flag-500 dark:hover:border-emerald-400 text-gray-900 dark:text-slate-100 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        <Cloud className="w-3.5 h-3.5 text-flag-500 dark:text-emerald-400" aria-hidden="true" />
+                        <span>{t.fanSync.signInGoogleBtn}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-col md:flex-row gap-3">
                   <button
                     onClick={() => handleStartQuiz(activeMode)}
@@ -831,6 +916,12 @@ export default function QuizPage() {
                   </Link>
                 </div>
               </div>
+
+              {/* Community Trivia Leaderboard */}
+              <QuizLeaderboard
+                defaultCategory={activeCategory}
+                refreshTrigger={leaderboardVersion}
+              />
 
               {/* Summary List */}
               <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-sm border border-gray-100 dark:border-slate-800">

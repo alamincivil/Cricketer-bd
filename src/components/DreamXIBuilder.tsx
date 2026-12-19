@@ -4,13 +4,17 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Bookmark,
   Check,
   CheckCircle2,
   Copy,
+  FolderOpen,
+  ImageDown,
   Plus,
   RotateCcw,
   Search,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -32,34 +36,24 @@ import {
 import { Player } from '../types/player';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import PlayerAvatar from './PlayerAvatar';
+import StatCardModal from './StatCardModal';
+import {
+  DREAM_XI_CHANGED_EVENT,
+  DreamXIDraft,
+  DreamXIMode,
+  DraftStore,
+  EMPTY_DREAM_XI_DRAFT,
+  MAX_SAVED_SQUADS,
+  SavedDreamXiSquad,
+  normalizeDreamXiDraft,
+  readDraftStore,
+  readSavedSquads,
+  writeDraftStore,
+  writeSavedSquads,
+} from '../utils/dreamXiStorage';
 
-export type DreamXIMode = 'all-time' | 'odi' | 't20i' | 'women';
+export type { DreamXIMode } from '../utils/dreamXiStorage';
 type RoleFilter = 'all' | 'batters' | 'wk' | 'all-rounders' | 'bowlers';
-
-interface DreamXIDraft {
-  playerIds: string[];
-  captainId: string | null;
-  viceCaptainId: string | null;
-  customName: string;
-}
-
-type DraftStore = Record<DreamXIMode, DreamXIDraft>;
-
-const STORAGE_KEY = 'cricketer_bd_dream_xi_v1';
-
-const EMPTY_DRAFT: DreamXIDraft = {
-  playerIds: [],
-  captainId: null,
-  viceCaptainId: null,
-  customName: '',
-};
-
-const DEFAULT_STORE: DraftStore = {
-  'all-time': { ...EMPTY_DRAFT },
-  odi: { ...EMPTY_DRAFT },
-  t20i: { ...EMPTY_DRAFT },
-  women: { ...EMPTY_DRAFT },
-};
 
 function parseMode(raw: string | null): DreamXIMode | null {
   if (!raw) return null;
@@ -69,47 +63,6 @@ function parseMode(raw: string | null): DreamXIMode | null {
   if (v === 't20i') return 't20i';
   if (v === 'women') return 'women';
   return null;
-}
-
-function loadDraftStore(): DraftStore {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STORE;
-    const parsed = JSON.parse(raw) as Partial<DraftStore>;
-    return {
-      'all-time': normalizeDraft(parsed['all-time']),
-      odi: normalizeDraft(parsed.odi),
-      t20i: normalizeDraft(parsed.t20i),
-      women: normalizeDraft(parsed.women),
-    };
-  } catch {
-    return DEFAULT_STORE;
-  }
-}
-
-function normalizeDraft(draft?: Partial<DreamXIDraft>): DreamXIDraft {
-  if (!draft || !Array.isArray(draft.playerIds)) {
-    return { ...EMPTY_DRAFT };
-  }
-  const uniqueIds = Array.from(
-    new Set(draft.playerIds.filter((id): id is string => typeof id === 'string' && id.length > 0))
-  ).slice(0, 11);
-  const captainId =
-    typeof draft.captainId === 'string' && uniqueIds.includes(draft.captainId)
-      ? draft.captainId
-      : null;
-  const viceCaptainId =
-    typeof draft.viceCaptainId === 'string' &&
-    uniqueIds.includes(draft.viceCaptainId) &&
-    draft.viceCaptainId !== captainId
-      ? draft.viceCaptainId
-      : null;
-  return {
-    playerIds: uniqueIds,
-    captainId,
-    viceCaptainId,
-    customName: typeof draft.customName === 'string' ? draft.customName.slice(0, 60) : '',
-  };
 }
 
 function getRoleBucket(player: Player): Exclude<RoleFilter, 'all'> {
@@ -139,15 +92,20 @@ export default function DreamXIBuilder() {
   const { track } = useTrackEvent();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [store, setStore] = useState<DraftStore>(() => loadDraftStore());
+  const [store, setStore] = useState<DraftStore>(() => readDraftStore());
+  const [savedSquads, setSavedSquads] = useState<SavedDreamXiSquad[]>(() => readSavedSquads());
   const [mode, setMode] = useState<DreamXIMode>(() => parseMode(searchParams.get('xi')) || 'all-time');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [poolQuery, setPoolQuery] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sharedLoaded, setSharedLoaded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<'saved' | 'limit' | null>(null);
 
   const copyTimerRef = useRef<number | null>(null);
+  const saveFeedbackTimerRef = useRef<number | null>(null);
+  const selfEmitRef = useRef(false);
   const appliedSharedSignatureRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -155,16 +113,43 @@ export default function DreamXIBuilder() {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (saveFeedbackTimerRef.current !== null) {
+        window.clearTimeout(saveFeedbackTimerRef.current);
+      }
     };
   }, []);
 
+  // Listen for cross-device cloud sync or cross-tab localStorage updates
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [store]);
+    const syncFromStorage = () => {
+      if (selfEmitRef.current) return;
+      setStore(readDraftStore());
+      setSavedSquads(readSavedSquads());
+    };
+    window.addEventListener(DREAM_XI_CHANGED_EVENT, syncFromStorage);
+    window.addEventListener('storage', syncFromStorage);
+    return () => {
+      window.removeEventListener(DREAM_XI_CHANGED_EVENT, syncFromStorage);
+      window.removeEventListener('storage', syncFromStorage);
+    };
+  }, []);
+
+  const persistStore = (updater: (prev: DraftStore) => DraftStore) => {
+    setStore((prev) => {
+      const next = updater(prev);
+      selfEmitRef.current = true;
+      writeDraftStore(next, true);
+      selfEmitRef.current = false;
+      return next;
+    });
+  };
+
+  const persistSavedSquads = (next: SavedDreamXiSquad[]) => {
+    selfEmitRef.current = true;
+    writeSavedSquads(next, true);
+    selfEmitRef.current = false;
+    setSavedSquads(readSavedSquads());
+  };
 
   const playerMap = useMemo(() => {
     const map = new Map<string, Player>();
@@ -201,7 +186,7 @@ export default function DreamXIBuilder() {
       validIds.includes(vcParam) && vcParam !== captainId ? vcParam : null;
 
     setMode(xiParam);
-    setStore((prev) => ({
+    persistStore((prev) => ({
       ...prev,
       [xiParam]: {
         playerIds: validIds,
@@ -216,9 +201,9 @@ export default function DreamXIBuilder() {
   const currentDraft = store[mode];
 
   const updateCurrentDraft = (updater: (prev: DreamXIDraft) => DreamXIDraft) => {
-    setStore((prev) => ({
+    persistStore((prev) => ({
       ...prev,
-      [mode]: normalizeDraft(updater(prev[mode])),
+      [mode]: normalizeDreamXiDraft(updater(prev[mode])),
     }));
   };
 
@@ -501,20 +486,99 @@ export default function DreamXIBuilder() {
       nextParams.delete('name');
       setSearchParams(nextParams, { replace: true });
     }
-    updateCurrentDraft(() => ({ ...EMPTY_DRAFT }));
+    updateCurrentDraft(() => ({ ...EMPTY_DREAM_XI_DRAFT }));
   };
 
-  const handleCopySquadLink = async () => {
-    if (currentDraft.playerIds.length === 0) return;
+  const showSaveFeedback = (kind: 'saved' | 'limit') => {
+    setSaveFeedback(kind);
+    if (saveFeedbackTimerRef.current !== null) {
+      window.clearTimeout(saveFeedbackTimerRef.current);
+    }
+    saveFeedbackTimerRef.current = window.setTimeout(() => {
+      setSaveFeedback(null);
+      saveFeedbackTimerRef.current = null;
+    }, 2600);
+  };
 
+  const handleSaveCurrentSquad = () => {
+    if (currentDraft.playerIds.length === 0) return;
+    const squadName = (currentDraft.customName.trim() || defaultSquadName).slice(0, 60);
+    const existingIdx = savedSquads.findIndex(
+      (s) => s.mode === mode && s.name.trim().toLowerCase() === squadName.toLowerCase()
+    );
+
+    if (existingIdx === -1 && savedSquads.length >= MAX_SAVED_SQUADS) {
+      showSaveFeedback('limit');
+      return;
+    }
+
+    const now = Date.now();
+    const squadEntry: SavedDreamXiSquad = {
+      id:
+        existingIdx !== -1
+          ? savedSquads[existingIdx].id
+          : `sq_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: squadName,
+      mode,
+      playerIds: currentDraft.playerIds,
+      captainId: currentDraft.captainId,
+      viceCaptainId: currentDraft.viceCaptainId,
+      updatedAtMs: now,
+    };
+
+    const next =
+      existingIdx !== -1
+        ? [squadEntry, ...savedSquads.filter((_, idx) => idx !== existingIdx)]
+        : [squadEntry, ...savedSquads];
+
+    persistSavedSquads(next);
+    showSaveFeedback('saved');
+  };
+
+  const handleLoadSavedSquad = (squad: SavedDreamXiSquad) => {
+    setSharedLoaded(false);
+    setMode(squad.mode);
+    persistStore((prev) => ({
+      ...prev,
+      [squad.mode]: normalizeDreamXiDraft({
+        playerIds: squad.playerIds,
+        captainId: squad.captainId,
+        viceCaptainId: squad.viceCaptainId,
+        customName: squad.name,
+      }),
+    }));
+  };
+
+  const handleDeleteSavedSquad = (squadId: string) => {
+    persistSavedSquads(savedSquads.filter((s) => s.id !== squadId));
+  };
+
+  const getModeLabel = (m: DreamXIMode): string => {
+    if (m === 'odi') return t.dreamXI.modeOdi;
+    if (m === 't20i') return t.dreamXI.modeT20i;
+    if (m === 'women') return t.dreamXI.modeWomen;
+    return t.dreamXI.modeAllTime;
+  };
+
+  const buildShareUrl = (): string => {
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : 'https://cricketer.bd';
+    if (currentDraft.playerIds.length === 0) {
+      return `${origin}/fanzone#dream-xi`;
+    }
     const params = new URLSearchParams();
     params.set('xi', mode);
     params.set('p', currentDraft.playerIds.join(','));
     if (currentDraft.captainId) params.set('c', currentDraft.captainId);
     if (currentDraft.viceCaptainId) params.set('vc', currentDraft.viceCaptainId);
     if (currentDraft.customName.trim()) params.set('name', currentDraft.customName.trim());
+    return `${origin}/fanzone?${params.toString()}#dream-xi`;
+  };
 
-    const shareUrl = `${window.location.origin}/fanzone?${params.toString()}#dream-xi`;
+  const handleCopySquadLink = async () => {
+    if (currentDraft.playerIds.length === 0) return;
+
+    const shareUrl = buildShareUrl();
 
     const markCopied = () => {
       const squadSig = `${mode}_${[...currentDraft.playerIds].sort().join('_').slice(0, 30)}`;
@@ -871,6 +935,36 @@ export default function DreamXIBuilder() {
                   <>
                     <button
                       type="button"
+                      onClick={handleSaveCurrentSquad}
+                      aria-live="polite"
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        saveFeedback === 'saved'
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-200 hover:border-flag-500 dark:hover:border-emerald-400 hover:text-flag-600 dark:hover:text-emerald-400'
+                      }`}
+                    >
+                      {saveFeedback === 'saved' ? (
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {saveFeedback === 'saved'
+                          ? t.fanSync.squadSavedMsg
+                          : t.fanSync.saveSquadBtn}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPosterOpen(true)}
+                      aria-label={t.dreamXI.exportPosterAria}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-emerald-500 hover:bg-black dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                    >
+                      <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t.dreamXI.exportPosterBtn}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleCopySquadLink}
                       aria-live="polite"
                       className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1148,9 +1242,87 @@ export default function DreamXIBuilder() {
                 </div>
               </dl>
             )}
+
+            {/* Saved Dream XI Squads Shelf (synced across devices when signed in) */}
+            <div className="pt-4 border-t border-gray-100 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black uppercase tracking-widest text-gray-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Bookmark className="w-3.5 h-3.5 text-flag-500 dark:text-emerald-400" aria-hidden="true" />
+                  <span>{t.fanSync.savedSquadsTitle}</span>
+                </h3>
+                <span className="text-xs font-bold text-gray-500 dark:text-slate-400 tabular-nums">
+                  {formatNumber(savedSquads.length, lang)} / {formatNumber(MAX_SAVED_SQUADS, lang)}
+                </span>
+              </div>
+
+              {saveFeedback === 'limit' && (
+                <p
+                  role="alert"
+                  className="text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/70 rounded-xl px-3.5 py-2"
+                >
+                  {t.fanSync.maxSquadsReached}
+                </p>
+              )}
+
+              {savedSquads.length === 0 ? (
+                <p className="text-xs text-gray-500 dark:text-slate-400 bg-gray-50/70 dark:bg-slate-800/40 rounded-xl px-4 py-3 border border-dashed border-gray-200 dark:border-slate-700">
+                  {t.fanSync.savedSquadsEmpty}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {savedSquads.map((squad) => (
+                    <div
+                      key={squad.id}
+                      className="rounded-xl border border-gray-200 dark:border-slate-800 bg-gray-50/60 dark:bg-slate-800/50 px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-gray-900 dark:text-slate-100 truncate">
+                          {squad.name}
+                        </p>
+                        <p className="text-[11px] text-gray-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                          {getModeLabel(squad.mode)} · {formatNumber(squad.playerIds.length, lang)}{' '}
+                          {t.fanSync.playersUnit}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSavedSquad(squad)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 hover:border-flag-500 dark:hover:border-emerald-400 text-[11px] font-bold text-gray-700 dark:text-slate-200 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <FolderOpen className="w-3 h-3" aria-hidden="true" />
+                          <span>{t.fanSync.loadSquadBtn}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSavedSquad(squad.id)}
+                          aria-label={`${t.fanSync.deleteSquadAria}: ${squad.name}`}
+                          className="p-1.5 rounded-lg text-gray-400 dark:text-slate-400 hover:text-flag-red-600 dark:hover:text-rose-400 hover:bg-flag-red-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
+
+      <StatCardModal
+        mode="dream-xi"
+        isOpen={posterOpen && draftedPlayers.length > 0}
+        onClose={() => setPosterOpen(false)}
+        players={draftedPlayers}
+        squadMode={mode}
+        squadName={currentDraft.customName.trim() || defaultSquadName}
+        captainId={currentDraft.captainId}
+        viceCaptainId={currentDraft.viceCaptainId}
+        totals={squadTotals}
+        shareUrl={buildShareUrl()}
+      />
     </section>
   );
 }

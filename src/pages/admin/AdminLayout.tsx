@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Trophy,
+  Medal,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import RouteErrorBoundary from '../../components/RouteErrorBoundary';
@@ -27,6 +28,7 @@ const NAV_ITEMS = [
   { label: 'Portraits', path: '/admin/portraits', icon: ImageIcon },
   { label: 'Captains', path: '/admin/captains', icon: Award },
   { label: 'Milestones', path: '/admin/milestones', icon: Flag },
+  { label: 'Tournaments', path: '/admin/tournaments', icon: Medal },
   { label: 'Eras', path: '/admin/eras', icon: History },
   { label: 'Quiz', path: '/admin/quiz', icon: Brain },
   { label: 'Feedback Inbox', path: '/admin/corrections', icon: MessageSquare },

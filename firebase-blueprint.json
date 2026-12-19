@@ -99,6 +99,38 @@
       },
       "required": ["id", "date", "title", "description", "players", "era", "createdAt", "updatedAt"]
     },
+    "TournamentCampaign": {
+      "title": "TournamentCampaign",
+      "description": "Bilingual ICC tournament or historic bilateral series campaign record for Bangladesh cricket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "year": { "type": "number" },
+        "dateLabelEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dateLabelBn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleBn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["odi-wc", "icc-other", "womens-youth", "series"] },
+        "format": { "type": "string", "enum": ["ODI", "T20I", "Test"] },
+        "tier": { "type": "string", "enum": ["champion", "knockout", "landmark"] },
+        "hostEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "hostBn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "finishEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "finishBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "record": { "type": "object", "description": "Match record counts (played, won, lost, optional other/otherLabelEn/otherLabelBn)" },
+        "captainId": { "type": "string", "maxLength": 128 },
+        "captainNameEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "captainNameBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summaryEn": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "summaryBn": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "signatureMomentsEn": { "type": "array", "description": "Up to 15 highlight moments in English" },
+        "signatureMomentsBn": { "type": "array", "description": "Up to 15 highlight moments in Bengali" },
+        "standoutPlayerIds": { "type": "array", "description": "Up to 15 linked standout player IDs" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "year", "dateLabelEn", "dateLabelBn", "titleEn", "titleBn", "category", "format", "tier", "hostEn", "hostBn", "finishEn", "finishBn", "record", "captainId", "captainNameEn", "captainNameBn", "summaryEn", "summaryBn", "signatureMomentsEn", "signatureMomentsBn", "standoutPlayerIds", "createdAt", "updatedAt"]
+    },
     "QuizQuestion": {
       "title": "QuizQuestion",
       "description": "Multiple-choice Bangladesh cricket trivia question.",
@@ -173,6 +205,121 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "category", "message", "status", "createdAt", "updatedAt"]
+    },
+    "FanProfile": {
+      "title": "FanProfile",
+      "description": "Private owner-only fan sync profile storing favorites, multiple Dream XI squads, offline reading shelf IDs, quiz personal bests, and leaderboard opt-in preference.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "leaderboardOptIn": { "type": "boolean" },
+        "favoriteIds": { "type": "array", "description": "Synced favorite player IDs (max 200)" },
+        "offlineIds": { "type": "array", "description": "Synced offline reading shelf player IDs (max 200)" },
+        "dreamXis": { "type": "object", "description": "Active Dream XI drafts keyed by mode (all-time, odi, t20i, women)" },
+        "savedSquads": { "type": "array", "description": "Named saved Dream XI squad snapshots (max 12)" },
+        "quizBest": { "type": "object", "description": "Personal best quiz scores keyed by category__mode__difficulty (max 40)" },
+        "passport": { "type": "object", "description": "Optional Tigers Fan Passport identity (fanName max 40, homeDistrict max 60, favoriteFormat Test|ODI|T20I|All, favoriteLegendId max 128, passportCode 6-24 chars, updatedAtMs, and bounded syncedActivity counts)" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "leaderboardOptIn", "favoriteIds", "offlineIds", "dreamXis", "savedSquads", "quizBest", "createdAt", "updatedAt"]
+    },
+    "QuizLeaderboardEntry": {
+      "title": "QuizLeaderboardEntry",
+      "description": "Public opt-in community cricket trivia high score entry (contains no PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "category": { "type": "string", "enum": ["all", "world-cups", "womens-tigers", "test-history", "captains"] },
+        "mode": { "type": "string", "enum": ["all", "quick10"] },
+        "difficulty": { "type": "string", "enum": ["standard", "blitz"] },
+        "score": { "type": "number" },
+        "total": { "type": "number" },
+        "pct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "displayName", "category", "mode", "difficulty", "score", "total", "pct", "createdAt", "updatedAt"]
+    },
+    "RecordVote": {
+      "title": "RecordVote",
+      "description": "Public community vote tally for an iconic Bangladesh cricket record in the Unbreakable Record poll (contains no PII).",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "votes": { "type": "number", "description": "Cumulative community vote count incremented strictly by +1 per ballot" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "votes", "createdAt", "updatedAt"]
+    },
+    "DailyChallengeStats": {
+      "title": "DailyChallengeStats",
+      "description": "Public daily aggregate solve statistics and guess distribution for the Daily Mystery Tiger challenge (contains no PII).",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "totalPlays": { "type": "number" },
+        "totalSolves": { "type": "number" },
+        "totalAttemptsOnSolves": { "type": "number" },
+        "g1": { "type": "number" },
+        "g2": { "type": "number" },
+        "g3": { "type": "number" },
+        "g4": { "type": "number" },
+        "g5": { "type": "number" },
+        "g6": { "type": "number" },
+        "fails": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "totalPlays", "totalSolves", "totalAttemptsOnSolves", "g1", "g2", "g3", "g4", "g5", "g6", "fails", "createdAt", "updatedAt"]
+    },
+    "MatchdayPrediction": {
+      "title": "MatchdayPrediction",
+      "description": "Public community matchday prediction tallies for Match Winner and Player to Watch polls per upcoming Bangladesh fixture (contains no PII).",
+      "type": "object",
+      "properties": {
+        "fixtureId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "banVotes": { "type": "number" },
+        "oppVotes": { "type": "number" },
+        "drawVotes": { "type": "number" },
+        "star1Votes": { "type": "number" },
+        "star2Votes": { "type": "number" },
+        "star3Votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fixtureId", "banVotes", "oppVotes", "drawVotes", "star1Votes", "star2Votes", "star3Votes", "createdAt", "updatedAt"]
+    },
+    "DebateVoteTally": {
+      "title": "DebateVoteTally",
+      "description": "Public community head-to-head vote tallies for All-Time Bangladesh Cricket Debate Arena battles (contains no PII).",
+      "type": "object",
+      "properties": {
+        "debateId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "sideAVotes": { "type": "number" },
+        "sideBVotes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["debateId", "sideAVotes", "sideBVotes", "createdAt", "updatedAt"]
+    },
+    "RivalryVoteTally": {
+      "title": "RivalryVoteTally",
+      "description": "Public community vote tallies for the Greatest Bangladesh Rivalry poll and per-rival Confidence Meter (contains no PII).",
+      "type": "object",
+      "properties": {
+        "rivalryId": { "type": "string", "minLength": 3, "maxLength": 61, "pattern": "^[a-z0-9][a-z0-9-]{2,60}$" },
+        "greatestVotes": { "type": "number" },
+        "confidentVotes": { "type": "number" },
+        "cautiousVotes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rivalryId", "greatestVotes", "confidentVotes", "cautiousVotes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -196,6 +343,10 @@
       "schema": { "$ref": "#/entities/Milestone" },
       "description": "Publicly readable historic milestones, writable only by admins."
     },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/TournamentCampaign" },
+      "description": "Publicly readable ICC tournament and historic series campaigns, writable only by admins."
+    },
     "/quizQuestions/{questionId}": {
       "schema": { "$ref": "#/entities/QuizQuestion" },
       "description": "Publicly readable cricket trivia questions, writable only by admins."
@@ -211,6 +362,34 @@
     "/corrections/{correctionId}": {
       "schema": { "$ref": "#/entities/Correction" },
       "description": "Publicly submittable correction and contributor inbox; readable, moderatable, and deletable exclusively by admins."
+    },
+    "/fanProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/FanProfile" },
+      "description": "Private cross-device sync profile strictly readable and writable only by its verified Google account owner."
+    },
+    "/quizLeaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/QuizLeaderboardEntry" },
+      "description": "Public opt-in community cricket trivia leaderboard; readable by anyone, writable/deletable only by the verified owner or admins."
+    },
+    "/recordVotes/{recordId}": {
+      "schema": { "$ref": "#/entities/RecordVote" },
+      "description": "Public community vote counts for the Unbreakable Bangladesh Record poll; readable by anyone, strictly +1 bounded increments on write, deletable only by admins."
+    },
+    "/dailyChallengeStats/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyChallengeStats" },
+      "description": "Public daily aggregate completion counts and guess distribution for Daily Mystery Tiger; readable by anyone, strictly +1 single-outcome bounded increments on write, deletable only by admins."
+    },
+    "/matchdayPredictions/{fixtureId}": {
+      "schema": { "$ref": "#/entities/MatchdayPrediction" },
+      "description": "Public live community tallies for Match Winner and Player to Watch polls per upcoming Bangladesh fixture; readable by anyone, strictly +1 single-slot bounded increments on write, deletable only by admins."
+    },
+    "/debateVotes/{debateId}": {
+      "schema": { "$ref": "#/entities/DebateVoteTally" },
+      "description": "Public live community head-to-head tallies for All-Time Debate Arena battles; readable by anyone, strictly +1 single-side bounded increments on write, deletable only by admins."
+    },
+    "/rivalryVotes/{rivalryId}": {
+      "schema": { "$ref": "#/entities/RivalryVoteTally" },
+      "description": "Public live community tallies for Greatest Bangladesh Rivalry and per-rival Confidence Meter; readable by anyone, strictly +1 single-counter bounded increments on write, deletable only by admins."
     }
   }
 }

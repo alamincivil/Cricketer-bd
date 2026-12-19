@@ -18,6 +18,8 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { FormatStats, Player, PlayerDivision, StatsSummary } from '../types/player';
 import { QuizCategory, QUIZ_CATEGORIES, QuizQuestionItem, DEFAULT_QUIZ_QUESTIONS } from '../data/defaultQuiz';
+import { TOURNAMENT_CAMPAIGNS, TournamentCampaign } from '../data/tournaments';
+import { compareBestBowling, compareHighScores } from './players';
 import { sanitizeSafeHttpUrlList, validateSafeImageUrl } from '../utils/mediaValidation';
 import playersJson from '../data/players.json';
 import captainsJson from '../data/captains.json';
@@ -259,16 +261,19 @@ export async function fetchAllFirestoreCollections(): Promise<{
   captains: CaptainRecord[];
   eras: EraRecord[];
   milestones: MilestoneRecord[];
+  tournaments: TournamentCampaign[];
   quizQuestions: QuizQuestionItem[];
 }> {
   try {
-    const [playersSnap, captainsSnap, erasSnap, milestonesSnap, quizSnap] = await Promise.all([
-      getDocs(query(collection(db, 'players'), limit(500))),
-      getDocs(query(collection(db, 'captains'), limit(200))),
-      getDocs(query(collection(db, 'eras'), limit(50))),
-      getDocs(query(collection(db, 'milestones'), limit(200))),
-      getDocs(query(collection(db, 'quizQuestions'), limit(200))),
-    ]);
+    const [playersSnap, captainsSnap, erasSnap, milestonesSnap, tournamentsSnap, quizSnap] =
+      await Promise.all([
+        getDocs(query(collection(db, 'players'), limit(500))),
+        getDocs(query(collection(db, 'captains'), limit(200))),
+        getDocs(query(collection(db, 'eras'), limit(50))),
+        getDocs(query(collection(db, 'milestones'), limit(200))),
+        getDocs(query(collection(db, 'tournaments'), limit(150))),
+        getDocs(query(collection(db, 'quizQuestions'), limit(200))),
+      ]);
 
     return {
       players: playersSnap.docs.map((d) => d.data() as Player),
@@ -278,6 +283,7 @@ export async function fetchAllFirestoreCollections(): Promise<{
       })),
       eras: erasSnap.docs.map((d) => d.data() as EraRecord),
       milestones: milestonesSnap.docs.map((d) => d.data() as MilestoneRecord),
+      tournaments: tournamentsSnap.docs.map((d) => d.data() as TournamentCampaign),
       quizQuestions: quizSnap.docs.map((d) => d.data() as QuizQuestionItem),
     };
   } catch (err) {
@@ -869,6 +875,309 @@ export async function removeMilestone(id: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Tournaments & Historic Series CRUD
+// ---------------------------------------------------------------------------
+function buildTournamentPayload(campaign: TournamentCampaign): Record<string, unknown> {
+  const id = sanitizeSlugId(campaign.id);
+  const record: Record<string, unknown> = {
+    played: Math.max(0, Math.min(500, Math.round(Number(campaign.record?.played) || 0))),
+    won: Math.max(0, Math.min(500, Math.round(Number(campaign.record?.won) || 0))),
+    lost: Math.max(0, Math.min(500, Math.round(Number(campaign.record?.lost) || 0))),
+  };
+  if (
+    typeof campaign.record?.other === 'number' &&
+    Number.isFinite(campaign.record.other) &&
+    campaign.record.other > 0
+  ) {
+    record.other = Math.min(500, Math.round(campaign.record.other));
+  }
+  const otherLabelEn = campaign.record?.otherLabelEn?.trim().slice(0, 40) || '';
+  if (otherLabelEn) record.otherLabelEn = otherLabelEn;
+  const otherLabelBn = campaign.record?.otherLabelBn?.trim().slice(0, 40) || '';
+  if (otherLabelBn) record.otherLabelBn = otherLabelBn;
+
+  const titleEn = campaign.titleEn.trim().slice(0, 160);
+  const titleBn = (campaign.titleBn || titleEn).trim().slice(0, 160);
+  const dateLabelEn = campaign.dateLabelEn.trim().slice(0, 80);
+  const dateLabelBn = (campaign.dateLabelBn || dateLabelEn).trim().slice(0, 80);
+  const hostEn = campaign.hostEn.trim().slice(0, 140);
+  const hostBn = (campaign.hostBn || hostEn).trim().slice(0, 140);
+  const finishEn = campaign.finishEn.trim().slice(0, 120);
+  const finishBn = (campaign.finishBn || finishEn).trim().slice(0, 120);
+  const captainNameEn = campaign.captainNameEn.trim().slice(0, 120);
+  const captainNameBn = (campaign.captainNameBn || captainNameEn).trim().slice(0, 120);
+  const summaryEn = campaign.summaryEn.trim().slice(0, 2000);
+  const summaryBn = (campaign.summaryBn || summaryEn).trim().slice(0, 2000);
+
+  return {
+    id,
+    year: Math.max(1970, Math.min(2050, Math.round(Number(campaign.year) || new Date().getFullYear()))),
+    dateLabelEn,
+    dateLabelBn,
+    titleEn,
+    titleBn,
+    category: campaign.category,
+    format: campaign.format,
+    tier: campaign.tier,
+    hostEn,
+    hostBn,
+    finishEn,
+    finishBn,
+    record,
+    captainId: sanitizeSlugId(campaign.captainId || ''),
+    captainNameEn,
+    captainNameBn,
+    summaryEn,
+    summaryBn,
+    signatureMomentsEn: (campaign.signatureMomentsEn || [])
+      .map((m) => String(m).trim().slice(0, 400))
+      .filter(Boolean)
+      .slice(0, 15),
+    signatureMomentsBn: (campaign.signatureMomentsBn || [])
+      .map((m) => String(m).trim().slice(0, 400))
+      .filter(Boolean)
+      .slice(0, 15),
+    standoutPlayerIds: (campaign.standoutPlayerIds || [])
+      .map((pid) => sanitizeSlugId(String(pid)))
+      .filter(Boolean)
+      .slice(0, 15),
+  };
+}
+
+export async function saveTournament(
+  campaign: TournamentCampaign,
+  isNew: boolean
+): Promise<void> {
+  const payload = buildTournamentPayload(campaign);
+  const id = String(payload.id);
+  if (!id) {
+    throw new Error('Tournament ID is required.');
+  }
+  const path = `tournaments/${id}`;
+  const ref = doc(db, 'tournaments', id);
+
+  try {
+    const snap = await getDoc(ref);
+    if (isNew || !snap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const mutable: Record<string, unknown> = {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      };
+      delete mutable.id;
+      await updateDoc(ref, mutable as Record<string, never>);
+    }
+    await bumpCatalogVersion();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeTournament(id: string): Promise<void> {
+  const cleanId = sanitizeSlugId(id);
+  const path = `tournaments/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'tournaments', cleanId));
+    await bumpCatalogVersion();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function seedMissingTournamentsToFirestore(): Promise<{
+  created: number;
+  existing: number;
+}> {
+  const path = 'tournaments';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(200)));
+    const existingIds = new Set(snap.docs.map((d) => d.id));
+    const missing = TOURNAMENT_CAMPAIGNS.filter((c) => !existingIds.has(sanitizeSlugId(c.id)));
+    if (missing.length === 0) {
+      return { created: 0, existing: existingIds.size };
+    }
+    const batch = writeBatch(db);
+    for (const c of missing) {
+      const payload = buildTournamentPayload(c);
+      const id = String(payload.id);
+      batch.set(doc(db, 'tournaments', id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    await bumpCatalogVersion();
+    return { created: missing.length, existing: existingIds.size };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bulk Post-Series Player Stats Delta Updater
+// ---------------------------------------------------------------------------
+export interface SeriesStatDeltaInput {
+  player: Player;
+  format: 'Test' | 'ODI' | 'T20I';
+  addMatches: number;
+  addRuns: number;
+  addWickets: number;
+  addHundreds?: number;
+  addFifties?: number;
+  addFiveWickets?: number;
+  highScoreCandidate?: string;
+  bestBowlingCandidate?: string;
+  updatedBattingAvg?: number;
+  updatedStrikeRate?: number;
+  updatedEconomy?: number;
+}
+
+export function computePostSeriesPlayerStats(input: SeriesStatDeltaInput): {
+  nextStatsSummary: StatsSummary;
+  nextFormats: string[];
+  prevFormatStats: FormatStats;
+  nextFormatStats: FormatStats;
+} {
+  const key = input.format.toLowerCase() as 'test' | 'odi' | 't20i';
+  const prevRaw = input.player.statsSummary?.[key];
+  const prevFormatStats: FormatStats = {
+    matches: prevRaw?.matches || 0,
+    runs: prevRaw?.runs || 0,
+    wickets: prevRaw?.wickets || 0,
+    ...(prevRaw?.battingAvg !== undefined ? { battingAvg: prevRaw.battingAvg } : {}),
+    ...(prevRaw?.strikeRate !== undefined ? { strikeRate: prevRaw.strikeRate } : {}),
+    ...(prevRaw?.highScore ? { highScore: prevRaw.highScore } : {}),
+    ...(prevRaw?.hundreds !== undefined ? { hundreds: prevRaw.hundreds } : {}),
+    ...(prevRaw?.fifties !== undefined ? { fifties: prevRaw.fifties } : {}),
+    ...(prevRaw?.economy !== undefined ? { economy: prevRaw.economy } : {}),
+    ...(prevRaw?.fiveWickets !== undefined ? { fiveWickets: prevRaw.fiveWickets } : {}),
+    ...(prevRaw?.bestBowling ? { bestBowling: prevRaw.bestBowling } : {}),
+  };
+
+  const nextDraft: FormatStats = {
+    ...prevFormatStats,
+    matches: prevFormatStats.matches + Math.max(0, Math.round(input.addMatches || 0)),
+    runs: prevFormatStats.runs + Math.max(0, Math.round(input.addRuns || 0)),
+    wickets: prevFormatStats.wickets + Math.max(0, Math.round(input.addWickets || 0)),
+  };
+
+  const add100 = Math.max(0, Math.round(input.addHundreds || 0));
+  if (add100 > 0) {
+    nextDraft.hundreds = (prevFormatStats.hundreds || 0) + add100;
+  }
+  const add50 = Math.max(0, Math.round(input.addFifties || 0));
+  if (add50 > 0) {
+    nextDraft.fifties = (prevFormatStats.fifties || 0) + add50;
+  }
+  const add5w = Math.max(0, Math.round(input.addFiveWickets || 0));
+  if (add5w > 0) {
+    nextDraft.fiveWickets = (prevFormatStats.fiveWickets || 0) + add5w;
+  }
+
+  const hsCand = input.highScoreCandidate?.trim();
+  if (hsCand && /^[0-9]{1,3}\*?$/.test(hsCand)) {
+    if (!prevFormatStats.highScore || compareHighScores(hsCand, prevFormatStats.highScore) === 'A') {
+      nextDraft.highScore = hsCand;
+    }
+  }
+
+  const bbiCand = input.bestBowlingCandidate?.trim();
+  if (bbiCand && /^[0-9]{1,2}\/[0-9]{1,3}$/.test(bbiCand)) {
+    if (!prevFormatStats.bestBowling || compareBestBowling(bbiCand, prevFormatStats.bestBowling) === 'A') {
+      nextDraft.bestBowling = bbiCand;
+    }
+  }
+
+  if (typeof input.updatedBattingAvg === 'number' && Number.isFinite(input.updatedBattingAvg) && input.updatedBattingAvg >= 0) {
+    nextDraft.battingAvg = input.updatedBattingAvg;
+  }
+  if (typeof input.updatedStrikeRate === 'number' && Number.isFinite(input.updatedStrikeRate) && input.updatedStrikeRate >= 0) {
+    nextDraft.strikeRate = input.updatedStrikeRate;
+  }
+  if (typeof input.updatedEconomy === 'number' && Number.isFinite(input.updatedEconomy) && input.updatedEconomy >= 0) {
+    nextDraft.economy = input.updatedEconomy;
+  }
+
+  const nextFormatStats = sanitizeFormatStats(nextDraft);
+  const nextStatsSummary = sanitizeStatsSummary({
+    ...input.player.statsSummary,
+    [key]: nextFormatStats,
+  });
+
+  const baseFormats = Array.isArray(input.player.formats) ? [...input.player.formats] : [];
+  if (!baseFormats.includes(input.format) && baseFormats.length < 5) {
+    baseFormats.push(input.format);
+  }
+
+  return {
+    nextStatsSummary,
+    nextFormats: baseFormats,
+    prevFormatStats,
+    nextFormatStats,
+  };
+}
+
+export async function bulkApplySeriesStatsDelta(
+  inputs: SeriesStatDeltaInput[]
+): Promise<{ updated: number; created: number }> {
+  if (inputs.length === 0) return { updated: 0, created: 0 };
+
+  const path = 'players/bulk-series-stats';
+  try {
+    // Check existing docs in parallel so we preserve createdAt on update and create cleanly if static-only
+    const snaps = await Promise.all(
+      inputs.map((item) => getDoc(doc(db, 'players', sanitizeSlugId(item.player.id))))
+    );
+
+    const batch = writeBatch(db);
+    let updated = 0;
+    let created = 0;
+
+    inputs.forEach((item, idx) => {
+      const id = sanitizeSlugId(item.player.id);
+      const ref = doc(db, 'players', id);
+      const { nextStatsSummary, nextFormats } = computePostSeriesPlayerStats(item);
+      const exists = snaps[idx]?.exists();
+
+      if (exists) {
+        const updatePayload: Record<string, unknown> = {
+          statsSummary: nextStatsSummary,
+          formats: nextFormats,
+          updatedAt: serverTimestamp(),
+        };
+        batch.update(ref, updatePayload as Record<string, never>);
+        updated += 1;
+      } else {
+        const payload = buildPlayerPayload({
+          ...item.player,
+          id,
+          formats: nextFormats,
+          statsSummary: nextStatsSummary,
+        });
+        batch.set(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        created += 1;
+      }
+    });
+
+    await batch.commit();
+    await bumpCatalogVersion();
+    return { updated, created };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Quiz Questions CRUD
 // ---------------------------------------------------------------------------
 export async function saveQuizQuestion(qItem: QuizQuestionItem, isNew: boolean): Promise<void> {
@@ -1025,6 +1334,7 @@ export interface SyncPlan {
   captains: SyncCollectionDiff;
   eras: SyncCollectionDiff;
   milestones: SyncCollectionDiff;
+  tournaments: SyncCollectionDiff;
   quiz: SyncCollectionDiff;
   totalWrites: number;
 }
@@ -1035,6 +1345,7 @@ export interface SyncExecutionResult {
   captains: number;
   eras: number;
   milestones: number;
+  tournaments: number;
   quiz: number;
   created: number;
   updated: number;
@@ -1084,27 +1395,34 @@ async function buildSyncOperations(
   const captains = captainsJson as CaptainRecord[];
   const eras = erasJson as EraRecord[];
   const milestones = milestonesJson as MilestoneRecord[];
+  const tournaments = TOURNAMENT_CAMPAIGNS;
   const quiz = DEFAULT_QUIZ_QUESTIONS;
 
   const existingPlayersMap = new Map<string, Record<string, unknown>>();
   const existingCaptainsMap = new Map<string, Record<string, unknown>>();
   const existingErasMap = new Map<string, Record<string, unknown>>();
   const existingMilestonesMap = new Map<string, Record<string, unknown>>();
+  const existingTournamentsMap = new Map<string, Record<string, unknown>>();
   const existingQuizMap = new Map<string, Record<string, unknown>>();
 
   try {
-    const [playersSnap, captainsSnap, erasSnap, milestonesSnap, quizSnap] = await Promise.all([
-      getDocs(query(collection(db, 'players'), limit(1000))),
-      getDocs(query(collection(db, 'captains'), limit(500))),
-      getDocs(query(collection(db, 'eras'), limit(100))),
-      getDocs(query(collection(db, 'milestones'), limit(500))),
-      getDocs(query(collection(db, 'quizQuestions'), limit(500))),
-    ]);
+    const [playersSnap, captainsSnap, erasSnap, milestonesSnap, tournamentsSnap, quizSnap] =
+      await Promise.all([
+        getDocs(query(collection(db, 'players'), limit(1000))),
+        getDocs(query(collection(db, 'captains'), limit(500))),
+        getDocs(query(collection(db, 'eras'), limit(100))),
+        getDocs(query(collection(db, 'milestones'), limit(500))),
+        getDocs(query(collection(db, 'tournaments'), limit(200))),
+        getDocs(query(collection(db, 'quizQuestions'), limit(500))),
+      ]);
     playersSnap.docs.forEach((d) => existingPlayersMap.set(d.id, d.data() as Record<string, unknown>));
     captainsSnap.docs.forEach((d) => existingCaptainsMap.set(d.id, d.data() as Record<string, unknown>));
     erasSnap.docs.forEach((d) => existingErasMap.set(d.id, d.data() as Record<string, unknown>));
     milestonesSnap.docs.forEach((d) =>
       existingMilestonesMap.set(d.id, d.data() as Record<string, unknown>)
+    );
+    tournamentsSnap.docs.forEach((d) =>
+      existingTournamentsMap.set(d.id, d.data() as Record<string, unknown>)
     );
     quizSnap.docs.forEach((d) => existingQuizMap.set(d.id, d.data() as Record<string, unknown>));
   } catch (err) {
@@ -1116,6 +1434,7 @@ async function buildSyncOperations(
   const captainsDiff = createEmptyDiff(captains.length);
   const erasDiff = createEmptyDiff(eras.length);
   const milestonesDiff = createEmptyDiff(milestones.length);
+  const tournamentsDiff = createEmptyDiff(tournaments.length);
   const quizDiff = createEmptyDiff(quiz.length);
 
   // 1. Players
@@ -1554,6 +1873,44 @@ async function buildSyncOperations(
     }
   }
 
+  // 6. Tournaments
+  for (const tCampaign of tournaments) {
+    const payload = buildTournamentPayload(tCampaign);
+    const id = String(payload.id);
+    const existing = existingTournamentsMap.get(id);
+    if (!existing) {
+      tournamentsDiff.createCount += 1;
+      pushSample(tournamentsDiff.sampleCreateIds, id);
+      operations.push({
+        type: 'set',
+        ref: doc(db, 'tournaments', id),
+        data: { ...payload, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+        label: 'Adding tournament campaigns...',
+      });
+      continue;
+    }
+
+    if (mode === 'overwrite') {
+      const mutable = { ...payload };
+      delete mutable.id;
+      const changed = Object.keys(mutable).filter((k) => valuesDiffer(mutable[k], existing[k]));
+      if (changed.length > 0) {
+        tournamentsDiff.updateCount += 1;
+        pushSample(tournamentsDiff.sampleUpdateDetails, id);
+        operations.push({
+          type: 'update',
+          ref: doc(db, 'tournaments', id),
+          data: { ...mutable, updatedAt: serverTimestamp() },
+          label: 'Updating tournament campaigns...',
+        });
+      } else {
+        tournamentsDiff.unchangedCount += 1;
+      }
+    } else {
+      tournamentsDiff.unchangedCount += 1;
+    }
+  }
+
   return {
     plan: {
       mode,
@@ -1561,6 +1918,7 @@ async function buildSyncOperations(
       captains: captainsDiff,
       eras: erasDiff,
       milestones: milestonesDiff,
+      tournaments: tournamentsDiff,
       quiz: quizDiff,
       totalWrites: operations.length,
     },
@@ -1611,18 +1969,21 @@ export async function seedFirestoreFromStaticJson(
       plan.captains.createCount +
       plan.eras.createCount +
       plan.milestones.createCount +
+      plan.tournaments.createCount +
       plan.quiz.createCount;
     const updated =
       plan.players.updateCount +
       plan.captains.updateCount +
       plan.eras.updateCount +
       plan.milestones.updateCount +
+      plan.tournaments.updateCount +
       plan.quiz.updateCount;
     const unchanged =
       plan.players.unchangedCount +
       plan.captains.unchangedCount +
       plan.eras.unchangedCount +
       plan.milestones.unchangedCount +
+      plan.tournaments.unchangedCount +
       plan.quiz.unchangedCount;
 
     return {
@@ -1631,6 +1992,7 @@ export async function seedFirestoreFromStaticJson(
       captains: plan.captains.createCount + plan.captains.updateCount,
       eras: plan.eras.createCount + plan.eras.updateCount,
       milestones: plan.milestones.createCount + plan.milestones.updateCount,
+      tournaments: plan.tournaments.createCount + plan.tournaments.updateCount,
       quiz: plan.quiz.createCount + plan.quiz.updateCount,
       created,
       updated,

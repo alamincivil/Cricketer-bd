@@ -9,6 +9,7 @@ import {
   getCatalogMeta,
 } from '../services/firestoreData';
 import { QuizQuestionItem, DEFAULT_QUIZ_QUESTIONS } from '../data/defaultQuiz';
+import { TOURNAMENT_CAMPAIGNS, TournamentCampaign } from '../data/tournaments';
 import playersJson from '../data/players.json';
 import captainsJson from '../data/captains.json';
 import erasJson from '../data/eras.json';
@@ -23,6 +24,7 @@ interface CachedCatalog {
   captains: CaptainRecord[];
   eras: EraRecord[];
   milestones: MilestoneRecord[];
+  tournaments?: TournamentCampaign[];
   quizQuestions: QuizQuestionItem[];
 }
 
@@ -32,6 +34,8 @@ interface DataContextValue {
   captains: CaptainRecord[];
   eras: EraRecord[];
   milestones: MilestoneRecord[];
+  tournaments: TournamentCampaign[];
+  tournamentsLiveCount: number;
   quizQuestions: QuizQuestionItem[];
   loading: boolean;
   dataSource: 'static-fallback' | 'firestore-live' | 'firestore-cache';
@@ -79,6 +83,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [milestones, setMilestones] = useState<MilestoneRecord[]>(
     initialCache?.milestones?.length ? initialCache.milestones : fallbackMilestones
   );
+  const [tournaments, setTournaments] = useState<TournamentCampaign[]>(
+    initialCache?.tournaments?.length ? initialCache.tournaments : TOURNAMENT_CAMPAIGNS
+  );
+  const [tournamentsLiveCount, setTournamentsLiveCount] = useState<number>(
+    initialCache?.tournaments?.length ?? 0
+  );
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionItem[]>(
     initialCache?.quizQuestions?.length ? initialCache.quizQuestions : DEFAULT_QUIZ_QUESTIONS
   );
@@ -102,6 +112,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         captains: CaptainRecord[];
         eras: EraRecord[];
         milestones: MilestoneRecord[];
+        tournaments?: TournamentCampaign[];
         quizQuestions: QuizQuestionItem[];
       },
       source: 'static-fallback' | 'firestore-live' | 'firestore-cache',
@@ -113,6 +124,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const cList = next.captains.length > 0 ? next.captains : fallbackCaptains;
       const eList = next.eras.length > 0 ? next.eras : fallbackEras;
       const mList = next.milestones.length > 0 ? next.milestones : fallbackMilestones;
+      const rawTList = Array.isArray(next.tournaments) ? next.tournaments : [];
+      const tList = rawTList.length > 0 ? rawTList : TOURNAMENT_CAMPAIGNS;
       const qList = next.quizQuestions.length > 0 ? next.quizQuestions : DEFAULT_QUIZ_QUESTIONS;
 
       setPlayersCache(publishedPList);
@@ -121,6 +134,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setCaptains(cList);
       setEras(eList);
       setMilestones(mList);
+      setTournaments(tList);
+      setTournamentsLiveCount(rawTList.length);
       setQuizQuestions(qList);
       setDataSource(next.players.length > 0 ? source : 'static-fallback');
       setCatalogVersion(version);
@@ -157,6 +172,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               captains: fallbackCaptains,
               eras: fallbackEras,
               milestones: fallbackMilestones,
+              tournaments: [],
               quizQuestions: DEFAULT_QUIZ_QUESTIONS,
             },
             'static-fallback',
@@ -221,6 +237,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         captains,
         eras,
         milestones,
+        tournaments,
+        tournamentsLiveCount,
         quizQuestions,
         loading,
         dataSource,

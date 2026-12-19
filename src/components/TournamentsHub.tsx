@@ -11,7 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  TOURNAMENT_CAMPAIGNS,
   TournamentCampaign,
   TournamentCategory,
   TournamentFormat,
@@ -28,7 +27,7 @@ type CategoryFilter = 'all' | TournamentCategory;
 type FormatFilter = 'all' | TournamentFormat;
 
 export default function TournamentsHub() {
-  const { players } = useData();
+  const { players, tournaments } = useData();
   const { lang, t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -54,30 +53,30 @@ export default function TournamentsHub() {
   }, [highlightedId]);
 
   const summaryStats = useMemo(() => {
-    const totalCampaigns = TOURNAMENT_CAMPAIGNS.length;
-    const titlesCount = TOURNAMENT_CAMPAIGNS.filter((c) => c.tier === 'champion').length;
-    const knockoutsCount = TOURNAMENT_CAMPAIGNS.filter((c) => c.tier === 'knockout').length;
-    const totalWins = TOURNAMENT_CAMPAIGNS.reduce((sum, c) => sum + c.record.won, 0);
+    const totalCampaigns = tournaments.length;
+    const titlesCount = tournaments.filter((c) => c.tier === 'champion').length;
+    const knockoutsCount = tournaments.filter((c) => c.tier === 'knockout').length;
+    const totalWins = tournaments.reduce((sum, c) => sum + c.record.won, 0);
     return { totalCampaigns, titlesCount, knockoutsCount, totalWins };
-  }, []);
+  }, [tournaments]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
-      all: TOURNAMENT_CAMPAIGNS.length,
+      all: tournaments.length,
       'odi-wc': 0,
       'icc-other': 0,
       'womens-youth': 0,
       series: 0,
     };
-    TOURNAMENT_CAMPAIGNS.forEach((c) => {
+    tournaments.forEach((c) => {
       counts[c.category] += 1;
     });
     return counts;
-  }, []);
+  }, [tournaments]);
 
   const filteredCampaigns = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return TOURNAMENT_CAMPAIGNS.filter((c) => {
+    return tournaments.filter((c) => {
       if (categoryFilter !== 'all' && c.category !== categoryFilter) return false;
       if (formatFilter !== 'all' && c.format !== formatFilter) return false;
       if (highlightsOnly && c.tier === 'landmark') return false;
@@ -101,7 +100,7 @@ export default function TournamentsHub() {
       }
       return true;
     }).sort((a, b) => b.year - a.year || a.id.localeCompare(b.id));
-  }, [categoryFilter, formatFilter, highlightsOnly, searchQuery]);
+  }, [tournaments, categoryFilter, formatFilter, highlightsOnly, searchQuery]);
 
   const hasActiveFilters =
     categoryFilter !== 'all' ||

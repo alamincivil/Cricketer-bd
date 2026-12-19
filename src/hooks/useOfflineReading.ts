@@ -2,27 +2,34 @@ import { useCallback, useEffect, useState } from 'react';
 import { Player } from '../types/player';
 
 const OFFLINE_IDS_KEY = 'cricketer_bd_offline_reading_v1';
-const OFFLINE_EVENT = 'cricketerbd:offline-reading-changed';
+export const OFFLINE_EVENT = 'cricketerbd:offline-reading-changed';
 const PORTRAIT_CACHE_NAME = 'player-portraits-cache';
 
-function readStoredOfflineIds(): string[] {
+export function readStoredOfflineIds(): string[] {
   try {
     const raw = localStorage.getItem(OFFLINE_IDS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string').slice(0, 200)
+      : [];
   } catch {
     return [];
   }
 }
 
-function writeStoredOfflineIds(ids: string[]) {
+export function writeStoredOfflineIds(ids: string[], emit = true) {
+  const unique = Array.from(
+    new Set(ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+  ).slice(0, 200);
   try {
-    localStorage.setItem(OFFLINE_IDS_KEY, JSON.stringify(ids));
+    localStorage.setItem(OFFLINE_IDS_KEY, JSON.stringify(unique));
   } catch {
     // ignore storage quota errors
   }
-  window.dispatchEvent(new CustomEvent(OFFLINE_EVENT, { detail: ids }));
+  if (emit && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OFFLINE_EVENT, { detail: unique }));
+  }
 }
 
 async function cacheSinglePortrait(url?: string): Promise<boolean> {

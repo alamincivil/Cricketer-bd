@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, History, Trophy } from 'lucide-react';
+import { ArrowRight, History, Landmark, Trophy } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import SEOHead from '../components/SEOHead';
 import TournamentsHub from '../components/TournamentsHub';
@@ -30,14 +30,24 @@ export default function TournamentsPage() {
             <p className="text-white/80 text-base md:text-lg leading-relaxed mb-6">
               {t.tournamentsHub.subtitle}
             </p>
-            <Link
-              to="/milestones"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-sm font-bold text-white transition-colors"
-            >
-              <History className="w-4 h-4" aria-hidden="true" />
-              <span>{t.tournamentsHub.viewTimelineBtn}</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                to="/milestones"
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <History className="w-4 h-4" aria-hidden="true" />
+                <span>{t.tournamentsHub.viewTimelineBtn}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/domestic"
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-flag-gold-400 hover:bg-flag-gold-300 text-gray-950 rounded-lg text-sm font-bold transition-colors whitespace-nowrap shrink-0"
+              >
+                <Landmark className="w-4 h-4" aria-hidden="true" />
+                <span>{t.nav.domestic}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
         </div>
       </section>

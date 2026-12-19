@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Award, TrendingUp, Filter, Star, Trophy, Flame, Target, Shield } from 'lucide-react';
+import { Award, TrendingUp, Filter, Star, Trophy, Flame, Target, Shield, BookMarked, ArrowRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   getLeaderboardDiscipline,
@@ -299,6 +299,20 @@ export default function LeadersPage() {
           >
             {t.leadersPage.subtitle}
           </motion.p>
+          <div className="mt-6 flex justify-center">
+            <Link
+              to="/records"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs sm:text-sm font-extrabold transition-colors whitespace-nowrap shrink-0"
+            >
+              <BookMarked className="w-4 h-4 text-flag-gold-400" aria-hidden="true" />
+              <span>
+                {lang === 'bn'
+                  ? 'বাংলাদেশ রেকর্ড বুক: জুটি, প্রতিপক্ষ মুখোমুখি ও লাইভ মাইলফলক রাডার'
+                  : 'Open Record Book: Partnerships, Opponent H2H & Live Milestone Radar'}
+              </span>
+              <ArrowRight className="w-4 h-4 text-flag-gold-400" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </div>
 

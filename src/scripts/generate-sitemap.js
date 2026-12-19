@@ -9,6 +9,7 @@ const ROOT_DIR = path.resolve(__dirname, '../..');
 const PLAYERS_PATH = path.join(ROOT_DIR, 'src/data/players.json');
 const ERAS_PATH = path.join(ROOT_DIR, 'src/data/eras.json');
 const GEO_PATH = path.join(ROOT_DIR, 'src/data/bangladeshGeo.ts');
+const MATCHES_PATH = path.join(ROOT_DIR, 'src/data/historicMatches.ts');
 const SITEMAP_PATH = path.join(ROOT_DIR, 'public/sitemap.xml');
 
 const BASE_URL = (process.env.SITEMAP_BASE_URL || 'https://cricketer.bd').replace(/\/+$/, '');
@@ -105,10 +106,13 @@ function generateSitemap() {
     buildEntry(`${BASE_URL}/captains`, 'monthly', '0.8'),
     buildEntry(`${BASE_URL}/leaders`, 'weekly', '0.8'),
     buildEntry(`${BASE_URL}/milestones`, 'monthly', '0.8'),
+    buildEntry(`${BASE_URL}/matches`, 'monthly', '0.85'),
     buildEntry(`${BASE_URL}/tournaments`, 'monthly', '0.8'),
+    buildEntry(`${BASE_URL}/domestic`, 'monthly', '0.8'),
     buildEntry(`${BASE_URL}/venues`, 'monthly', '0.8'),
     buildEntry(`${BASE_URL}/districts`, 'weekly', '0.8'),
     buildEntry(`${BASE_URL}/compare`, 'monthly', '0.7'),
+    buildEntry(`${BASE_URL}/games`, 'monthly', '0.7'),
     buildEntry(`${BASE_URL}/quiz`, 'monthly', '0.7'),
     buildEntry(`${BASE_URL}/fanzone`, 'weekly', '0.6'),
     buildEntry(`${BASE_URL}/about`, 'monthly', '0.5'),
@@ -144,6 +148,19 @@ function generateSitemap() {
     );
   });
 
+  const historicMatchIds = [];
+  if (fs.existsSync(MATCHES_PATH)) {
+    const matchesSource = fs.readFileSync(MATCHES_PATH, 'utf-8');
+    const idRegex = /^\s*id:\s*'([^']+)'/gm;
+    let m;
+    while ((m = idRegex.exec(matchesSource)) !== null) {
+      if (m[1]) historicMatchIds.push(m[1]);
+    }
+  }
+  historicMatchIds.forEach((matchId) => {
+    entries.push(buildEntry(`${BASE_URL}/matches/${encodeURIComponent(matchId)}`, 'monthly', '0.8'));
+  });
+
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -154,7 +171,7 @@ function generateSitemap() {
 
   fs.writeFileSync(SITEMAP_PATH, xml, 'utf-8');
   console.log(
-    `Generated sitemap.xml with ${entries.length} URLs (${publishedPlayers.length} players, ${allDistricts.length} districts [${activeDistricts.size} active], ${eras.length} eras).`
+    `Generated sitemap.xml with ${entries.length} URLs (${publishedPlayers.length} players, ${historicMatchIds.length} historic matches, ${allDistricts.length} districts [${activeDistricts.size} active], ${eras.length} eras).`
   );
 }
 

@@ -24,8 +24,11 @@ import {
 } from '../i18n/translations';
 import PlayerAvatar from '../components/PlayerAvatar';
 import PlayerStatsTable from '../components/PlayerStatsTable';
+import PlayerCareerCharts from '../components/PlayerCareerCharts';
 import PlayerCaptaincySection from '../components/PlayerCaptaincySection';
 import PlayerMilestonesSection from '../components/PlayerMilestonesSection';
+import PlayerHistoricMatchesSection from '../components/PlayerHistoricMatchesSection';
+import PlayerDomesticHeritageSection from '../components/PlayerDomesticHeritageSection';
 import ConnectedTigersSection from '../components/ConnectedTigersSection';
 import ShareButtons from '../components/ShareButtons';
 import LanguageToggle from '../components/LanguageToggle';
@@ -37,6 +40,13 @@ import FeedbackButton from '../components/FeedbackButton';
 import { useRecentlyViewed } from '../hooks/useRecentlyViewed';
 import { useOfflineReading } from '../hooks/useOfflineReading';
 import StatCardModal from '../components/StatCardModal';
+import {
+  CAP_FORMAT_META,
+  CapWallEntry,
+  formatCapDebutDate,
+  getPlayerOfficialCaps,
+} from '../data/capWall';
+import { CapCertificatePayload } from '../utils/statCardCanvas';
 
 export default function PlayerDetailPage() {
   const { id } = useParams();
@@ -46,7 +56,14 @@ export default function PlayerDetailPage() {
   const { addRecent } = useRecentlyViewed();
   const { isSavedOffline, toggleOfflinePlayer } = useOfflineReading();
   const [statCardOpen, setStatCardOpen] = useState(false);
+  const [selectedCapCertificate, setSelectedCapCertificate] =
+    useState<CapCertificatePayload | null>(null);
   const player = players.find((p) => p.id === id);
+
+  const officialCaps = useMemo(
+    () => (player ? getPlayerOfficialCaps(player.id) : []),
+    [player]
+  );
 
   const playerCaptaincy = useMemo(
     () => (player ? captains.filter((c) => c.id === player.id) : []),
@@ -117,6 +134,40 @@ export default function PlayerDetailPage() {
   const totalRuns = careerAgg.runs;
   const totalWickets = careerAgg.wickets;
   const totalMatches = careerAgg.matches;
+
+  const handleOpenCapCertificate = (entry: CapWallEntry) => {
+    const meta = CAP_FORMAT_META[entry.formatKey];
+    setSelectedCapCertificate({
+      id: entry.id,
+      formatKey: entry.formatKey,
+      division: meta.division,
+      capNumber: entry.capNumber,
+      formatLabelEn: meta.labelEn,
+      formatLabelBn: meta.labelBn,
+      shortFormatEn: meta.shortLabelEn,
+      shortFormatBn: meta.shortLabelBn,
+      playerNameEn: player.knownAs,
+      playerNameBn: getLocalizedPlayerName(player, 'bn', 'short'),
+      debutDateFormattedEn: formatCapDebutDate(entry.debutDate, 'en'),
+      debutDateFormattedBn: formatCapDebutDate(entry.debutDate, 'bn'),
+      opponentEn: entry.opponentEn,
+      opponentBn: entry.opponentBn,
+      venueEn: entry.venueEn,
+      venueBn: entry.venueBn,
+      inaugural: entry.inaugural,
+      highlightEn: entry.debutHighlightEn,
+      highlightBn: entry.debutHighlightBn,
+      imageUrl: player.imageUrl,
+      roleEn: player.role,
+      roleBn: translateRole(player.role, 'bn'),
+    });
+    track('cap_certificate_open', {
+      format: entry.formatKey,
+      cap_number: entry.capNumber,
+      player_id: player.id,
+      source: 'player_profile',
+    });
+  };
 
   return (
       <div className="bg-gray-50 dark:bg-slate-950 min-h-screen pb-20">
@@ -255,6 +306,77 @@ export default function PlayerDetailPage() {
                       ))}
                     </div>
                   </div>
+
+                  {officialCaps.length > 0 && (
+                    <div className="w-full mt-6 pt-6 border-t border-gray-100 dark:border-slate-800 text-left">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <h3 className="text-xs font-black uppercase tracking-widest text-gray-500 dark:text-slate-400">
+                          {lang === 'bn' ? 'অফিশিয়াল বাংলাদেশ ক্যাপ' : 'Official Bangladesh Caps'}
+                        </h3>
+                        <Link
+                          to={`/caps?format=${officialCaps[0].formatKey}&cap=${officialCaps[0].capNumber}`}
+                          className="text-[11px] font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                        >
+                          {lang === 'bn' ? 'ক্যাপ ওয়াল →' : 'Cap Wall →'}
+                        </Link>
+                      </div>
+                      <div className="space-y-2">
+                        {officialCaps.map((capEntry) => {
+                          const meta = CAP_FORMAT_META[capEntry.formatKey];
+                          const isWomenCap = meta.division === 'women';
+                          return (
+                            <div
+                              key={capEntry.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-800/70 border border-gray-200/80 dark:border-slate-700/80"
+                            >
+                              <Link
+                                to={`/caps?format=${capEntry.formatKey}&cap=${capEntry.capNumber}`}
+                                className="min-w-0 flex-1 group"
+                              >
+                                <div className="flex items-baseline gap-2">
+                                  <span
+                                    className={`text-sm font-black tabular-nums ${
+                                      isWomenCap
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-flag-600 dark:text-emerald-400'
+                                    }`}
+                                  >
+                                    #{formatNumber(capEntry.capNumber, lang)}
+                                  </span>
+                                  <span className="text-xs font-bold text-gray-900 dark:text-slate-100 group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors truncate">
+                                    {lang === 'bn' ? meta.shortLabelBn : meta.shortLabelEn}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-gray-500 dark:text-slate-400 truncate tabular-nums mt-0.5">
+                                  {formatCapDebutDate(capEntry.debutDate, lang)} ·{' '}
+                                  {lang === 'bn'
+                                    ? `বনাম ${capEntry.opponentBn}`
+                                    : `vs ${capEntry.opponentEn}`}
+                                </p>
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCapCertificate(capEntry)}
+                                title={
+                                  lang === 'bn'
+                                    ? 'ক্যাপ সার্টিফিকেট ডাউনলোড (PNG)'
+                                    : 'Download Cap Certificate (PNG)'
+                                }
+                                aria-label={
+                                  lang === 'bn'
+                                    ? `${meta.shortLabelBn} #${capEntry.capNumber} সার্টিফিকেট`
+                                    : `${meta.shortLabelEn} #${capEntry.capNumber} Certificate`
+                                }
+                                className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-slate-300 hover:border-flag-500 dark:hover:border-emerald-400 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors cursor-pointer shrink-0"
+                              >
+                                <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="w-full mt-6 bg-gray-50 dark:bg-slate-800/70 rounded-2xl p-4">
                     {totalMatches > 0 ? (
@@ -442,6 +564,9 @@ export default function PlayerDetailPage() {
                 />
               </div>
 
+              {/* Visual Career Charts (Format Breakdown & Impact Radar) */}
+              <PlayerCareerCharts player={player} />
+
               {/* Captaincy Record (automatically populated from captains.json / live catalog) */}
               <PlayerCaptaincySection records={playerCaptaincy} />
 
@@ -452,6 +577,12 @@ export default function PlayerDetailPage() {
                 allPlayers={players}
                 eras={eras}
               />
+
+              {/* Historic Match Scorecards Played */}
+              <PlayerHistoricMatchesSection player={player} />
+
+              {/* Domestic & BPL Heritage Context */}
+              <PlayerDomesticHeritageSection player={player} />
 
               {/* Era Tags */}
               <div className="flex flex-wrap gap-3">
@@ -500,6 +631,16 @@ export default function PlayerDetailPage() {
           mode="player"
           player={player}
         />
+
+        {/* Downloadable PNG Cap Certificate Modal */}
+        {selectedCapCertificate && (
+          <StatCardModal
+            isOpen={Boolean(selectedCapCertificate)}
+            onClose={() => setSelectedCapCertificate(null)}
+            mode="cap"
+            cap={selectedCapCertificate}
+          />
+        )}
       </div>
   );
 }

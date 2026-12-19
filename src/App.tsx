@@ -8,6 +8,7 @@ import ScrollRestoration from './components/ScrollRestoration';
 import { AuthProvider } from './contexts/AuthContext';
 import { DataProvider } from './contexts/DataContext';
 import { FavoritesProvider } from './contexts/FavoritesContext';
+import { FanSyncProvider } from './contexts/FanSyncContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { SkeletonGrid } from './components/PlayerCardSkeleton';
@@ -18,14 +19,24 @@ import {
   EraPage,
   CaptainsPage,
   LeadersPage,
+  RecordsPage,
+  CapsPage,
+  FixturesPage,
+  DebatesPage,
   DistrictsPage,
   AboutPage,
   ComparisonPage,
   MilestonesPage,
+  MatchesPage,
   TournamentsPage,
+  DomesticPage,
   VenuesPage,
+  DailyPage,
+  GamesPage,
   QuizPage,
   FanZonePage,
+  PassportPage,
+  RivalriesPage,
   NotFoundPage,
   AdminLoginPage,
   AdminLayout,
@@ -35,6 +46,7 @@ import {
   AdminPortraitsPage,
   AdminCaptainsPage,
   AdminMilestonesPage,
+  AdminTournamentsPage,
   AdminErasPage,
   AdminQuizPage,
   AdminCorrectionsPage,
@@ -57,7 +69,8 @@ export default function App() {
               <LanguageProvider>
                 <DataProvider>
                   <FavoritesProvider>
-                    <Router>
+                    <FanSyncProvider>
+                      <Router>
                     <ScrollRestoration />
                     <Suspense fallback={<LoadingFallback />}>
                       <Routes>
@@ -69,14 +82,26 @@ export default function App() {
                     <Route path="era/:eraSlug" element={<EraPage />} />
                     <Route path="captains" element={<CaptainsPage />} />
                     <Route path="leaders" element={<LeadersPage />} />
+                    <Route path="records" element={<RecordsPage />} />
+                    <Route path="caps" element={<CapsPage />} />
+                    <Route path="fixtures" element={<FixturesPage />} />
+                    <Route path="debates" element={<DebatesPage />} />
                     <Route path="districts" element={<DistrictsPage />} />
                     <Route path="districts/:district" element={<DistrictsPage />} />
                     <Route path="compare" element={<ComparisonPage />} />
                     <Route path="milestones" element={<MilestonesPage />} />
+                    <Route path="matches" element={<MatchesPage />} />
+                    <Route path="matches/:id" element={<MatchesPage />} />
                     <Route path="tournaments" element={<TournamentsPage />} />
+                    <Route path="domestic" element={<DomesticPage />} />
                     <Route path="venues" element={<VenuesPage />} />
+                    <Route path="daily" element={<DailyPage />} />
+                    <Route path="games" element={<GamesPage />} />
                     <Route path="quiz" element={<QuizPage />} />
                     <Route path="fanzone" element={<FanZonePage />} />
+                    <Route path="passport" element={<PassportPage />} />
+                    <Route path="rivalries" element={<RivalriesPage />} />
+                    <Route path="rivalries/:rivalId" element={<RivalriesPage />} />
                     <Route path="about" element={<AboutPage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
@@ -90,6 +115,7 @@ export default function App() {
                     <Route path="portraits" element={<AdminPortraitsPage />} />
                     <Route path="captains" element={<AdminCaptainsPage />} />
                     <Route path="milestones" element={<AdminMilestonesPage />} />
+                    <Route path="tournaments" element={<AdminTournamentsPage />} />
                     <Route path="eras" element={<AdminErasPage />} />
                     <Route path="quiz" element={<AdminQuizPage />} />
                     <Route path="corrections" element={<AdminCorrectionsPage />} />
@@ -97,7 +123,8 @@ export default function App() {
                   </Route>
                 </Routes>
               </Suspense>
-                  </Router>
+                      </Router>
+                    </FanSyncProvider>
                   </FavoritesProvider>
                 </DataProvider>
               </LanguageProvider>

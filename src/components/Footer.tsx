@@ -50,6 +50,9 @@ export default function Footer() {
               <li><Link to="/players" className="hover:text-flag-gold-400 transition-colors">{t.nav.players}</Link></li>
               <li><Link to="/captains" className="hover:text-flag-gold-400 transition-colors">{t.nav.captains}</Link></li>
               <li><Link to="/leaders" className="hover:text-flag-gold-400 transition-colors">{t.nav.leaders}</Link></li>
+              <li><Link to="/rivalries" className="hover:text-flag-gold-400 transition-colors">{t.nav.rivalries}</Link></li>
+              <li><Link to="/records" className="hover:text-flag-gold-400 transition-colors">{t.nav.records}</Link></li>
+              <li><Link to="/caps" className="hover:text-flag-gold-400 transition-colors">{t.nav.caps}</Link></li>
               <li><Link to="/milestones" className="hover:text-flag-gold-400 transition-colors">{t.nav.milestones}</Link></li>
               <li><Link to="/districts" className="hover:text-flag-gold-400 transition-colors">{t.nav.districts}</Link></li>
             </ul>
@@ -60,10 +63,17 @@ export default function Footer() {
             <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">{t.footer.features}</h3>
             <ul className="space-y-2 text-sm">
               <li><Link to="/compare" className="hover:text-flag-gold-400 transition-colors">{t.footer.comparePlayers}</Link></li>
+              <li><Link to="/fixtures" className="hover:text-flag-gold-400 transition-colors">{t.nav.fixtures}</Link></li>
+              <li><Link to="/debates" className="hover:text-flag-gold-400 transition-colors">{t.nav.debates}</Link></li>
+              <li><Link to="/daily" className="hover:text-flag-gold-400 transition-colors">{t.nav.daily}</Link></li>
+              <li><Link to="/games" className="hover:text-flag-gold-400 transition-colors">{t.footer.miniGames}</Link></li>
               <li><Link to="/quiz" className="hover:text-flag-gold-400 transition-colors">{t.footer.cricketQuiz}</Link></li>
               <li><Link to="/fanzone" className="hover:text-flag-gold-400 transition-colors">{t.nav.fanZone}</Link></li>
+              <li><Link to="/passport" className="hover:text-flag-gold-400 transition-colors">{t.nav.passport}</Link></li>
               <li><Link to="/era/pioneers" className="hover:text-flag-gold-400 transition-colors">{t.footer.eraStories}</Link></li>
+              <li><Link to="/matches" className="hover:text-flag-gold-400 transition-colors">{t.footer.matchesVault}</Link></li>
               <li><Link to="/tournaments" className="hover:text-flag-gold-400 transition-colors">{t.footer.tournamentsHub}</Link></li>
+              <li><Link to="/domestic" className="hover:text-flag-gold-400 transition-colors">{t.footer.domesticHub}</Link></li>
               <li><Link to="/venues" className="hover:text-flag-gold-400 transition-colors">{t.footer.venuesGuide}</Link></li>
               <li><Link to="/about" className="hover:text-flag-gold-400 transition-colors">{t.footer.aboutUs}</Link></li>
             </ul>
@@ -102,13 +112,23 @@ export default function Footer() {
           <div className="flex flex-wrap justify-center gap-6 text-xs text-gray-500">
             <Link to="/players" className="hover:text-gray-300 transition-colors">{t.nav.players}</Link>
             <Link to="/compare" className="hover:text-gray-300 transition-colors">{t.nav.compare}</Link>
+            <Link to="/fixtures" className="hover:text-gray-300 transition-colors">{t.nav.fixtures}</Link>
+            <Link to="/debates" className="hover:text-gray-300 transition-colors">{t.nav.debates}</Link>
+            <Link to="/daily" className="hover:text-gray-300 transition-colors">{t.nav.daily}</Link>
+            <Link to="/games" className="hover:text-gray-300 transition-colors">{t.nav.games}</Link>
             <Link to="/quiz" className="hover:text-gray-300 transition-colors">{t.nav.quiz}</Link>
             <Link to="/fanzone" className="hover:text-gray-300 transition-colors">{t.nav.fanZone}</Link>
+            <Link to="/passport" className="hover:text-gray-300 transition-colors">{t.nav.passport}</Link>
+            <Link to="/matches" className="hover:text-gray-300 transition-colors">{t.nav.matches}</Link>
             <Link to="/milestones" className="hover:text-gray-300 transition-colors">{t.nav.milestones}</Link>
             <Link to="/tournaments" className="hover:text-gray-300 transition-colors">{t.nav.tournaments}</Link>
+            <Link to="/domestic" className="hover:text-gray-300 transition-colors">{t.nav.domestic}</Link>
             <Link to="/venues" className="hover:text-gray-300 transition-colors">{t.nav.venues}</Link>
             <Link to="/captains" className="hover:text-gray-300 transition-colors">{t.nav.captains}</Link>
             <Link to="/leaders" className="hover:text-gray-300 transition-colors">{t.nav.leaders}</Link>
+            <Link to="/rivalries" className="hover:text-gray-300 transition-colors">{t.nav.rivalries}</Link>
+            <Link to="/records" className="hover:text-gray-300 transition-colors">{t.nav.records}</Link>
+            <Link to="/caps" className="hover:text-gray-300 transition-colors">{t.nav.caps}</Link>
             <Link to="/about" className="hover:text-gray-300 transition-colors">{t.nav.about}</Link>
             <Link to="/admin" className="hover:text-gray-300 transition-colors">{t.footer.admin}</Link>
           </div>

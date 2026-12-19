@@ -83,6 +83,7 @@ export default function AdminSettingsPage() {
     captains,
     eras,
     milestones,
+    tournaments,
     quizQuestions,
     dataSource,
     catalogVersion,
@@ -550,6 +551,7 @@ export default function AdminSettingsPage() {
                         { label: 'Captains', diff: syncPlan.captains },
                         { label: 'Eras', diff: syncPlan.eras },
                         { label: 'Milestones', diff: syncPlan.milestones },
+                        { label: 'Tournaments', diff: syncPlan.tournaments },
                         { label: 'Quiz Questions', diff: syncPlan.quiz },
                       ] as const
                     ).map((row) => (
@@ -609,6 +611,7 @@ export default function AdminSettingsPage() {
               { label: 'captains.json', data: captains },
               { label: 'eras.json', data: eras },
               { label: 'milestones.json', data: milestones },
+              { label: 'tournaments.json', data: tournaments },
               { label: 'quiz.json', data: quizQuestions },
             ].map((item) => (
               <button

@@ -13,6 +13,7 @@ import {
   EyeOff,
   Upload,
   Download,
+  TrendingUp,
 } from 'lucide-react';
 import { useData } from '../../contexts/DataContext';
 import { Player, PlayerDivision, Award, FormatStats } from '../../types/player';
@@ -25,6 +26,7 @@ import {
   updatePlayerFlags,
 } from '../../services/firestoreData';
 import BulkImportPlayersModal from '../../components/admin/BulkImportPlayersModal';
+import BulkSeriesStatsModal from '../../components/admin/BulkSeriesStatsModal';
 import PlayerAvatar from '../../components/PlayerAvatar';
 import { validateSafeImageUrl } from '../../utils/mediaValidation';
 import { translateBirthPlace } from '../../i18n/translations';
@@ -99,6 +101,7 @@ export default function AdminPlayersPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [seriesUpdaterOpen, setSeriesUpdaterOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Player | null>(null);
   const [previewStatus, setPreviewStatus] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
@@ -507,6 +510,15 @@ export default function AdminPlayersPage() {
           </button>
           <button
             type="button"
+            onClick={() => setSeriesUpdaterOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-50 border border-emerald-200 text-flag-500 text-sm font-semibold rounded-lg hover:bg-emerald-100 transition-colors whitespace-nowrap shrink-0"
+            title="Quickly increment active player stats after a completed series"
+          >
+            <TrendingUp className="w-4 h-4" />
+            Post-Series Stats
+          </button>
+          <button
+            type="button"
             onClick={() => setBulkOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
           >
@@ -663,6 +675,14 @@ export default function AdminPlayersPage() {
               )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSeriesUpdaterOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-flag-500 hover:bg-flag-600 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              Post-Series Stats ({selectedIds.size})
+            </button>
             <button
               type="button"
               disabled={bulkBusy}
@@ -1616,6 +1636,18 @@ export default function AdminPlayersPage() {
             type: 'ok',
             text: `Bulk import complete: ${created} created, ${updated} updated, ${skipped} skipped.`,
           });
+        }}
+      />
+
+      <BulkSeriesStatsModal
+        isOpen={seriesUpdaterOpen}
+        onClose={() => setSeriesUpdaterOpen(false)}
+        players={allPlayers}
+        preselectedIds={Array.from(selectedIds)}
+        onSuccess={async (summary) => {
+          await refreshCatalog(true);
+          setSelectedIds(new Set());
+          setFeedback({ type: 'ok', text: summary });
         }}
       />
     </div>

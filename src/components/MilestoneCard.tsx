@@ -1,9 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Calendar, ArrowRight } from 'lucide-react';
+import { Trophy, Calendar, ArrowRight, ScrollText } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { getHistoricMatchByMilestoneId } from '../data/historicMatches';
 import {
   getLocalizedMilestone,
   getLocalizedPlayerName,
@@ -47,6 +48,7 @@ export default function MilestoneCard({ milestone, index }: MilestoneCardProps) 
     timeZone: 'UTC',
   });
   const localized = getLocalizedMilestone(milestone, lang);
+  const matchedScorecard = getHistoricMatchByMilestoneId(milestone.id);
 
   return (
     <motion.div
@@ -122,6 +124,19 @@ export default function MilestoneCard({ milestone, index }: MilestoneCardProps) 
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {matchedScorecard && (
+              <div className="mt-5 pt-4 border-t border-gray-100 dark:border-slate-800">
+                <Link
+                  to={`/matches/${matchedScorecard.id}`}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-flag-50 dark:bg-emerald-950/60 hover:bg-flag-500 dark:hover:bg-emerald-600 text-flag-700 dark:text-emerald-300 hover:text-white border border-flag-200/80 dark:border-emerald-800/80 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.matchesVault.milestoneCardCta}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </Link>
               </div>
             )}
           </div>

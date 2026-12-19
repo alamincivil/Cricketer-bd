@@ -188,6 +188,62 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTournamentRecord(rec) {
+      return rec is map
+        && rec.keys().hasAll(['played', 'won', 'lost'])
+        && rec.keys().hasOnly(['played', 'won', 'lost', 'other', 'otherLabelEn', 'otherLabelBn'])
+        && rec.played is int && rec.played >= 0 && rec.played <= 500
+        && rec.won is int && rec.won >= 0 && rec.won <= 500
+        && rec.lost is int && rec.lost >= 0 && rec.lost <= 500
+        && (!('other' in rec) || (rec.other is int && rec.other >= 0 && rec.other <= 500))
+        && (!('otherLabelEn' in rec) || (rec.otherLabelEn is string && rec.otherLabelEn.size() <= 40))
+        && (!('otherLabelBn' in rec) || (rec.otherLabelBn is string && rec.otherLabelBn.size() <= 40));
+    }
+
+    function isValidTournament(data) {
+      return data.keys().hasAll([
+          'id', 'year', 'dateLabelEn', 'dateLabelBn', 'titleEn', 'titleBn',
+          'category', 'format', 'tier', 'hostEn', 'hostBn', 'finishEn', 'finishBn',
+          'record', 'captainId', 'captainNameEn', 'captainNameBn',
+          'summaryEn', 'summaryBn', 'signatureMomentsEn', 'signatureMomentsBn',
+          'standoutPlayerIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'year', 'dateLabelEn', 'dateLabelBn', 'titleEn', 'titleBn',
+          'category', 'format', 'tier', 'hostEn', 'hostBn', 'finishEn', 'finishBn',
+          'record', 'captainId', 'captainNameEn', 'captainNameBn',
+          'summaryEn', 'summaryBn', 'signatureMomentsEn', 'signatureMomentsBn',
+          'standoutPlayerIds', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.year is int && data.year >= 1970 && data.year <= 2050
+        && data.dateLabelEn is string && data.dateLabelEn.size() >= 1 && data.dateLabelEn.size() <= 80
+        && data.dateLabelBn is string && data.dateLabelBn.size() >= 1 && data.dateLabelBn.size() <= 80
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160
+        && data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 160
+        && data.category in ['odi-wc', 'icc-other', 'womens-youth', 'series']
+        && data.format in ['ODI', 'T20I', 'Test']
+        && data.tier in ['champion', 'knockout', 'landmark']
+        && data.hostEn is string && data.hostEn.size() >= 1 && data.hostEn.size() <= 140
+        && data.hostBn is string && data.hostBn.size() >= 1 && data.hostBn.size() <= 140
+        && data.finishEn is string && data.finishEn.size() >= 1 && data.finishEn.size() <= 120
+        && data.finishBn is string && data.finishBn.size() >= 1 && data.finishBn.size() <= 120
+        && isValidTournamentRecord(data.record)
+        && data.captainId is string && data.captainId.size() <= 128
+        && data.captainNameEn is string && data.captainNameEn.size() >= 1 && data.captainNameEn.size() <= 120
+        && data.captainNameBn is string && data.captainNameBn.size() >= 1 && data.captainNameBn.size() <= 120
+        && data.summaryEn is string && data.summaryEn.size() >= 1 && data.summaryEn.size() <= 2000
+        && data.summaryBn is string && data.summaryBn.size() >= 1 && data.summaryBn.size() <= 2000
+        && data.signatureMomentsEn is list && data.signatureMomentsEn.size() <= 15
+        && (data.signatureMomentsEn.size() == 0 || data.signatureMomentsEn[0] is string)
+        && data.signatureMomentsBn is list && data.signatureMomentsBn.size() <= 15
+        && (data.signatureMomentsBn.size() == 0 || data.signatureMomentsBn[0] is string)
+        && data.standoutPlayerIds is list && data.standoutPlayerIds.size() <= 15
+        && (data.standoutPlayerIds.size() == 0 || data.standoutPlayerIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidQuizQuestion(data) {
       return data.keys().hasAll(['id', 'question', 'options', 'answer', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -237,11 +293,11 @@ service cloud.firestore {
         && isValidDateId(data.date)
         && data.totalViews is int && data.totalViews >= 0
         && data.pageViews is map
-        && data.pageViews.size() <= 20
+        && data.pageViews.size() <= 25
         && data.pageViews.keys().hasOnly([
-          'home', 'players', 'player_detail', 'captains', 'leaders',
-          'compare', 'milestones', 'tournaments', 'venues', 'districts', 'era',
-          'quiz', 'fanzone', 'about'
+          'home', 'players', 'player_detail', 'captains', 'leaders', 'records',
+          'caps', 'fixtures', 'debates', 'passport', 'rivalries', 'daily', 'compare', 'milestones', 'matches', 'tournaments', 'domestic',
+          'venues', 'districts', 'era', 'games', 'quiz', 'fanzone', 'about'
         ])
         && data.playerViews is map && data.playerViews.size() <= 200
         && data.searches is map && data.searches.size() <= 150
@@ -327,6 +383,316 @@ service cloud.firestore {
         && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 200))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidDreamXiDraft(draft) {
+      return draft is map
+        && draft.keys().hasAll(['playerIds', 'captainId', 'viceCaptainId', 'customName'])
+        && draft.keys().hasOnly(['playerIds', 'captainId', 'viceCaptainId', 'customName'])
+        && draft.playerIds is list && draft.playerIds.size() <= 11
+        && (draft.playerIds.size() == 0 || draft.playerIds[0] is string)
+        && (draft.captainId == null || (draft.captainId is string && draft.captainId.size() <= 128))
+        && (draft.viceCaptainId == null || (draft.viceCaptainId is string && draft.viceCaptainId.size() <= 128))
+        && draft.customName is string && draft.customName.size() <= 60;
+    }
+
+    function isValidFanPassportActivity(act) {
+      return act is map
+        && act.keys().hasAll([
+          'dailySolves', 'dailyBestStreak', 'duelBestStreak',
+          'debateVotesCount', 'matchdayVotesCount', 'hasRecordVote'
+        ])
+        && act.keys().hasOnly([
+          'dailySolves', 'dailyBestStreak', 'duelBestStreak',
+          'debateVotesCount', 'matchdayVotesCount', 'hasRecordVote'
+        ])
+        && act.dailySolves is int && act.dailySolves >= 0 && act.dailySolves <= 5000
+        && act.dailyBestStreak is int && act.dailyBestStreak >= 0 && act.dailyBestStreak <= 2000
+        && act.duelBestStreak is int && act.duelBestStreak >= 0 && act.duelBestStreak <= 500
+        && act.debateVotesCount is int && act.debateVotesCount >= 0 && act.debateVotesCount <= 100
+        && act.matchdayVotesCount is int && act.matchdayVotesCount >= 0 && act.matchdayVotesCount <= 200
+        && act.hasRecordVote is bool;
+    }
+
+    function isValidFanPassport(p) {
+      return p is map
+        && p.keys().hasAll([
+          'fanName', 'homeDistrict', 'favoriteFormat', 'favoriteLegendId',
+          'passportCode', 'updatedAtMs', 'syncedActivity'
+        ])
+        && p.keys().hasOnly([
+          'fanName', 'homeDistrict', 'favoriteFormat', 'favoriteLegendId',
+          'passportCode', 'updatedAtMs', 'syncedActivity'
+        ])
+        && p.fanName is string && p.fanName.size() >= 1 && p.fanName.size() <= 40
+        && p.homeDistrict is string && p.homeDistrict.size() <= 60
+        && p.favoriteFormat in ['Test', 'ODI', 'T20I', 'All']
+        && p.favoriteLegendId is string && p.favoriteLegendId.size() <= 128
+        && p.passportCode is string && p.passportCode.size() >= 6 && p.passportCode.size() <= 24 && p.passportCode.matches('^[A-Z0-9-]+$')
+        && p.updatedAtMs is int && p.updatedAtMs >= 0
+        && isValidFanPassportActivity(p.syncedActivity);
+    }
+
+    function isValidFanProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'leaderboardOptIn', 'favoriteIds', 'offlineIds',
+          'dreamXis', 'savedSquads', 'quizBest', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'leaderboardOptIn', 'favoriteIds', 'offlineIds',
+          'dreamXis', 'savedSquads', 'quizBest', 'passport', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.leaderboardOptIn is bool
+        && data.favoriteIds is list && data.favoriteIds.size() <= 200
+        && (data.favoriteIds.size() == 0 || data.favoriteIds[0] is string)
+        && data.offlineIds is list && data.offlineIds.size() <= 200
+        && (data.offlineIds.size() == 0 || data.offlineIds[0] is string)
+        && data.dreamXis is map
+        && data.dreamXis.keys().hasOnly(['all-time', 'odi', 't20i', 'women'])
+        && (!('all-time' in data.dreamXis) || isValidDreamXiDraft(data.dreamXis['all-time']))
+        && (!('odi' in data.dreamXis) || isValidDreamXiDraft(data.dreamXis['odi']))
+        && (!('t20i' in data.dreamXis) || isValidDreamXiDraft(data.dreamXis['t20i']))
+        && (!('women' in data.dreamXis) || isValidDreamXiDraft(data.dreamXis['women']))
+        && data.savedSquads is list && data.savedSquads.size() <= 12
+        && (data.savedSquads.size() == 0 || data.savedSquads[0] is map)
+        && data.quizBest is map && data.quizBest.size() <= 40
+        && (!('passport' in data) || isValidFanPassport(data.passport))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuizLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'displayName', 'category', 'mode', 'difficulty',
+          'score', 'total', 'pct', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'displayName', 'category', 'mode', 'difficulty',
+          'score', 'total', 'pct', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.category in ['all', 'world-cups', 'womens-tigers', 'test-history', 'captains']
+        && data.mode in ['all', 'quick10']
+        && data.difficulty in ['standard', 'blitz']
+        && data.score is int && data.score >= 0 && data.score <= 200
+        && data.total is int && data.total >= 1 && data.total <= 200
+        && data.score <= data.total
+        && data.pct is int && data.pct >= 0 && data.pct <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecordVoteId(recordId) {
+      return isValidId(recordId) && recordId in [
+        'shakib-mushfiq-359',
+        'ban-546-test-win',
+        'shakib-allround-double',
+        'mushfiq-60-ball-odi-100',
+        'taijul-8-for-39',
+        'mustafizur-6-for-10',
+        'nidahas-215-chase',
+        'fargana-maiden-women-odi-100'
+      ];
+    }
+
+    function isValidRecordVoteCreate(data) {
+      return data.keys().hasAll(['recordId', 'votes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['recordId', 'votes', 'createdAt', 'updatedAt'])
+        && isValidRecordVoteId(data.recordId)
+        && data.votes is int && data.votes == 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecordVoteUpdate(data, oldData) {
+      return data.keys().hasAll(['recordId', 'votes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['recordId', 'votes', 'createdAt', 'updatedAt'])
+        && isValidRecordVoteId(data.recordId)
+        && data.votes is int
+        && data.votes == oldData.votes + 1
+        && data.votes <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyChallengeShape(data) {
+      return data.keys().hasAll([
+          'dateKey', 'totalPlays', 'totalSolves', 'totalAttemptsOnSolves',
+          'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'fails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dateKey', 'totalPlays', 'totalSolves', 'totalAttemptsOnSolves',
+          'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'fails', 'createdAt', 'updatedAt'
+        ])
+        && isValidDateId(data.dateKey)
+        && data.totalPlays is int && data.totalPlays >= 1 && data.totalPlays <= 10000000
+        && data.totalSolves is int && data.totalSolves >= 0 && data.totalSolves <= data.totalPlays
+        && data.totalAttemptsOnSolves is int && data.totalAttemptsOnSolves >= 0 && data.totalAttemptsOnSolves <= data.totalSolves * 6
+        && data.g1 is int && data.g1 >= 0 && data.g1 <= 10000000
+        && data.g2 is int && data.g2 >= 0 && data.g2 <= 10000000
+        && data.g3 is int && data.g3 >= 0 && data.g3 <= 10000000
+        && data.g4 is int && data.g4 >= 0 && data.g4 <= 10000000
+        && data.g5 is int && data.g5 >= 0 && data.g5 <= 10000000
+        && data.g6 is int && data.g6 >= 0 && data.g6 <= 10000000
+        && data.fails is int && data.fails >= 0 && data.fails <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyChallengeCreate(data) {
+      return isValidDailyChallengeShape(data)
+        && data.totalPlays == 1
+        && data.g1 <= 1 && data.g2 <= 1 && data.g3 <= 1
+        && data.g4 <= 1 && data.g5 <= 1 && data.g6 <= 1 && data.fails <= 1
+        && (data.g1 + data.g2 + data.g3 + data.g4 + data.g5 + data.g6 + data.fails) == 1
+        && data.totalSolves == (data.g1 + data.g2 + data.g3 + data.g4 + data.g5 + data.g6)
+        && data.totalAttemptsOnSolves == (
+          data.g1 + data.g2 * 2 + data.g3 * 3 + data.g4 * 4 + data.g5 * 5 + data.g6 * 6
+        );
+    }
+
+    function isValidDailyChallengeUpdate(data, oldData) {
+      let d1 = data.g1 - oldData.g1;
+      let d2 = data.g2 - oldData.g2;
+      let d3 = data.g3 - oldData.g3;
+      let d4 = data.g4 - oldData.g4;
+      let d5 = data.g5 - oldData.g5;
+      let d6 = data.g6 - oldData.g6;
+      let df = data.fails - oldData.fails;
+      let solvedDelta = d1 + d2 + d3 + d4 + d5 + d6;
+      let attemptsDelta = d1 + d2 * 2 + d3 * 3 + d4 * 4 + d5 * 5 + d6 * 6;
+      return isValidDailyChallengeShape(data)
+        && d1 >= 0 && d1 <= 1
+        && d2 >= 0 && d2 <= 1
+        && d3 >= 0 && d3 <= 1
+        && d4 >= 0 && d4 <= 1
+        && d5 >= 0 && d5 <= 1
+        && d6 >= 0 && d6 <= 1
+        && df >= 0 && df <= 1
+        && (solvedDelta + df) == 1
+        && data.totalPlays == oldData.totalPlays + 1
+        && data.totalSolves == oldData.totalSolves + solvedDelta
+        && data.totalAttemptsOnSolves == oldData.totalAttemptsOnSolves + attemptsDelta;
+    }
+
+    function isValidFixtureId(fixtureId) {
+      return fixtureId is string && fixtureId.matches('^[a-z0-9][a-z0-9-]{2,80}$');
+    }
+
+    function isValidMatchdayPredictionShape(data) {
+      return data.keys().hasAll([
+          'fixtureId', 'banVotes', 'oppVotes', 'drawVotes',
+          'star1Votes', 'star2Votes', 'star3Votes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fixtureId', 'banVotes', 'oppVotes', 'drawVotes',
+          'star1Votes', 'star2Votes', 'star3Votes', 'createdAt', 'updatedAt'
+        ])
+        && isValidFixtureId(data.fixtureId)
+        && data.banVotes is int && data.banVotes >= 0 && data.banVotes <= 10000000
+        && data.oppVotes is int && data.oppVotes >= 0 && data.oppVotes <= 10000000
+        && data.drawVotes is int && data.drawVotes >= 0 && data.drawVotes <= 10000000
+        && data.star1Votes is int && data.star1Votes >= 0 && data.star1Votes <= 10000000
+        && data.star2Votes is int && data.star2Votes >= 0 && data.star2Votes <= 10000000
+        && data.star3Votes is int && data.star3Votes >= 0 && data.star3Votes <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchdayPredictionCreate(data) {
+      return isValidMatchdayPredictionShape(data)
+        && data.banVotes <= 1 && data.oppVotes <= 1 && data.drawVotes <= 1
+        && data.star1Votes <= 1 && data.star2Votes <= 1 && data.star3Votes <= 1
+        && (data.banVotes + data.oppVotes + data.drawVotes
+            + data.star1Votes + data.star2Votes + data.star3Votes) == 1;
+    }
+
+    function isValidMatchdayPredictionUpdate(data, oldData) {
+      let dBan = data.banVotes - oldData.banVotes;
+      let dOpp = data.oppVotes - oldData.oppVotes;
+      let dDraw = data.drawVotes - oldData.drawVotes;
+      let dS1 = data.star1Votes - oldData.star1Votes;
+      let dS2 = data.star2Votes - oldData.star2Votes;
+      let dS3 = data.star3Votes - oldData.star3Votes;
+      return isValidMatchdayPredictionShape(data)
+        && dBan >= 0 && dBan <= 1
+        && dOpp >= 0 && dOpp <= 1
+        && dDraw >= 0 && dDraw <= 1
+        && dS1 >= 0 && dS1 <= 1
+        && dS2 >= 0 && dS2 <= 1
+        && dS3 >= 0 && dS3 <= 1
+        && (dBan + dOpp + dDraw + dS1 + dS2 + dS3) == 1;
+    }
+
+    function isValidDebateId(debateId) {
+      return debateId is string && debateId.matches('^[a-z0-9][a-z0-9-]{2,80}$');
+    }
+
+    function isValidDebateVoteShape(data) {
+      return data.keys().hasAll(['debateId', 'sideAVotes', 'sideBVotes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['debateId', 'sideAVotes', 'sideBVotes', 'createdAt', 'updatedAt'])
+        && isValidDebateId(data.debateId)
+        && data.sideAVotes is int && data.sideAVotes >= 0 && data.sideAVotes <= 10000000
+        && data.sideBVotes is int && data.sideBVotes >= 0 && data.sideBVotes <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDebateVoteCreate(data) {
+      return isValidDebateVoteShape(data)
+        && data.sideAVotes <= 1 && data.sideBVotes <= 1
+        && (data.sideAVotes + data.sideBVotes) == 1;
+    }
+
+    function isValidDebateVoteUpdate(data, oldData) {
+      let dA = data.sideAVotes - oldData.sideAVotes;
+      let dB = data.sideBVotes - oldData.sideBVotes;
+      return isValidDebateVoteShape(data)
+        && dA >= 0 && dA <= 1
+        && dB >= 0 && dB <= 1
+        && (dA + dB) == 1;
+    }
+
+    function isValidRivalryId(rivalryId) {
+      return rivalryId is string && rivalryId.matches('^[a-z0-9][a-z0-9-]{2,60}$');
+    }
+
+    function isValidRivalryVoteShape(data) {
+      return data.keys().hasAll([
+          'rivalryId', 'greatestVotes', 'confidentVotes', 'cautiousVotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'rivalryId', 'greatestVotes', 'confidentVotes', 'cautiousVotes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidRivalryId(data.rivalryId)
+        && data.greatestVotes is int && data.greatestVotes >= 0 && data.greatestVotes <= 10000000
+        && data.confidentVotes is int && data.confidentVotes >= 0 && data.confidentVotes <= 10000000
+        && data.cautiousVotes is int && data.cautiousVotes >= 0 && data.cautiousVotes <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRivalryVoteCreate(data) {
+      return isValidRivalryVoteShape(data)
+        && data.greatestVotes <= 1 && data.confidentVotes <= 1 && data.cautiousVotes <= 1
+        && (data.greatestVotes + data.confidentVotes + data.cautiousVotes) == 1;
+    }
+
+    function isValidRivalryVoteUpdate(data, oldData) {
+      let dG = data.greatestVotes - oldData.greatestVotes;
+      let dConf = data.confidentVotes - oldData.confidentVotes;
+      let dCaut = data.cautiousVotes - oldData.cautiousVotes;
+      return isValidRivalryVoteShape(data)
+        && dG >= 0 && dG <= 1
+        && dConf >= 0 && dConf <= 1
+        && dCaut >= 0 && dCaut <= 1
+        && (dG + dConf + dCaut) == 1;
     }
 
     // -------------------------------------------------------------------------
@@ -464,6 +830,32 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(milestoneId);
     }
 
+    // Tournaments & Historic Series Campaigns collection
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(tournamentId)
+        && isValidTournament(incoming())
+        && incoming().id == tournamentId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(tournamentId)
+        && isValidTournament(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'year', 'dateLabelEn', 'dateLabelBn', 'titleEn', 'titleBn',
+          'category', 'format', 'tier', 'hostEn', 'hostBn', 'finishEn', 'finishBn',
+          'record', 'captainId', 'captainNameEn', 'captainNameBn',
+          'summaryEn', 'summaryBn', 'signatureMomentsEn', 'signatureMomentsBn',
+          'standoutPlayerIds', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
     // Quiz Questions collection
     match /quizQuestions/{questionId} {
       allow get: if isValidId(questionId);
@@ -529,6 +921,164 @@ service cloud.firestore {
           'status', 'adminNote', 'reviewedBy', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(correctionId);
+    }
+
+    // Private Fan Sync Profiles (Strictly Owner-Only; no list access)
+    match /fanProfiles/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidFanProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidFanProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'leaderboardOptIn', 'favoriteIds', 'offlineIds',
+          'dreamXis', 'savedSquads', 'quizBest', 'passport', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Optional Public Community Trivia Leaderboard (No PII; Owner/Admin write & delete)
+    match /quizLeaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidQuizLeaderboardEntry(incoming())
+        && incoming().id == entryId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidQuizLeaderboardEntry(incoming())
+        && (
+          isAdmin() || (
+            existing().uid == request.auth.uid
+            && incoming().uid == existing().uid
+            && incoming().id == existing().id
+            && incoming().category == existing().category
+            && incoming().mode == existing().mode
+            && incoming().difficulty == existing().difficulty
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'score', 'total', 'pct', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(entryId)
+        && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+    }
+
+    // Community Unbreakable Record Poll Tallies (Public read; strictly +1 bounded increments; Admin delete)
+    match /recordVotes/{recordId} {
+      allow get: if isValidRecordVoteId(recordId);
+      allow list: if true;
+      allow create: if isValidRecordVoteId(recordId)
+        && isValidRecordVoteCreate(incoming())
+        && incoming().recordId == recordId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidRecordVoteId(recordId)
+        && isValidRecordVoteUpdate(incoming(), existing())
+        && incoming().recordId == existing().recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidRecordVoteId(recordId);
+    }
+
+    // Daily Mystery Tiger Community Aggregate Stats (Public read; strictly +1 single-outcome increments; Admin delete)
+    match /dailyChallengeStats/{dateKey} {
+      allow get: if isValidDateId(dateKey);
+      allow list: if true;
+      allow create: if isValidDateId(dateKey)
+        && isValidDailyChallengeCreate(incoming())
+        && incoming().dateKey == dateKey
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDateId(dateKey)
+        && isValidDailyChallengeUpdate(incoming(), existing())
+        && incoming().dateKey == existing().dateKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalPlays', 'totalSolves', 'totalAttemptsOnSolves',
+          'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'fails', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidDateId(dateKey);
+    }
+
+    // Matchday Predictor Live Fan Polls (Public read; strictly +1 single-slot increments; Admin delete)
+    match /matchdayPredictions/{fixtureId} {
+      allow get: if isValidFixtureId(fixtureId);
+      allow list: if true;
+      allow create: if isValidFixtureId(fixtureId)
+        && isValidMatchdayPredictionCreate(incoming())
+        && incoming().fixtureId == fixtureId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidFixtureId(fixtureId)
+        && isValidMatchdayPredictionUpdate(incoming(), existing())
+        && incoming().fixtureId == existing().fixtureId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'banVotes', 'oppVotes', 'drawVotes',
+          'star1Votes', 'star2Votes', 'star3Votes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidFixtureId(fixtureId);
+    }
+
+    // All-Time Debate Arena Live Fan Votes (Public read; strictly +1 single-side increments; Admin delete)
+    match /debateVotes/{debateId} {
+      allow get: if isValidDebateId(debateId);
+      allow list: if true;
+      allow create: if isValidDebateId(debateId)
+        && isValidDebateVoteCreate(incoming())
+        && incoming().debateId == debateId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDebateId(debateId)
+        && isValidDebateVoteUpdate(incoming(), existing())
+        && incoming().debateId == existing().debateId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sideAVotes', 'sideBVotes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidDebateId(debateId);
+    }
+
+    // Bangladesh Rivalry Hub Live Fan Polls (Public read; strictly +1 single-counter increments; Admin delete)
+    match /rivalryVotes/{rivalryId} {
+      allow get: if isValidRivalryId(rivalryId);
+      allow list: if true;
+      allow create: if isValidRivalryId(rivalryId)
+        && isValidRivalryVoteCreate(incoming())
+        && incoming().rivalryId == rivalryId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidRivalryId(rivalryId)
+        && isValidRivalryVoteUpdate(incoming(), existing())
+        && incoming().rivalryId == existing().rivalryId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'greatestVotes', 'confidentVotes', 'cautiousVotes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidRivalryId(rivalryId);
     }
   }
 }

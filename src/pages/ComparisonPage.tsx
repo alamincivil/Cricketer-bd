@@ -14,13 +14,13 @@ import {
   User,
   GitCompare,
   ImageDown,
+  Plus,
+  Radar,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import {
-  compareBestBowling,
-  compareHighScores,
   computeCareerDeeperStats,
   getPlayerDivision,
   parseBestBowling,
@@ -41,8 +41,11 @@ import { Player, PlayerDivision } from '../types/player';
 import PlayerAvatar from '../components/PlayerAvatar';
 import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
+import ImpactRadarChart from '../components/ImpactRadarChart';
+import ComparisonFormatChart from '../components/ComparisonFormatChart';
 
 type Format = 'All' | 'Test' | 'ODI' | 'T20I';
+type SlotKey = 'A' | 'B' | 'C';
 
 interface ComparisonStats {
   matches: number;
@@ -82,6 +85,7 @@ interface RivalryPreset {
   id: string;
   idA: string;
   idB: string;
+  idC?: string;
   defaultFormat: Format;
   labelEn: string;
   labelBn: string;
@@ -91,14 +95,47 @@ interface RivalryPreset {
 
 const RIVALRY_PRESETS: RivalryPreset[] = [
   {
+    id: 'golden-trio',
+    idA: 'shakib-al-hasan',
+    idB: 'tamim-iqbal',
+    idC: 'mushfiqur-rahim',
+    defaultFormat: 'ODI',
+    labelEn: 'Shakib vs Tamim vs Mushfiq',
+    labelBn: 'সাকিব বনাম তামিম বনাম মুশফিক',
+    tagEn: 'Golden Era Trio',
+    tagBn: 'সোনালী প্রজন্মের ত্রয়ী',
+  },
+  {
+    id: 'pace-triad',
+    idA: 'mashrafe-mortaza',
+    idB: 'mustafizur-rahman',
+    idC: 'taskin-ahmed',
+    defaultFormat: 'ODI',
+    labelEn: 'Mashrafe vs Mustafiz vs Taskin',
+    labelBn: 'মাশরাফি বনাম মুস্তাফিজ বনাম তাসকিন',
+    tagEn: 'Pace Triad',
+    tagBn: 'পেস ত্রয়ী',
+  },
+  {
+    id: 'tigresses-trio',
+    idA: 'nigar-sultana',
+    idB: 'salma-khatun',
+    idC: 'jahanara-alam',
+    defaultFormat: 'T20I',
+    labelEn: 'Nigar vs Salma vs Jahanara',
+    labelBn: 'নিগার বনাম সালমা বনাম জাহানারা',
+    tagEn: 'Tigresses Icons',
+    tagBn: 'টাইগ্রেস কিংবদন্তি',
+  },
+  {
     id: 'shakib-tamim',
     idA: 'shakib-al-hasan',
     idB: 'tamim-iqbal',
     defaultFormat: 'ODI',
     labelEn: 'Shakib vs Tamim',
     labelBn: 'সাকিব বনাম তামিম',
-    tagEn: 'Golden Era Icons',
-    tagBn: 'সোনালী প্রজন্ম',
+    tagEn: 'Golden Era Duel',
+    tagBn: 'সোনালী দ্বৈরথ',
   },
   {
     id: 'mashrafe-mustafiz',
@@ -109,16 +146,6 @@ const RIVALRY_PRESETS: RivalryPreset[] = [
     labelBn: 'মাশরাফি বনাম মুস্তাফিজ',
     tagEn: 'Pace Leaders',
     tagBn: 'পেস তারকা',
-  },
-  {
-    id: 'nigar-salma',
-    idA: 'nigar-sultana',
-    idB: 'salma-khatun',
-    defaultFormat: 'T20I',
-    labelEn: 'Nigar Sultana vs Salma Khatun',
-    labelBn: 'নিগার সুলতানা বনাম সালমা খাতুন',
-    tagEn: 'Tigresses Captains',
-    tagBn: 'টাইগ্রেস অধিনায়ক',
   },
   {
     id: 'mushfiq-mahmudullah',
@@ -146,6 +173,43 @@ const STAT_ROWS: StatRow[] = [
   { key: 'bestBowling', labelKey: 'bestBowling', kind: 'bestBowling' },
 ];
 
+const SLOT_THEME: Record<
+  SlotKey,
+  {
+    labelText: string;
+    valueText: string;
+    barBg: string;
+    dotBg: string;
+    hoverBorder: string;
+    hoverIcon: string;
+  }
+> = {
+  A: {
+    labelText: 'text-[#006a4e] dark:text-emerald-400',
+    valueText: 'text-[#006a4e] dark:text-emerald-400',
+    barBg: 'bg-[#006a4e] dark:bg-emerald-400',
+    dotBg: 'bg-[#006a4e] dark:bg-emerald-400',
+    hoverBorder: 'hover:border-[#006a4e] dark:hover:border-emerald-400',
+    hoverIcon: 'hover:text-[#006a4e] dark:hover:text-emerald-400',
+  },
+  B: {
+    labelText: 'text-[#f42a41] dark:text-rose-400',
+    valueText: 'text-[#f42a41] dark:text-rose-400',
+    barBg: 'bg-[#f42a41] dark:bg-rose-400',
+    dotBg: 'bg-[#f42a41] dark:bg-rose-400',
+    hoverBorder: 'hover:border-[#f42a41] dark:hover:border-rose-400',
+    hoverIcon: 'hover:text-[#f42a41] dark:hover:text-rose-400',
+  },
+  C: {
+    labelText: 'text-amber-600 dark:text-amber-400',
+    valueText: 'text-amber-600 dark:text-amber-400',
+    barBg: 'bg-amber-500 dark:bg-amber-400',
+    dotBg: 'bg-amber-500 dark:bg-amber-400',
+    hoverBorder: 'hover:border-amber-500 dark:hover:border-amber-400',
+    hoverIcon: 'hover:text-amber-600 dark:hover:text-amber-400',
+  },
+};
+
 function parseFormatParam(raw: string | null): Format | null {
   if (!raw) return null;
   const normalized = raw.trim().toLowerCase();
@@ -156,6 +220,114 @@ function parseFormatParam(raw: string | null): Format | null {
   return null;
 }
 
+function getNumericRankValue(row: StatRow, val: string | number | null | undefined): number | null {
+  if (val === null || val === undefined) return null;
+
+  if (row.kind === 'highScore') {
+    const parsed = parseHighScore(typeof val === 'string' ? val : null);
+    if (!parsed) return null;
+    return parsed.runs + (parsed.notOut ? 0.5 : 0);
+  }
+
+  if (row.kind === 'bestBowling') {
+    const parsed = parseBestBowling(typeof val === 'string' ? val : null);
+    if (!parsed) return null;
+    return parsed.wickets * 1000 + Math.max(0, 999 - Math.min(parsed.runs, 999));
+  }
+
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  if (row.kind === 'decimal') {
+    return Math.round(val * 100) / 100;
+  }
+  return val;
+}
+
+interface MultiRowOutcome {
+  status: 'winner' | 'tie' | 'zero' | 'none';
+  winners: SlotKey[];
+}
+
+function evaluateMultiRowOutcome(
+  row: StatRow,
+  entries: Array<{ slot: SlotKey; stats: ComparisonStats | null }>
+): MultiRowOutcome {
+  const populated = entries.filter((e) => e.stats !== null);
+  if (populated.length < 2) {
+    return { status: 'none', winners: [] };
+  }
+
+  const ranked: Array<{ slot: SlotKey; raw: number; cmpScore: number }> = [];
+
+  populated.forEach(({ slot, stats }) => {
+    const val = stats ? stats[row.key] : null;
+    const raw = getNumericRankValue(row, val);
+    if (raw === null) return;
+    if (row.isLowerBetter && raw <= 0) return;
+    if (!row.isLowerBetter && raw <= 0) return;
+    const cmpScore = row.isLowerBetter ? -raw : raw;
+    ranked.push({ slot, raw, cmpScore });
+  });
+
+  if (ranked.length === 0) {
+    return { status: 'zero', winners: [] };
+  }
+
+  const bestScore = Math.max(...ranked.map((r) => r.cmpScore));
+  const winners = ranked
+    .filter((r) => Math.abs(r.cmpScore - bestScore) < 1e-6)
+    .map((r) => r.slot);
+
+  if (winners.length > 1) {
+    return { status: 'tie', winners };
+  }
+  return { status: 'winner', winners };
+}
+
+function computeSlotBarWidths(
+  row: StatRow,
+  valuesBySlot: Partial<Record<SlotKey, string | number | null | undefined>>,
+  activeSlots: SlotKey[]
+): Record<SlotKey, number> {
+  const result: Record<SlotKey, number> = { A: 0, B: 0, C: 0 };
+  const magnitudes: Partial<Record<SlotKey, number>> = {};
+
+  activeSlots.forEach((slot) => {
+    const raw = getNumericRankValue(row, valuesBySlot[slot]);
+    if (raw === null || raw <= 0) {
+      magnitudes[slot] = 0;
+      return;
+    }
+    if (row.isLowerBetter) {
+      magnitudes[slot] = 1 / raw;
+    } else if (row.kind === 'bestBowling') {
+      // Scale wickets smoothly so 5/20 vs 4/18 reads cleanly on the bar
+      magnitudes[slot] = raw / 1000;
+    } else {
+      magnitudes[slot] = raw;
+    }
+  });
+
+  if (activeSlots.length === 2) {
+    const [s1, s2] = activeSlots;
+    const m1 = magnitudes[s1] || 0;
+    const m2 = magnitudes[s2] || 0;
+    const total = m1 + m2;
+    if (total > 0) {
+      result[s1] = (m1 / total) * 100;
+      result[s2] = (m2 / total) * 100;
+    }
+    return result;
+  }
+
+  const maxMag = Math.max(...activeSlots.map((s) => magnitudes[s] || 0), 0);
+  if (maxMag > 0) {
+    activeSlots.forEach((slot) => {
+      result[slot] = ((magnitudes[slot] || 0) / maxMag) * 100;
+    });
+  }
+  return result;
+}
+
 export default function ComparisonPage() {
   const { players: allPlayers } = useData();
   const { lang, t } = useLanguage();
@@ -163,10 +335,13 @@ export default function ComparisonPage() {
   const { track } = useTrackEvent();
   const [playerA, setPlayerA] = useState<Player | null>(null);
   const [playerB, setPlayerB] = useState<Player | null>(null);
-  const [format, setFormat] = useState<Format>(() => parseFormatParam(searchParams.get('f')) || 'ODI');
+  const [playerC, setPlayerC] = useState<Player | null>(null);
+  const [format, setFormat] = useState<Format>(
+    () => parseFormatParam(searchParams.get('f')) || 'ODI'
+  );
   const [divisionFilter, setDivisionFilter] = useState<'all' | PlayerDivision>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeSelector, setActiveSelector] = useState<'A' | 'B' | null>(null);
+  const [activeSelector, setActiveSelector] = useState<SlotKey | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [statCardOpen, setStatCardOpen] = useState(false);
 
@@ -184,11 +359,14 @@ export default function ComparisonPage() {
   useEffect(() => {
     const paramA = searchParams.get('a');
     const paramB = searchParams.get('b');
+    const paramC = searchParams.get('c');
     const paramF = parseFormatParam(searchParams.get('f'));
     const foundA = paramA ? allPlayers.find((p) => p.id === paramA) || null : null;
     const foundB = paramB ? allPlayers.find((p) => p.id === paramB) || null : null;
+    const foundC = paramC ? allPlayers.find((p) => p.id === paramC) || null : null;
     setPlayerA((prev) => (prev?.id === foundA?.id ? prev : foundA));
     setPlayerB((prev) => (prev?.id === foundB?.id ? prev : foundB));
+    setPlayerC((prev) => (prev?.id === foundC?.id ? prev : foundC));
     if (paramF) {
       setFormat((prev) => (prev === paramF ? prev : paramF));
     }
@@ -201,12 +379,13 @@ export default function ComparisonPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const updateSelection = (slot: 'A' | 'B', selected: Player | null) => {
+  const updateSelection = (slot: SlotKey, selected: Player | null) => {
     if (slot === 'A') setPlayerA(selected);
-    else setPlayerB(selected);
+    else if (slot === 'B') setPlayerB(selected);
+    else setPlayerC(selected);
 
     const next = new URLSearchParams(searchParams);
-    const key = slot === 'A' ? 'a' : 'b';
+    const key = slot.toLowerCase();
     if (selected) next.set(key, selected.id);
     else next.delete(key);
     setSearchParams(next, { replace: true });
@@ -215,10 +394,12 @@ export default function ComparisonPage() {
   const applyRivalryPreset = (preset: RivalryPreset) => {
     const foundA = allPlayers.find((p) => p.id === preset.idA) || null;
     const foundB = allPlayers.find((p) => p.id === preset.idB) || null;
+    const foundC = preset.idC ? allPlayers.find((p) => p.id === preset.idC) || null : null;
     if (!foundA || !foundB) return;
 
     setPlayerA(foundA);
     setPlayerB(foundB);
+    setPlayerC(foundC);
     setFormat(preset.defaultFormat);
     setActiveSelector(null);
     setSearchQuery('');
@@ -226,12 +407,34 @@ export default function ComparisonPage() {
     const next = new URLSearchParams();
     next.set('a', foundA.id);
     next.set('b', foundB.id);
+    if (foundC) next.set('c', foundC.id);
     next.set('f', preset.defaultFormat);
     setSearchParams(next, { replace: true });
   };
 
-  const handleSwapPlayers = () => {
-    if (!playerA && !playerB) return;
+  const handleSwapOrRotatePlayers = () => {
+    if (!playerA && !playerB && !playerC) return;
+
+    if (playerC) {
+      // Rotate A -> B -> C -> A
+      const nextA = playerC;
+      const nextB = playerA;
+      const nextC = playerB;
+      setPlayerA(nextA);
+      setPlayerB(nextB);
+      setPlayerC(nextC);
+
+      const next = new URLSearchParams(searchParams);
+      if (nextA) next.set('a', nextA.id);
+      else next.delete('a');
+      if (nextB) next.set('b', nextB.id);
+      else next.delete('b');
+      if (nextC) next.set('c', nextC.id);
+      else next.delete('c');
+      setSearchParams(next, { replace: true });
+      return;
+    }
+
     const nextA = playerB;
     const nextB = playerA;
     setPlayerA(nextA);
@@ -249,6 +452,7 @@ export default function ComparisonPage() {
     const params = new URLSearchParams();
     if (playerA) params.set('a', playerA.id);
     if (playerB) params.set('b', playerB.id);
+    if (playerC) params.set('c', playerC.id);
     params.set('f', format);
     const shareUrl = `${window.location.origin}/compare?${params.toString()}`;
 
@@ -291,9 +495,13 @@ export default function ComparisonPage() {
 
   useEffect(() => {
     if (playerA && playerB) {
-      track('compare_players', { playerA: playerA.id, playerB: playerB.id });
+      track('compare_players', {
+        playerA: playerA.id,
+        playerB: playerB.id,
+        ...(playerC ? { playerC: playerC.id } : {}),
+      });
     }
-  }, [playerA, playerB, track]);
+  }, [playerA, playerB, playerC, track]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -316,11 +524,26 @@ export default function ComparisonPage() {
 
   const availablePresets = useMemo(() => {
     const playerIds = new Set(allPlayers.map((p) => p.id));
-    return RIVALRY_PRESETS.filter((preset) => playerIds.has(preset.idA) && playerIds.has(preset.idB));
+    return RIVALRY_PRESETS.filter(
+      (preset) =>
+        playerIds.has(preset.idA) &&
+        playerIds.has(preset.idB) &&
+        (!preset.idC || playerIds.has(preset.idC))
+    );
   }, [allPlayers]);
 
+  const selectedSeries = useMemo(() => {
+    const list: Array<{ slot: SlotKey; player: Player }> = [];
+    if (playerA) list.push({ slot: 'A', player: playerA });
+    if (playerB) list.push({ slot: 'B', player: playerB });
+    if (playerC) list.push({ slot: 'C', player: playerC });
+    return list;
+  }, [playerA, playerB, playerC]);
+
+  const isTrioMode = Boolean(playerC);
+
   const availableFormats = useMemo<Format[]>(() => {
-    const selected = [playerA, playerB].filter((p): p is Player => Boolean(p));
+    const selected = selectedSeries.map((s) => s.player);
     if (selected.length === 0) {
       return divisionFilter === 'women' || divisionFilter === 'domestic'
         ? ['All', 'ODI', 'T20I']
@@ -336,7 +559,7 @@ export default function ComparisonPage() {
     if (hasOdi || (!hasTest && !hasT20i)) tabs.push('ODI');
     if (hasT20i) tabs.push('T20I');
     return tabs;
-  }, [playerA, playerB, divisionFilter]);
+  }, [selectedSeries, divisionFilter]);
 
   useEffect(() => {
     if (!availableFormats.includes(format)) {
@@ -345,10 +568,14 @@ export default function ComparisonPage() {
   }, [availableFormats, format]);
 
   const filteredPlayers = useMemo(() => {
-    const otherPlayerId = activeSelector === 'A' ? playerB?.id : playerA?.id;
+    const excludedIds = new Set<string>();
+    if (activeSelector !== 'A' && playerA) excludedIds.add(playerA.id);
+    if (activeSelector !== 'B' && playerB) excludedIds.add(playerB.id);
+    if (activeSelector !== 'C' && playerC) excludedIds.add(playerC.id);
+
     const q = searchQuery.trim().toLowerCase();
     return allPlayers
-      .filter((p) => p.id !== otherPlayerId)
+      .filter((p) => !excludedIds.has(p.id))
       .filter((p) => divisionFilter === 'all' || getPlayerDivision(p) === divisionFilter)
       .filter((p) => {
         if (!q) return true;
@@ -367,7 +594,7 @@ export default function ComparisonPage() {
           districtBn.includes(q)
         );
       });
-  }, [allPlayers, searchQuery, divisionFilter, activeSelector, playerA, playerB]);
+  }, [allPlayers, searchQuery, divisionFilter, activeSelector, playerA, playerB, playerC]);
 
   const getPlayerStats = (player: Player | null, currentFormat: Format): ComparisonStats | null => {
     if (!player) return null;
@@ -401,71 +628,68 @@ export default function ComparisonPage() {
 
   const statsA = useMemo(() => getPlayerStats(playerA, format), [playerA, format]);
   const statsB = useMemo(() => getPlayerStats(playerB, format), [playerB, format]);
+  const statsC = useMemo(() => getPlayerStats(playerC, format), [playerC, format]);
 
-  const compareRowOutcome = (
-    row: StatRow,
-    sA: ComparisonStats | null,
-    sB: ComparisonStats | null
-  ): 'A' | 'B' | 'tie' | 'zero' | null => {
-    if (!sA || !sB) return null;
+  const statsBySlot: Record<SlotKey, ComparisonStats | null> = useMemo(
+    () => ({ A: statsA, B: statsB, C: statsC }),
+    [statsA, statsB, statsC]
+  );
 
-    if (row.kind === 'highScore') {
-      const a = sA.highScore;
-      const b = sB.highScore;
-      if (!a && !b) return 'zero';
-      return compareHighScores(a, b);
-    }
-
-    if (row.kind === 'bestBowling') {
-      const a = sA.bestBowling;
-      const b = sB.bestBowling;
-      if (!a && !b) return 'zero';
-      return compareBestBowling(a, b);
-    }
-
-    const valA = sA[row.key] as number | null;
-    const valB = sB[row.key] as number | null;
-
-    if ((valA === null || valA === undefined) && (valB === null || valB === undefined)) {
-      return 'zero';
-    }
-    if (valA !== null && valA !== undefined && (valB === null || valB === undefined)) {
-      return valA > 0 ? 'A' : 'zero';
-    }
-    if ((valA === null || valA === undefined) && valB !== null && valB !== undefined) {
-      return valB > 0 ? 'B' : 'zero';
-    }
-
-    const isDecimal = row.kind === 'decimal';
-    const cmpA = isDecimal ? Math.round((valA as number) * 100) / 100 : (valA as number);
-    const cmpB = isDecimal ? Math.round((valB as number) * 100) / 100 : (valB as number);
-
-    if (cmpA === 0 && cmpB === 0) return 'zero';
-    if (cmpA === cmpB) return 'tie';
-    if (row.isLowerBetter) return cmpA < cmpB ? 'A' : 'B';
-    return cmpA > cmpB ? 'A' : 'B';
-  };
+  const activeSlots: SlotKey[] = isTrioMode ? ['A', 'B', 'C'] : ['A', 'B'];
 
   const scorecard = useMemo(() => {
+    const entries = activeSlots.map((slot) => ({ slot, stats: statsBySlot[slot] }));
+    const populatedCount = entries.filter((e) => e.stats !== null).length;
+    if (populatedCount < 2) return null;
+
+    let scoreA = 0;
+    let scoreB = 0;
+    let scoreC = 0;
+    let ties = 0;
+
+    STAT_ROWS.forEach((row) => {
+      const outcome = evaluateMultiRowOutcome(row, entries);
+      if (outcome.status === 'winner') {
+        if (outcome.winners[0] === 'A') scoreA++;
+        else if (outcome.winners[0] === 'B') scoreB++;
+        else if (outcome.winners[0] === 'C') scoreC++;
+      } else if (outcome.status === 'tie') {
+        ties++;
+      }
+    });
+
+    return { scoreA, scoreB, scoreC, ties };
+  }, [activeSlots, statsBySlot]);
+
+  // Dedicated 2-player A vs B scorecard for PNG StatCardModal
+  const twoPlayerScorecard = useMemo(() => {
     if (!statsA || !statsB) return null;
     let scoreA = 0;
     let scoreB = 0;
     let ties = 0;
+    const pair = [
+      { slot: 'A' as SlotKey, stats: statsA },
+      { slot: 'B' as SlotKey, stats: statsB },
+    ];
     STAT_ROWS.forEach((row) => {
-      const outcome = compareRowOutcome(row, statsA, statsB);
-      if (outcome === 'A') scoreA++;
-      else if (outcome === 'B') scoreB++;
-      else if (outcome === 'tie') ties++;
+      const outcome = evaluateMultiRowOutcome(row, pair);
+      if (outcome.status === 'winner') {
+        if (outcome.winners[0] === 'A') scoreA++;
+        else if (outcome.winners[0] === 'B') scoreB++;
+      } else if (outcome.status === 'tie') {
+        ties++;
+      }
     });
     return { scoreA, scoreB, ties };
   }, [statsA, statsB]);
 
-  const missingFormatPlayer = useMemo(() => {
-    if (!playerA || !playerB) return null;
-    if (!statsA && statsB) return playerA;
-    if (statsA && !statsB) return playerB;
-    return null;
-  }, [playerA, playerB, statsA, statsB]);
+  const missingFormatPlayers = useMemo(() => {
+    if (selectedSeries.length < 2) return [];
+    const missing = selectedSeries
+      .filter(({ slot }) => !statsBySlot[slot])
+      .map(({ player }) => player);
+    return missing.length < selectedSeries.length ? missing : [];
+  }, [selectedSeries, statsBySlot]);
 
   const renderValue = (row: StatRow, val: string | number | null | undefined) => {
     if (val === undefined || val === null) {
@@ -480,89 +704,160 @@ export default function ComparisonPage() {
     return formatNumber(Number(val), lang);
   };
 
-  const computeBarWidths = (
-    row: StatRow,
-    valA: string | number | null | undefined,
-    valB: string | number | null | undefined
-  ): { barA: number; barB: number } => {
-    let numA: number | null = null;
-    let numB: number | null = null;
+  const renderSelectorCard = (slot: SlotKey) => {
+    const player = slot === 'A' ? playerA : slot === 'B' ? playerB : playerC;
+    const theme = SLOT_THEME[slot];
+    const slotLabel =
+      slot === 'A'
+        ? t.comparePage.playerA
+        : slot === 'B'
+          ? t.comparePage.playerB
+          : t.comparePage.playerC;
+    const emptyPrompt =
+      slot === 'A'
+        ? t.comparePage.selectPlayerA
+        : slot === 'B'
+          ? t.comparePage.selectPlayerB
+          : t.comparePage.selectPlayerC;
 
-    if (row.kind === 'highScore') {
-      const pA = parseHighScore(typeof valA === 'string' ? valA : null);
-      const pB = parseHighScore(typeof valB === 'string' ? valB : null);
-      numA = pA ? pA.runs + (pA.notOut ? 0.5 : 0) : null;
-      numB = pB ? pB.runs + (pB.notOut ? 0.5 : 0) : null;
-    } else if (row.kind === 'bestBowling') {
-      const pA = parseBestBowling(typeof valA === 'string' ? valA : null);
-      const pB = parseBestBowling(typeof valB === 'string' ? valB : null);
-      numA = pA ? pA.wickets + Math.max(0, 100 - Math.min(pA.runs, 99)) / 1000 : null;
-      numB = pB ? pB.wickets + Math.max(0, 100 - Math.min(pB.runs, 99)) / 1000 : null;
-    } else {
-      numA = typeof valA === 'number' ? valA : null;
-      numB = typeof valB === 'number' ? valB : null;
-    }
-
-    if (row.isLowerBetter) {
-      const validA = numA !== null && numA > 0;
-      const validB = numB !== null && numB > 0;
-      if (validA && validB) {
-        const invA = 1 / (numA as number);
-        const invB = 1 / (numB as number);
-        const total = invA + invB;
-        return { barA: (invA / total) * 100, barB: (invB / total) * 100 };
-      }
-      if (validA) return { barA: 100, barB: 0 };
-      if (validB) return { barA: 0, barB: 100 };
-      return { barA: 0, barB: 0 };
-    }
-
-    if (numA !== null && numB !== null) {
-      const total = numA + numB;
-      if (total > 0) {
-        return { barA: (numA / total) * 100, barB: (numB / total) * 100 };
-      }
-      return { barA: 0, barB: 0 };
-    }
-    if (numA !== null && numA > 0) return { barA: 100, barB: 0 };
-    if (numB !== null && numB > 0) return { barA: 0, barB: 100 };
-    return { barA: 0, barB: 0 };
+    return (
+      <div key={slot} className="relative">
+        <div className="flex items-center justify-between mb-2 px-1">
+          <p className={`text-[11px] font-black uppercase tracking-widest ${theme.labelText}`}>
+            {slotLabel}
+          </p>
+          {slot === 'C' && !player && (
+            <span className="text-[11px] font-medium text-gray-400 dark:text-slate-500">
+              {t.comparePage.optionalSlot}
+            </span>
+          )}
+        </div>
+        <div
+          className={`bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border-2 transition-all flex items-center space-x-3.5 min-h-[108px] ${
+            player
+              ? 'border-gray-100 dark:border-slate-800'
+              : `border-dashed border-gray-300 dark:border-slate-700 ${theme.hoverBorder}`
+          }`}
+        >
+          {player ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveSelector(slot)}
+                aria-label={`${slotLabel}: ${getLocalizedPlayerName(player, lang, 'full')}`}
+                className="flex items-center space-x-3.5 flex-1 min-w-0 text-left rounded-xl cursor-pointer"
+              >
+                <PlayerAvatar
+                  name={player.fullName}
+                  imageUrl={player.imageUrl}
+                  division={getPlayerDivision(player)}
+                  size="md"
+                />
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight truncate text-sm sm:text-base">
+                    {getLocalizedPlayerName(player, lang, 'full')}
+                  </h3>
+                  <p className="text-[11px] text-gray-500 dark:text-slate-400 font-semibold truncate mt-0.5">
+                    {translateDivision(getPlayerDivision(player), lang)} · {translateRole(player.role, lang)}
+                  </p>
+                  {player.district && (
+                    <p className="text-[11px] text-gray-400 dark:text-slate-500 font-medium truncate">
+                      {translateDistrict(player.district, lang)}
+                    </p>
+                  )}
+                </div>
+              </button>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <Link
+                  to={`/players/${player.id}`}
+                  aria-label={`${t.common.viewProfile}: ${getLocalizedPlayerName(player, lang, 'full')}`}
+                  className={`p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors text-gray-400 dark:text-slate-400 ${theme.hoverIcon}`}
+                >
+                  <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => updateSelection(slot, null)}
+                  aria-label={`${t.a11y.removePlayer}: ${getLocalizedPlayerName(player, lang, 'full')}`}
+                  className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-gray-400 dark:text-slate-400" aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveSelector(slot)}
+              className="flex flex-col items-center justify-center w-full py-3 text-gray-400 dark:text-slate-400 cursor-pointer rounded-xl hover:text-gray-600 dark:hover:text-slate-200 transition-colors"
+            >
+              {slot === 'C' ? (
+                <Plus className="w-7 h-7 mb-1.5 opacity-40" aria-hidden="true" />
+              ) : (
+                <Search className="w-7 h-7 mb-1.5 opacity-30" aria-hidden="true" />
+              )}
+              <span className="text-xs sm:text-sm font-bold uppercase tracking-widest">
+                {emptyPrompt}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
   };
+
+  const isScorecardTied = (() => {
+    if (!scorecard) return false;
+    const scores = isTrioMode
+      ? [scorecard.scoreA, scorecard.scoreB, scorecard.scoreC]
+      : [scorecard.scoreA, scorecard.scoreB];
+    const max = Math.max(...scores);
+    return scores.filter((s) => s === max).length > 1;
+  })();
+
+  const dynamicSeo = useMemo(() => {
+    const selected = [playerA, playerB, playerC].filter((p): p is Player => Boolean(p));
+    if (selected.length < 2) {
+      return {
+        title: t.comparePage.seoTitle,
+        description: t.comparePage.seoDesc,
+      };
+    }
+    const vsText = lang === 'bn' ? ' বনাম ' : ' vs ';
+    const names = selected.map((p) => getLocalizedPlayerName(p, lang, 'short')).join(vsText);
+    const fmtLabel = format !== 'All' ? ` (${translateFormat(format, lang)})` : '';
+    return {
+      title:
+        lang === 'bn'
+          ? `${names}${fmtLabel} — পরিসংখ্যান তুলনা`
+          : `${names}${fmtLabel} — Stats Comparison`,
+      description:
+        lang === 'bn'
+          ? `${names}-এর আন্তর্জাতিক ক্রিকেট পরিসংখ্যান, ফরম্যাট চার্ট ও ইমপ্যাক্ট রাডার তুলনা দেখুন Cricketer.bd-এ।`
+          : `Compare ${names}${fmtLabel} international cricket career stats, format charts, and impact radar side-by-side on Cricketer.bd.`,
+    };
+  }, [playerA, playerB, playerC, format, lang, t.comparePage.seoDesc, t.comparePage.seoTitle]);
 
   return (
     <div className="bg-gray-50 dark:bg-slate-950 min-h-screen pb-20">
-      <SEOHead title={t.comparePage.seoTitle} description={t.comparePage.seoDesc} />
+      <SEOHead title={dynamicSeo.title} description={dynamicSeo.description} />
 
       {/* Hero Header */}
-      <div className="bg-[#006a4e] dark:bg-[#043628] py-16 md:py-24 relative overflow-hidden">
+      <div className="bg-[#006a4e] dark:bg-[#043628] py-14 md:py-20 relative overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 relative z-10 text-center">
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center space-x-2 bg-white/10 px-4 py-1.5 rounded-full border border-white/20 mb-6"
-          >
-            <GitCompare className="w-4 h-4 text-amber-400" />
-            <span className="text-[10px] font-black uppercase tracking-widest text-white">
-              {t.comparePage.badge}
-            </span>
-          </motion.div>
+          <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-amber-400 mb-3">
+            <GitCompare className="w-4 h-4" aria-hidden="true" />
+            <span>{t.comparePage.badge}</span>
+          </p>
 
-          <motion.h1
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="text-4xl md:text-7xl font-black text-white uppercase tracking-tighter leading-none mb-4"
-          >
-            {t.comparePage.titlePrefix} <span className="text-amber-400">{t.comparePage.titleHighlight}</span>
-          </motion.h1>
+          <h1 className="text-4xl md:text-6xl font-black text-white uppercase tracking-tight leading-none mb-4 text-balance">
+            {t.comparePage.titlePrefix}{' '}
+            <span className="text-amber-400">{t.comparePage.titleHighlight}</span>
+          </h1>
 
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.2 }}
-            className="text-white/70 font-medium max-w-xl mx-auto"
-          >
+          <p className="text-white/80 font-medium max-w-2xl mx-auto text-sm sm:text-base">
             {t.comparePage.subtitle}
-          </motion.p>
+          </p>
         </div>
 
         {/* Decorative Background */}
@@ -571,154 +866,12 @@ export default function ComparisonPage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 -mt-12 relative z-20">
-        {/* Player Selectors */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6 relative">
-          {/* Player A Selector */}
-          <div className="relative">
-            <p className="text-[10px] font-black text-[#006a4e] dark:text-emerald-400 uppercase tracking-widest mb-2 ml-2">
-              {t.comparePage.playerA}
-            </p>
-            <div
-              className={`bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-sm border-2 transition-all flex items-center space-x-4 ${
-                playerA
-                  ? 'border-gray-100 dark:border-slate-800'
-                  : 'border-dashed border-gray-300 dark:border-slate-700 hover:border-[#006a4e] dark:hover:border-emerald-400'
-              }`}
-            >
-              {playerA ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSelector('A')}
-                    aria-label={`${t.comparePage.playerA}: ${getLocalizedPlayerName(playerA, lang, 'full')}`}
-                    className="flex items-center space-x-4 flex-1 min-w-0 text-left rounded-xl cursor-pointer"
-                  >
-                    <PlayerAvatar
-                      name={playerA.fullName}
-                      imageUrl={playerA.imageUrl}
-                      division={getPlayerDivision(playerA)}
-                      size="md"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight truncate">
-                        {getLocalizedPlayerName(playerA, lang, 'full')}
-                      </h3>
-                      <p className="text-xs text-gray-400 dark:text-slate-400 font-bold uppercase tracking-widest truncate">
-                        {translateDivision(getPlayerDivision(playerA), lang)} · {translateRole(playerA.role, lang)}
-                      </p>
-                      {playerA.district && (
-                        <p className="text-[10px] text-gray-400 dark:text-slate-400 font-medium">
-                          {translateDistrict(playerA.district, lang)}
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Link
-                      to={`/players/${playerA.id}`}
-                      aria-label={`${t.common.viewProfile}: ${getLocalizedPlayerName(playerA, lang, 'full')}`}
-                      className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors text-gray-400 dark:text-slate-400 hover:text-[#006a4e] dark:hover:text-emerald-400"
-                    >
-                      <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => updateSelection('A', null)}
-                      aria-label={`${t.a11y.removePlayer}: ${getLocalizedPlayerName(playerA, lang, 'full')}`}
-                      className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors cursor-pointer"
-                    >
-                      <X className="w-5 h-5 text-gray-400 dark:text-slate-400" aria-hidden="true" />
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setActiveSelector('A')}
-                  className="flex flex-col items-center justify-center w-full py-4 text-gray-400 dark:text-slate-400 cursor-pointer rounded-xl"
-                >
-                  <Search className="w-8 h-8 mb-2 opacity-20" aria-hidden="true" />
-                  <span className="text-sm font-bold uppercase tracking-widest">
-                    {t.comparePage.selectPlayerA}
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Player B Selector */}
-          <div className="relative">
-            <p className="text-[10px] font-black text-[#f42a41] dark:text-rose-400 uppercase tracking-widest mb-2 ml-2">
-              {t.comparePage.playerB}
-            </p>
-            <div
-              className={`bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-sm border-2 transition-all flex items-center space-x-4 ${
-                playerB
-                  ? 'border-gray-100 dark:border-slate-800'
-                  : 'border-dashed border-gray-300 dark:border-slate-700 hover:border-[#f42a41] dark:hover:border-rose-400'
-              }`}
-            >
-              {playerB ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSelector('B')}
-                    aria-label={`${t.comparePage.playerB}: ${getLocalizedPlayerName(playerB, lang, 'full')}`}
-                    className="flex items-center space-x-4 flex-1 min-w-0 text-left rounded-xl cursor-pointer"
-                  >
-                    <PlayerAvatar
-                      name={playerB.fullName}
-                      imageUrl={playerB.imageUrl}
-                      division={getPlayerDivision(playerB)}
-                      size="md"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight truncate">
-                        {getLocalizedPlayerName(playerB, lang, 'full')}
-                      </h3>
-                      <p className="text-xs text-gray-400 dark:text-slate-400 font-bold uppercase tracking-widest truncate">
-                        {translateDivision(getPlayerDivision(playerB), lang)} · {translateRole(playerB.role, lang)}
-                      </p>
-                      {playerB.district && (
-                        <p className="text-[10px] text-gray-400 dark:text-slate-400 font-medium">
-                          {translateDistrict(playerB.district, lang)}
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Link
-                      to={`/players/${playerB.id}`}
-                      aria-label={`${t.common.viewProfile}: ${getLocalizedPlayerName(playerB, lang, 'full')}`}
-                      className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors text-gray-400 dark:text-slate-400 hover:text-[#f42a41] dark:hover:text-rose-400"
-                    >
-                      <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => updateSelection('B', null)}
-                      aria-label={`${t.a11y.removePlayer}: ${getLocalizedPlayerName(playerB, lang, 'full')}`}
-                      className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-full transition-colors cursor-pointer"
-                    >
-                      <X className="w-5 h-5 text-gray-400 dark:text-slate-400" aria-hidden="true" />
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setActiveSelector('B')}
-                  className="flex flex-col items-center justify-center w-full py-4 text-gray-400 dark:text-slate-400 cursor-pointer rounded-xl"
-                >
-                  <Search className="w-8 h-8 mb-2 opacity-20" aria-hidden="true" />
-                  <span className="text-sm font-bold uppercase tracking-widest">
-                    {t.comparePage.selectPlayerB}
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
+      <div className="max-w-7xl mx-auto px-4 -mt-10 relative z-20">
+        {/* 3-Slot Player Selectors */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-6 relative">
+          {renderSelectorCard('A')}
+          {renderSelectorCard('B')}
+          {renderSelectorCard('C')}
 
           {/* Search Dropdown */}
           <AnimatePresence>
@@ -755,7 +908,7 @@ export default function ComparisonPage() {
                         key={tab.key}
                         type="button"
                         onClick={() => setDivisionFilter(tab.key)}
-                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                           divisionFilter === tab.key
                             ? 'bg-[#006a4e] text-white'
                             : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
@@ -775,8 +928,7 @@ export default function ComparisonPage() {
                         role="option"
                         aria-selected={false}
                         onClick={() => {
-                          if (activeSelector === 'A') updateSelection('A', player);
-                          else updateSelection('B', player);
+                          updateSelection(activeSelector, player);
                           setActiveSelector(null);
                           setSearchQuery('');
                         }}
@@ -792,7 +944,7 @@ export default function ComparisonPage() {
                           <p className="font-bold text-gray-900 dark:text-slate-100 text-sm truncate">
                             {getLocalizedPlayerName(player, lang, 'full')}
                           </p>
-                          <p className="text-[10px] text-gray-400 dark:text-slate-400 font-bold uppercase tracking-widest truncate">
+                          <p className="text-[11px] text-gray-500 dark:text-slate-400 font-medium truncate">
                             {translateDivision(getPlayerDivision(player), lang)} · {translateRole(player.role, lang)}
                             {player.district ? ` · ${translateDistrict(player.district, lang)}` : ''}
                           </p>
@@ -812,18 +964,21 @@ export default function ComparisonPage() {
           </AnimatePresence>
         </div>
 
-        {/* Classic Rivalry Presets */}
+        {/* Classic Rivalries & Trios Presets */}
         {availablePresets.length > 0 && (
           <div className="mb-8 bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-xs p-4">
             <div className="flex items-center gap-2 mb-3">
               <Flame className="w-4 h-4 text-[#f42a41] dark:text-rose-400" aria-hidden="true" />
-              <span className="text-[11px] font-black uppercase tracking-widest text-gray-600 dark:text-slate-300">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-slate-200">
                 {t.comparePage.classicRivalries}
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {availablePresets.map((preset) => {
-                const isActive = playerA?.id === preset.idA && playerB?.id === preset.idB;
+                const isActive =
+                  playerA?.id === preset.idA &&
+                  playerB?.id === preset.idB &&
+                  (preset.idC ? playerC?.id === preset.idC : !playerC);
                 return (
                   <button
                     key={preset.id}
@@ -836,14 +991,16 @@ export default function ComparisonPage() {
                     }`}
                   >
                     <p
-                      className={`text-xs font-black truncate ${
+                      className={`text-xs font-bold truncate ${
                         isActive ? 'text-[#006a4e] dark:text-emerald-400' : 'text-gray-900 dark:text-slate-100'
                       }`}
                     >
                       {lang === 'bn' ? preset.labelBn : preset.labelEn}
                     </p>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-slate-400 mt-0.5 truncate">
-                      {lang === 'bn' ? preset.tagBn : preset.tagEn} · {translateFormat(preset.defaultFormat, lang)}
+                    <p className="text-[11px] font-medium text-gray-500 dark:text-slate-400 mt-0.5 truncate">
+                      {preset.idC ? t.comparePage.trioTag : t.comparePage.duelTag} ·{' '}
+                      {lang === 'bn' ? preset.tagBn : preset.tagEn} ·{' '}
+                      {translateFormat(preset.defaultFormat, lang)}
                     </p>
                   </button>
                 );
@@ -852,7 +1009,7 @@ export default function ComparisonPage() {
           </div>
         )}
 
-        {/* Format Tabs & Share Link */}
+        {/* Format Tabs & Share Actions */}
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-8">
           <div
             role="tablist"
@@ -866,10 +1023,10 @@ export default function ComparisonPage() {
                 role="tab"
                 aria-selected={format === f}
                 onClick={() => updateFormat(f)}
-                className={`px-6 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap cursor-pointer ${
+                className={`px-5 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   format === f
                     ? 'bg-[#006a4e] text-white shadow-md'
-                    : 'text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800'
+                    : 'text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800'
                 }`}
               >
                 {translateFormat(f, lang)}
@@ -877,13 +1034,13 @@ export default function ComparisonPage() {
             ))}
           </div>
 
-          {(playerA || playerB) && (
+          {selectedSeries.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={handleCopyComparisonLink}
                 aria-live="polite"
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   copiedLink
                     ? 'bg-[#006a4e] border-[#006a4e] text-white shadow-sm'
                     : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:border-[#006a4e] dark:hover:border-emerald-400 hover:text-[#006a4e] dark:hover:text-emerald-400'
@@ -903,7 +1060,8 @@ export default function ComparisonPage() {
                 <button
                   type="button"
                   onClick={() => setStatCardOpen(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold uppercase tracking-wider transition-all cursor-pointer shadow-xs shrink-0"
+                  title={isTrioMode ? t.comparePage.statCardTwoPlayerHint : undefined}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold uppercase tracking-wider transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
                 >
                   <ImageDown className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{t.comparePage.statCardBtn}</span>
@@ -917,229 +1075,434 @@ export default function ComparisonPage() {
         <AnimatePresence>
           {scorecard && (
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               className="flex justify-center mb-8"
             >
-              <div className="bg-white dark:bg-slate-900 px-6 sm:px-8 py-4 rounded-3xl shadow-sm border border-gray-100 dark:border-slate-800 flex items-center space-x-6 sm:space-x-8">
-                <div className="text-center">
+              <div className="bg-white dark:bg-slate-900 px-6 sm:px-8 py-4 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-6 sm:gap-8">
+                <div className="text-center min-w-[72px]">
                   <p className="text-3xl sm:text-4xl font-black text-[#006a4e] dark:text-emerald-400 tabular-nums">
                     {formatNumber(scorecard.scoreA, lang)}
                   </p>
-                  <p className="text-[9px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-[0.16em]">
+                  <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 mt-0.5">
                     {playerA ? getLocalizedPlayerName(playerA, lang, 'short') : t.comparePage.playerA}
                   </p>
                 </div>
-                <div className="text-center px-6 sm:px-8 border-x border-gray-100 dark:border-slate-800">
+
+                <div className="text-center px-5 sm:px-7 border-x border-gray-100 dark:border-slate-800">
                   <p className="text-xs font-black text-gray-900 dark:text-slate-100 uppercase tracking-widest">
-                    {scorecard.scoreA === scorecard.scoreB
-                      ? t.comparePage.allTied
-                      : t.comparePage.statsWon}
+                    {isScorecardTied ? t.comparePage.allTied : t.comparePage.statsWon}
                   </p>
                   {scorecard.ties > 0 && (
-                    <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
+                    <p className="text-xs font-bold text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
                       {formatNumber(scorecard.ties, lang)} {t.comparePage.tied}
                     </p>
                   )}
                 </div>
-                <div className="text-center">
+
+                <div className="text-center min-w-[72px]">
                   <p className="text-3xl sm:text-4xl font-black text-[#f42a41] dark:text-rose-400 tabular-nums">
                     {formatNumber(scorecard.scoreB, lang)}
                   </p>
-                  <p className="text-[9px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-[0.16em]">
+                  <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 mt-0.5">
                     {playerB ? getLocalizedPlayerName(playerB, lang, 'short') : t.comparePage.playerB}
                   </p>
                 </div>
+
+                {isTrioMode && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="hidden sm:block h-10 w-px bg-gray-100 dark:bg-slate-800"
+                    />
+                    <div className="text-center min-w-[72px]">
+                      <p className="text-3xl sm:text-4xl font-black text-amber-600 dark:text-amber-400 tabular-nums">
+                        {formatNumber(scorecard.scoreC, lang)}
+                      </p>
+                      <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 mt-0.5">
+                        {playerC ? getLocalizedPlayerName(playerC, lang, 'short') : t.comparePage.playerC}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
         {/* Single-format missing stats notice */}
-        {missingFormatPlayer && (
+        {missingFormatPlayers.length > 0 && (
           <div className="mb-6 flex items-center justify-center">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs font-medium">
               <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
               <span>
-                <strong>{getLocalizedPlayerName(missingFormatPlayer, lang, 'full')}</strong>{' '}
+                <strong>
+                  {missingFormatPlayers
+                    .map((p) => getLocalizedPlayerName(p, lang, 'full'))
+                    .join(', ')}
+                </strong>{' '}
                 {t.comparePage.noFormatStatsSuffix} {translateFormat(format, lang)}
               </span>
             </div>
           </div>
         )}
 
-        {/* Comparison Table */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden">
-          <div className="grid grid-cols-3 bg-gray-50/50 dark:bg-slate-800/60 border-b border-gray-100 dark:border-slate-800">
-            <div className="p-6 text-center border-r border-gray-100 dark:border-slate-800">
-              <p className="text-[10px] font-black text-[#006a4e] dark:text-emerald-400 uppercase tracking-widest mb-1">
-                {t.comparePage.playerA}
-              </p>
-              <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight truncate">
-                {playerA ? getLocalizedPlayerName(playerA, lang, 'short') : t.comparePage.selectPlayer}
-              </h3>
-            </div>
-            <div className="p-6 text-center flex items-center justify-center">
-              {playerA || playerB ? (
-                <button
-                  type="button"
-                  onClick={handleSwapPlayers}
-                  title={t.comparePage.swapPlayers}
-                  aria-label={t.comparePage.swapPlayers}
-                  className="p-2.5 rounded-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-500 dark:text-slate-300 hover:text-[#006a4e] dark:hover:text-emerald-400 hover:border-[#006a4e]/40 dark:hover:border-emerald-500/60 shadow-xs transition-colors cursor-pointer"
+        {/* Visual Career Analytics Deck (Impact Radar + Format Breakdown) */}
+        {selectedSeries.length >= 2 && (
+          <section
+            aria-labelledby="comparison-visuals-heading"
+            className="mb-8 space-y-4"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+              <div>
+                <h2
+                  id="comparison-visuals-heading"
+                  className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-slate-100"
                 >
-                  <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
-                </button>
-              ) : (
-                <ArrowLeftRight className="w-5 h-5 text-gray-300 dark:text-slate-600" aria-hidden="true" />
-              )}
-            </div>
-            <div className="p-6 text-center border-l border-gray-100 dark:border-slate-800">
-              <p className="text-[10px] font-black text-[#f42a41] dark:text-rose-400 uppercase tracking-widest mb-1">
-                {t.comparePage.playerB}
-              </p>
-              <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight truncate">
-                {playerB ? getLocalizedPlayerName(playerB, lang, 'short') : t.comparePage.selectPlayer}
-              </h3>
-            </div>
-          </div>
-
-          <div className="divide-y divide-gray-50 dark:divide-slate-800/80">
-            {playerA || playerB ? (
-              STAT_ROWS.map((row, idx) => {
-                const valA = statsA ? statsA[row.key] : undefined;
-                const valB = statsB ? statsB[row.key] : undefined;
-                const outcome = compareRowOutcome(row, statsA, statsB);
-                const { barA, barB } = computeBarWidths(row, valA, valB);
-
-                const label = t.common[row.labelKey];
-
-                const isTie = outcome === 'tie';
-                const isZero = outcome === 'zero';
-
-                return (
-                  <motion.div
-                    key={row.key}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: idx * 0.03 }}
-                    className={`grid grid-cols-3 items-center ${
-                      idx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-gray-50/30 dark:bg-slate-800/35'
-                    }`}
-                  >
-                    {/* Player A Value */}
-                    <div className="p-5 sm:p-6 text-center relative">
-                      <div className="flex items-center justify-center space-x-2">
-                        {outcome === 'A' && <Crown className="w-4 h-4 text-amber-400" />}
-                        <span
-                          className={`text-lg font-black tabular-nums ${
-                            outcome === 'A'
-                              ? 'text-[#006a4e] dark:text-emerald-400'
-                              : isTie
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : isZero
-                                  ? 'text-gray-300 dark:text-slate-600'
-                                  : 'text-gray-400 dark:text-slate-400'
-                          }`}
-                        >
-                          {renderValue(row, valA)}
-                        </span>
-                      </div>
-                      <div className="absolute bottom-2 left-6 right-6 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${barA}%` }}
-                          className={`h-full ${isTie ? 'bg-amber-400' : 'bg-[#006a4e] dark:bg-emerald-400'}`}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Stat Name & Tie/Zero Clarity */}
-                    <div className="p-5 sm:p-6 text-center">
-                      <p className="text-[10px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-widest">
-                        {label}
-                      </p>
-                      {isTie && (
-                        <span className="inline-block mt-1 px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                          {t.comparePage.tieLabel}
-                        </span>
-                      )}
-                      {isZero && (
-                        <span className="inline-block mt-1 text-[10px] font-medium text-gray-300 dark:text-slate-500">
-                          {t.comparePage.noStatData}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Player B Value */}
-                    <div className="p-5 sm:p-6 text-center relative">
-                      <div className="flex items-center justify-center space-x-2">
-                        <span
-                          className={`text-lg font-black tabular-nums ${
-                            outcome === 'B'
-                              ? 'text-[#f42a41] dark:text-rose-400'
-                              : isTie
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : isZero
-                                  ? 'text-gray-300 dark:text-slate-600'
-                                  : 'text-gray-400 dark:text-slate-400'
-                          }`}
-                        >
-                          {renderValue(row, valB)}
-                        </span>
-                        {outcome === 'B' && <Crown className="w-4 h-4 text-amber-400" />}
-                      </div>
-                      <div className="absolute bottom-2 left-6 right-6 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden flex justify-end">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${barB}%` }}
-                          className={`h-full ${isTie ? 'bg-amber-400' : 'bg-[#f42a41] dark:bg-rose-400'}`}
-                        />
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })
-            ) : (
-              <div className="p-20 text-center">
-                <div className="w-20 h-20 bg-gray-50 dark:bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-6">
-                  <User className="w-10 h-10 text-gray-200 dark:text-slate-600" />
-                </div>
-                <h3 className="text-xl font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-2">
-                  {t.comparePage.readyTitle}
-                </h3>
-                <p className="text-gray-400 dark:text-slate-400 font-medium max-w-xs mx-auto">{t.comparePage.readyDesc}</p>
+                  {t.charts.comparisonChartsTitle}
+                </h2>
+                <p className="text-xs sm:text-sm text-gray-500 dark:text-slate-400 mt-0.5">
+                  {t.charts.comparisonChartsSubtitle}
+                </p>
               </div>
-            )}
-          </div>
+              <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">
+                {translateFormat(format, lang)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+              {/* Overlaid Impact Radar */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-sm border border-gray-100 dark:border-slate-800 flex flex-col">
+                <div className="mb-3">
+                  <h3 className="text-base font-bold text-gray-900 dark:text-slate-100 flex items-center gap-2">
+                    <Radar className="w-4 h-4 text-flag-500 dark:text-emerald-400" aria-hidden="true" />
+                    <span>
+                      {t.charts.impactRadarTitle} · {translateFormat(format, lang)}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
+                    {t.charts.impactRadarSubtitle}
+                  </p>
+                </div>
+                <ImpactRadarChart series={selectedSeries} scope={format} />
+              </div>
+
+              {/* Format-by-Format Breakdown */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-sm border border-gray-100 dark:border-slate-800 flex flex-col">
+                <ComparisonFormatChart series={selectedSeries} />
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Comparison Table */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden">
+          {!isTrioMode ? (
+            /* Classic 2-Player Symmetric Table */
+            <>
+              <div className="grid grid-cols-3 bg-gray-50/70 dark:bg-slate-800/60 border-b border-gray-100 dark:border-slate-800">
+                <div className="p-5 sm:p-6 text-center border-r border-gray-100 dark:border-slate-800">
+                  <p className="text-[11px] font-black text-[#006a4e] dark:text-emerald-400 uppercase tracking-widest mb-1">
+                    {t.comparePage.playerA}
+                  </p>
+                  <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight truncate">
+                    {playerA ? getLocalizedPlayerName(playerA, lang, 'short') : t.comparePage.selectPlayer}
+                  </h3>
+                </div>
+                <div className="p-5 sm:p-6 text-center flex items-center justify-center">
+                  {playerA || playerB ? (
+                    <button
+                      type="button"
+                      onClick={handleSwapOrRotatePlayers}
+                      title={t.comparePage.swapPlayers}
+                      aria-label={t.comparePage.swapPlayers}
+                      className="p-2.5 rounded-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-500 dark:text-slate-300 hover:text-[#006a4e] dark:hover:text-emerald-400 hover:border-[#006a4e]/40 dark:hover:border-emerald-500/60 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <ArrowLeftRight className="w-5 h-5 text-gray-300 dark:text-slate-600" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="p-5 sm:p-6 text-center border-l border-gray-100 dark:border-slate-800">
+                  <p className="text-[11px] font-black text-[#f42a41] dark:text-rose-400 uppercase tracking-widest mb-1">
+                    {t.comparePage.playerB}
+                  </p>
+                  <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight truncate">
+                    {playerB ? getLocalizedPlayerName(playerB, lang, 'short') : t.comparePage.selectPlayer}
+                  </h3>
+                </div>
+              </div>
+
+              <div className="divide-y divide-gray-50 dark:divide-slate-800/80">
+                {playerA || playerB ? (
+                  STAT_ROWS.map((row, idx) => {
+                    const valA = statsA ? statsA[row.key] : undefined;
+                    const valB = statsB ? statsB[row.key] : undefined;
+                    const outcome = evaluateMultiRowOutcome(row, [
+                      { slot: 'A', stats: statsA },
+                      { slot: 'B', stats: statsB },
+                    ]);
+                    const bars = computeSlotBarWidths(row, { A: valA, B: valB }, ['A', 'B']);
+                    const label = t.common[row.labelKey];
+
+                    const isTie = outcome.status === 'tie';
+                    const isZero = outcome.status === 'zero';
+                    const aWins = outcome.status === 'winner' && outcome.winners[0] === 'A';
+                    const bWins = outcome.status === 'winner' && outcome.winners[0] === 'B';
+
+                    return (
+                      <div
+                        key={row.key}
+                        className={`grid grid-cols-3 items-center ${
+                          idx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-gray-50/40 dark:bg-slate-800/35'
+                        }`}
+                      >
+                        {/* Player A Value */}
+                        <div className="p-5 sm:p-6 text-center relative">
+                          <div className="flex items-center justify-center space-x-2">
+                            {aWins && <Crown className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />}
+                            <span
+                              className={`text-lg font-black tabular-nums ${
+                                aWins
+                                  ? 'text-[#006a4e] dark:text-emerald-400'
+                                  : isTie
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : isZero
+                                      ? 'text-gray-300 dark:text-slate-600'
+                                      : 'text-gray-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {renderValue(row, valA)}
+                            </span>
+                          </div>
+                          <div className="absolute bottom-2 left-5 right-5 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 ${isTie ? 'bg-amber-400' : 'bg-[#006a4e] dark:bg-emerald-400'}`}
+                              style={{ width: `${bars.A}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Stat Label */}
+                        <div className="p-4 sm:p-5 text-center">
+                          <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">
+                            {label}
+                          </p>
+                          {isTie && (
+                            <p className="mt-1 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                              {t.comparePage.tieLabel}
+                            </p>
+                          )}
+                          {isZero && (
+                            <p className="mt-1 text-[11px] font-medium text-gray-300 dark:text-slate-600">
+                              {t.comparePage.noStatData}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Player B Value */}
+                        <div className="p-5 sm:p-6 text-center relative">
+                          <div className="flex items-center justify-center space-x-2">
+                            <span
+                              className={`text-lg font-black tabular-nums ${
+                                bWins
+                                  ? 'text-[#f42a41] dark:text-rose-400'
+                                  : isTie
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : isZero
+                                      ? 'text-gray-300 dark:text-slate-600'
+                                      : 'text-gray-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {renderValue(row, valB)}
+                            </span>
+                            {bWins && <Crown className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />}
+                          </div>
+                          <div className="absolute bottom-2 left-5 right-5 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden flex justify-end">
+                            <div
+                              className={`h-full transition-all duration-300 ${isTie ? 'bg-amber-400' : 'bg-[#f42a41] dark:bg-rose-400'}`}
+                              style={{ width: `${bars.B}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="p-16 sm:p-20 text-center">
+                    <div className="w-16 h-16 bg-gray-50 dark:bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-5">
+                      <User className="w-8 h-8 text-gray-300 dark:text-slate-600" aria-hidden="true" />
+                    </div>
+                    <h3 className="text-xl font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-2">
+                      {t.comparePage.readyTitle}
+                    </h3>
+                    <p className="text-gray-500 dark:text-slate-400 font-medium max-w-sm mx-auto text-sm">
+                      {t.comparePage.readyDesc}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            /* 3-Player Side-by-Side Comparison Table */
+            <div className="overflow-x-auto">
+              <div className="min-w-[600px]">
+                <div className="grid grid-cols-12 bg-gray-50/70 dark:bg-slate-800/60 border-b border-gray-100 dark:border-slate-800 items-center">
+                  <div className="col-span-3 p-4 sm:p-5 flex items-center justify-between gap-2 border-r border-gray-100 dark:border-slate-800">
+                    <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                      {t.comparePage.statColumn}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleSwapOrRotatePlayers}
+                      title={t.comparePage.rotatePlayers}
+                      aria-label={t.comparePage.rotatePlayers}
+                      className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-500 dark:text-slate-300 hover:text-[#006a4e] dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {(['A', 'B', 'C'] as const).map((slot) => {
+                    const p = slot === 'A' ? playerA : slot === 'B' ? playerB : playerC;
+                    const theme = SLOT_THEME[slot];
+                    const slotLabel =
+                      slot === 'A'
+                        ? t.comparePage.playerA
+                        : slot === 'B'
+                          ? t.comparePage.playerB
+                          : t.comparePage.playerC;
+                    return (
+                      <div
+                        key={slot}
+                        className="col-span-3 p-4 sm:p-5 text-center border-r last:border-r-0 border-gray-100 dark:border-slate-800"
+                      >
+                        <p className={`text-[10px] font-black uppercase tracking-widest mb-0.5 ${theme.labelText}`}>
+                          {slotLabel}
+                        </p>
+                        <h3 className="font-black text-gray-900 dark:text-slate-100 uppercase tracking-tight text-sm truncate">
+                          {p ? getLocalizedPlayerName(p, lang, 'short') : t.comparePage.selectPlayer}
+                        </h3>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="divide-y divide-gray-50 dark:divide-slate-800/80">
+                  {STAT_ROWS.map((row, idx) => {
+                    const values = {
+                      A: statsA ? statsA[row.key] : undefined,
+                      B: statsB ? statsB[row.key] : undefined,
+                      C: statsC ? statsC[row.key] : undefined,
+                    };
+                    const outcome = evaluateMultiRowOutcome(row, [
+                      { slot: 'A', stats: statsA },
+                      { slot: 'B', stats: statsB },
+                      { slot: 'C', stats: statsC },
+                    ]);
+                    const bars = computeSlotBarWidths(row, values, ['A', 'B', 'C']);
+                    const label = t.common[row.labelKey];
+                    const isZero = outcome.status === 'zero';
+                    const isTie = outcome.status === 'tie';
+
+                    return (
+                      <div
+                        key={row.key}
+                        className={`grid grid-cols-12 items-center ${
+                          idx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-gray-50/40 dark:bg-slate-800/35'
+                        }`}
+                      >
+                        {/* Stat Label */}
+                        <div className="col-span-3 p-4 sm:p-5 border-r border-gray-100/70 dark:border-slate-800/80">
+                          <p className="text-xs font-bold text-gray-700 dark:text-slate-200">
+                            {label}
+                          </p>
+                          {isTie && (
+                            <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
+                              {t.comparePage.tieLabel}
+                            </p>
+                          )}
+                          {isZero && (
+                            <p className="text-[11px] font-medium text-gray-400 dark:text-slate-500 mt-0.5">
+                              {t.comparePage.noStatData}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Player A / B / C Cells */}
+                        {(['A', 'B', 'C'] as const).map((slot) => {
+                          const theme = SLOT_THEME[slot];
+                          const isWinner =
+                            outcome.status === 'winner' && outcome.winners.includes(slot);
+                          const isTiedWinner =
+                            outcome.status === 'tie' && outcome.winners.includes(slot);
+
+                          return (
+                            <div
+                              key={slot}
+                              className="col-span-3 p-4 sm:p-5 text-center relative border-r last:border-r-0 border-gray-100/70 dark:border-slate-800/80"
+                            >
+                              <div className="flex items-center justify-center gap-1.5">
+                                {isWinner && (
+                                  <Crown
+                                    className="w-3.5 h-3.5 text-amber-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span
+                                  className={`text-base sm:text-lg font-black tabular-nums ${
+                                    isWinner
+                                      ? theme.valueText
+                                      : isTiedWinner
+                                        ? 'text-amber-600 dark:text-amber-400'
+                                        : isZero
+                                          ? 'text-gray-300 dark:text-slate-600'
+                                          : 'text-gray-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {renderValue(row, values[slot])}
+                                </span>
+                              </div>
+                              <div className="mt-2.5 h-1.5 w-full bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full transition-all duration-300 rounded-full ${
+                                    isTiedWinner ? 'bg-amber-400' : theme.barBg
+                                  }`}
+                                  style={{ width: `${bars[slot]}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Legend */}
-        {(playerA || playerB) && (
-          <div className="mt-8 flex flex-wrap justify-center gap-8 px-4">
-            <div className="flex items-center space-x-2">
-              <div className="w-3 h-3 bg-[#006a4e] dark:bg-emerald-400 rounded-full" />
-              <span className="text-[10px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-widest">
-                {t.comparePage.playerAAdvantage}
-              </span>
+        {selectedSeries.length > 0 && (
+          <div className="mt-8 flex flex-wrap justify-center gap-x-8 gap-y-3 px-4 text-xs text-gray-500 dark:text-slate-400">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 bg-[#006a4e] dark:bg-emerald-400 rounded-xs" aria-hidden="true" />
+              <span className="font-semibold">{t.comparePage.playerAAdvantage}</span>
             </div>
-            <div className="flex items-center space-x-2">
-              <div className="w-3 h-3 bg-[#f42a41] dark:bg-rose-400 rounded-full" />
-              <span className="text-[10px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-widest">
-                {t.comparePage.playerBAdvantage}
-              </span>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 bg-[#f42a41] dark:bg-rose-400 rounded-xs" aria-hidden="true" />
+              <span className="font-semibold">{t.comparePage.playerBAdvantage}</span>
             </div>
-            <div className="flex items-center space-x-2">
-              <div className="w-3 h-3 bg-amber-400 rounded-full" />
-              <span className="text-[10px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-widest">
-                {t.comparePage.tieLabel}
-              </span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Crown className="w-3 h-3 text-amber-400" />
-              <span className="text-[10px] font-black text-gray-400 dark:text-slate-400 uppercase tracking-widest">
-                {t.comparePage.winningStat}
-              </span>
+            {isTrioMode && (
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 bg-amber-500 dark:bg-amber-400 rounded-xs" aria-hidden="true" />
+                <span className="font-semibold">{t.comparePage.playerCAdvantage}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span className="font-semibold">{t.comparePage.winningStat}</span>
             </div>
           </div>
         )}
@@ -1157,7 +1520,7 @@ export default function ComparisonPage() {
           onFormatChange={updateFormat}
           statsA={statsA}
           statsB={statsB}
-          scorecard={scorecard}
+          scorecard={twoPlayerScorecard}
         />
       )}
     </div>

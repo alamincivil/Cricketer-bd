@@ -15,14 +15,33 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import { translateCaptainName, translateFormat } from '../i18n/translations';
 import { Player } from '../types/player';
+import { HistoricMatch } from '../data/historicMatches';
 import {
+  CapCertificatePayload,
   ComparisonCardFormat,
   ComparisonCardStatsInput,
+  DailyStreakCardPayload,
+  DebateVerdictCardPayload,
+  DreamXiPosterMode,
+  DreamXiPosterTotals,
+  FanPassportCardPayload,
   GeneratedStatCard,
+  MatchdayCardPayload,
   PlayerCardScope,
+  RecordBookCardPayload,
+  RivalryCardPayload,
   StatCardAspect,
+  generateCapCertificatePng,
   generateComparisonStatCardPng,
+  generateDailyStreakCardPng,
+  generateDebateCardPng,
+  generateDreamXiPosterPng,
+  generateFanPassportCardPng,
+  generateMatchMemoryCardPng,
+  generateMatchdayCardPng,
   generatePlayerStatCardPng,
+  generateRecordBookCardPng,
+  generateRivalryCardPng,
 } from '../utils/statCardCanvas';
 
 interface BaseModalProps {
@@ -47,14 +66,79 @@ interface ComparisonStatCardModalProps extends BaseModalProps {
   scorecard: { scoreA: number; scoreB: number; ties: number } | null;
 }
 
-export type StatCardModalProps = PlayerStatCardModalProps | ComparisonStatCardModalProps;
+interface DreamXiStatCardModalProps extends BaseModalProps {
+  mode: 'dream-xi';
+  players: Player[];
+  squadMode: DreamXiPosterMode;
+  squadName: string;
+  captainId: string | null;
+  viceCaptainId: string | null;
+  totals: DreamXiPosterTotals;
+  shareUrl?: string;
+}
+
+interface MatchStatCardModalProps extends BaseModalProps {
+  mode: 'match';
+  match: HistoricMatch;
+  playerOfMatch?: Player | null;
+}
+
+interface RecordStatCardModalProps extends BaseModalProps {
+  mode: 'record';
+  record: RecordBookCardPayload;
+}
+
+interface DailyStatCardModalProps extends BaseModalProps {
+  mode: 'daily';
+  daily: DailyStreakCardPayload;
+}
+
+interface CapStatCardModalProps extends BaseModalProps {
+  mode: 'cap';
+  cap: CapCertificatePayload;
+}
+
+interface MatchdayStatCardModalProps extends BaseModalProps {
+  mode: 'matchday';
+  matchday: MatchdayCardPayload;
+}
+
+interface DebateStatCardModalProps extends BaseModalProps {
+  mode: 'debate';
+  debate: DebateVerdictCardPayload;
+}
+
+interface PassportStatCardModalProps extends BaseModalProps {
+  mode: 'passport';
+  passport: FanPassportCardPayload;
+}
+
+interface RivalryStatCardModalProps extends BaseModalProps {
+  mode: 'rivalry';
+  rivalry: RivalryCardPayload;
+}
+
+export type StatCardModalProps =
+  | PlayerStatCardModalProps
+  | ComparisonStatCardModalProps
+  | DreamXiStatCardModalProps
+  | MatchStatCardModalProps
+  | RecordStatCardModalProps
+  | DailyStatCardModalProps
+  | CapStatCardModalProps
+  | MatchdayStatCardModalProps
+  | DebateStatCardModalProps
+  | PassportStatCardModalProps
+  | RivalryStatCardModalProps;
 
 export default function StatCardModal(props: StatCardModalProps) {
   const { isOpen, onClose, mode } = props;
   const { lang, t } = useLanguage();
   const { track } = useTrackEvent();
 
-  const [aspect, setAspect] = useState<StatCardAspect>('landscape');
+  const [aspect, setAspect] = useState<StatCardAspect>(() =>
+    mode === 'dream-xi' ? 'poster' : 'landscape'
+  );
   const [playerScope, setPlayerScope] = useState<PlayerCardScope>('Career');
   const [generated, setGenerated] = useState<GeneratedStatCard | null>(null);
   const [rendering, setRendering] = useState(false);
@@ -64,10 +148,27 @@ export default function StatCardModal(props: StatCardModalProps) {
 
   const playerId = mode === 'player' ? props.player.id : undefined;
 
+  // Keep default aspect valid when switching modal mode
+  useEffect(() => {
+    setAspect((prev) => {
+      if (mode === 'dream-xi') {
+        return prev === 'landscape' ? 'landscape' : 'poster';
+      }
+      return prev === 'square' ? 'square' : 'landscape';
+    });
+  }, [mode]);
+
   // Reset player scope when switching player
   useEffect(() => {
     setPlayerScope('Career');
   }, [playerId]);
+
+  const dreamXiRenderSig =
+    mode === 'dream-xi'
+      ? `${props.squadMode}|${props.squadName}|${props.captainId || ''}|${props.viceCaptainId || ''}|${props.players
+          .map((p) => p.id)
+          .join(',')}|${props.totals.runs}:${props.totals.wickets}:${props.totals.hundreds}:${props.totals.fiveWickets}`
+      : '';
 
   // Available scopes in player mode
   const availablePlayerScopes = useMemo<PlayerCardScope[]>(() => {
@@ -121,18 +222,78 @@ export default function StatCardModal(props: StatCardModalProps) {
                 player: props.player,
                 lang,
                 scope: playerScope,
-                aspect,
+                aspect: aspect === 'square' ? 'square' : 'landscape',
               })
-            : await generateComparisonStatCardPng({
-                playerA: props.playerA,
-                playerB: props.playerB,
-                statsA: props.statsA,
-                statsB: props.statsB,
-                scorecard: props.scorecard,
-                format: props.format,
-                lang,
-                aspect,
-              });
+            : mode === 'comparison'
+              ? await generateComparisonStatCardPng({
+                  playerA: props.playerA,
+                  playerB: props.playerB,
+                  statsA: props.statsA,
+                  statsB: props.statsB,
+                  scorecard: props.scorecard,
+                  format: props.format,
+                  lang,
+                  aspect: aspect === 'square' ? 'square' : 'landscape',
+                })
+              : mode === 'match'
+                ? await generateMatchMemoryCardPng({
+                    match: props.match,
+                    playerOfMatch: props.playerOfMatch,
+                    lang,
+                    aspect: aspect === 'square' ? 'square' : 'landscape',
+                  })
+                : mode === 'record'
+                  ? await generateRecordBookCardPng({
+                      record: props.record,
+                      lang,
+                      aspect: aspect === 'square' ? 'square' : 'landscape',
+                    })
+                  : mode === 'daily'
+                    ? await generateDailyStreakCardPng({
+                        daily: props.daily,
+                        lang,
+                        aspect: aspect === 'square' ? 'square' : 'landscape',
+                      })
+                    : mode === 'cap'
+                      ? await generateCapCertificatePng({
+                          cap: props.cap,
+                          lang,
+                          aspect: aspect === 'square' ? 'square' : 'landscape',
+                        })
+                      : mode === 'matchday'
+                        ? await generateMatchdayCardPng({
+                            matchday: props.matchday,
+                            lang,
+                            aspect: aspect === 'square' ? 'square' : 'landscape',
+                          })
+                        : mode === 'debate'
+                          ? await generateDebateCardPng({
+                              debate: props.debate,
+                              lang,
+                              aspect: aspect === 'square' ? 'square' : 'landscape',
+                            })
+                          : mode === 'passport'
+                            ? await generateFanPassportCardPng({
+                                passport: props.passport,
+                                lang,
+                                aspect: aspect === 'square' ? 'square' : 'landscape',
+                              })
+                            : mode === 'rivalry'
+                              ? await generateRivalryCardPng({
+                                  rivalry: props.rivalry,
+                                  lang,
+                                  aspect: aspect === 'square' ? 'square' : 'landscape',
+                                })
+                              : await generateDreamXiPosterPng({
+                                  players: props.players,
+                                  mode: props.squadMode,
+                                  squadName: props.squadName,
+                                  captainId: props.captainId,
+                                  viceCaptainId: props.viceCaptainId,
+                                  totals: props.totals,
+                                  lang,
+                                  aspect: aspect === 'landscape' ? 'landscape' : 'poster',
+                                });
         if (!cancelled) {
           setGenerated(result);
         }
@@ -158,12 +319,30 @@ export default function StatCardModal(props: StatCardModalProps) {
     lang,
     aspect,
     playerScope,
-    mode === 'player' ? props.player : props.playerA,
+    dreamXiRenderSig,
+    mode === 'player' ? props.player : mode === 'comparison' ? props.playerA : null,
     mode === 'comparison' ? props.playerB : null,
     mode === 'comparison' ? props.format : null,
     mode === 'comparison' ? props.statsA : null,
     mode === 'comparison' ? props.statsB : null,
     mode === 'comparison' ? props.scorecard : null,
+    mode === 'match' ? props.match.id : null,
+    mode === 'match' ? props.playerOfMatch?.id : null,
+    mode === 'record' ? props.record.id : null,
+    mode === 'daily' ? `${props.daily.dateKey}_${props.daily.attempts}_${props.daily.currentStreak}` : null,
+    mode === 'cap' ? `${props.cap.id}_${props.cap.capNumber}` : null,
+    mode === 'matchday'
+      ? `${props.matchday.fixtureId}_${props.matchday.winnerPickLabelEn}_${props.matchday.starNameEn || ''}_${props.matchday.totalWinnerVotes}`
+      : null,
+    mode === 'debate'
+      ? `${props.debate.debateId}_${props.debate.userVote || 'none'}_${props.debate.totalVotes}`
+      : null,
+    mode === 'passport'
+      ? `${props.passport.passportCode}_${props.passport.fanName}_${props.passport.totalXp}_${props.passport.unlockedBadges}`
+      : null,
+    mode === 'rivalry'
+      ? `${props.rivalry.rivalryId}_${props.rivalry.confidencePct ?? 'none'}_${props.rivalry.confidenceVotes}`
+      : null,
   ]);
 
   if (!isOpen) return null;
@@ -171,23 +350,97 @@ export default function StatCardModal(props: StatCardModalProps) {
   const fileName =
     mode === 'player'
       ? `cricketerbd-${props.player.id}-${playerScope.toLowerCase()}-${aspect}.png`
-      : `cricketerbd-${props.playerA.id}-vs-${props.playerB.id}-${props.format.toLowerCase()}-${aspect}.png`;
+      : mode === 'comparison'
+        ? `cricketerbd-${props.playerA.id}-vs-${props.playerB.id}-${props.format.toLowerCase()}-${aspect}.png`
+        : mode === 'match'
+          ? `cricketerbd-match-${props.match.id}-${aspect}.png`
+          : mode === 'record'
+            ? `cricketerbd-record-${props.record.id}-${aspect}.png`
+            : mode === 'daily'
+              ? `cricketerbd-daily-tiger-${props.daily.puzzleNumber}-${aspect}.png`
+              : mode === 'cap'
+                ? `cricketerbd-cap-${props.cap.formatKey}-${props.cap.capNumber}-${aspect}.png`
+                : mode === 'matchday'
+                  ? `cricketerbd-matchday-${props.matchday.fixtureId}-${aspect}.png`
+                  : mode === 'debate'
+                    ? `cricketerbd-debate-${props.debate.debateId}-${aspect}.png`
+                    : mode === 'passport'
+                      ? `cricketerbd-passport-${props.passport.passportCode.toLowerCase()}-${aspect}.png`
+                      : mode === 'rivalry'
+                        ? `cricketerbd-rivalry-${props.rivalry.rivalryId}-${aspect}.png`
+                        : `cricketerbd-dream-xi-${props.squadMode}-${aspect}.png`;
 
   const shareTitle =
     mode === 'player'
       ? lang === 'bn'
         ? `${translateCaptainName(props.player.knownAs, 'bn', props.player.id)} — বাংলাদেশ ক্রিকেট পরিসংখ্যান`
         : `${props.player.knownAs} — Bangladesh Cricket Stat Card`
-      : lang === 'bn'
-        ? `${translateCaptainName(props.playerA.knownAs, 'bn', props.playerA.id)} বনাম ${translateCaptainName(props.playerB.knownAs, 'bn', props.playerB.id)}`
-        : `${props.playerA.knownAs} vs ${props.playerB.knownAs} Head-to-Head`;
+      : mode === 'comparison'
+        ? lang === 'bn'
+          ? `${translateCaptainName(props.playerA.knownAs, 'bn', props.playerA.id)} বনাম ${translateCaptainName(props.playerB.knownAs, 'bn', props.playerB.id)}`
+          : `${props.playerA.knownAs} vs ${props.playerB.knownAs} Head-to-Head`
+        : mode === 'match'
+          ? lang === 'bn'
+            ? `${props.match.titleBn} — ${props.match.resultBn}`
+            : `${props.match.titleEn} — ${props.match.resultEn}`
+          : mode === 'record'
+            ? lang === 'bn'
+              ? `${props.record.titleBn} (${props.record.figure})`
+              : `${props.record.titleEn} (${props.record.figure})`
+            : mode === 'daily'
+              ? lang === 'bn'
+                ? `দৈনিক টাইগার চ্যালেঞ্জ #${props.daily.puzzleNumber} (${props.daily.won ? `${props.daily.attempts}/${props.daily.maxAttempts}` : `X/${props.daily.maxAttempts}`})`
+                : `Daily Mystery Tiger #${props.daily.puzzleNumber} (${props.daily.won ? `${props.daily.attempts}/${props.daily.maxAttempts}` : `X/${props.daily.maxAttempts}`})`
+              : mode === 'cap'
+                ? lang === 'bn'
+                  ? `${props.cap.playerNameBn} — বাংলাদেশ ${props.cap.shortFormatBn} #${props.cap.capNumber}`
+                  : `${props.cap.playerNameEn} — Bangladesh ${props.cap.shortFormatEn} #${props.cap.capNumber}`
+                : mode === 'matchday'
+                  ? lang === 'bn'
+                    ? `${props.matchday.seriesBn} — আমার ম্যাচডে প্রেডিকশন: ${props.matchday.winnerPickLabelBn}`
+                    : `${props.matchday.seriesEn} — My Matchday Pick: ${props.matchday.winnerPickLabelEn}`
+                  : mode === 'debate'
+                    ? lang === 'bn'
+                      ? `${props.debate.titleBn} — বিতর্ক মঞ্চের রায়`
+                      : `${props.debate.titleEn} — Debate Arena Verdict`
+                    : mode === 'passport'
+                      ? lang === 'bn'
+                        ? `${props.passport.fanName} — ${props.passport.rankTitleBn} (${props.passport.unlockedBadges}/${props.passport.totalBadges} ব্যাজ)`
+                        : `${props.passport.fanName} — ${props.passport.rankTitleEn} (${props.passport.unlockedBadges}/${props.passport.totalBadges} Badges)`
+                      : mode === 'rivalry'
+                        ? lang === 'bn'
+                          ? `বাংলাদেশ বনাম ${props.rivalry.opponentBn} — প্রতিদ্বন্দ্বিতা ডসিয়ার`
+                          : `Bangladesh vs ${props.rivalry.opponentEn} — Rivalry Dossier`
+                        : lang === 'bn'
+                          ? `${props.squadName} — বাংলাদেশ ড্রিম একাদশ`
+                          : `${props.squadName} — Bangladesh Dream XI`;
 
   const shareUrl =
-    typeof window !== 'undefined'
-      ? mode === 'player'
-        ? `${window.location.origin}/players/${props.player.id}`
-        : `${window.location.origin}/compare?a=${props.playerA.id}&b=${props.playerB.id}&f=${props.format}`
-      : 'https://cricketer.bd';
+    mode === 'dream-xi' && props.shareUrl
+      ? props.shareUrl
+      : typeof window !== 'undefined'
+        ? mode === 'player'
+          ? `${window.location.origin}/players/${props.player.id}`
+          : mode === 'comparison'
+            ? `${window.location.origin}/compare?a=${props.playerA.id}&b=${props.playerB.id}&f=${props.format}`
+            : mode === 'match'
+              ? `${window.location.origin}/matches/${props.match.id}`
+              : mode === 'record'
+                ? `${window.location.origin}/records`
+                : mode === 'daily'
+                  ? `${window.location.origin}/daily`
+                  : mode === 'cap'
+                    ? `${window.location.origin}/caps?format=${props.cap.formatKey}&cap=${props.cap.capNumber}`
+                    : mode === 'matchday'
+                      ? `${window.location.origin}/fixtures`
+                      : mode === 'debate'
+                        ? `${window.location.origin}/debates#${props.debate.debateId}`
+                        : mode === 'passport'
+                          ? `${window.location.origin}/passport`
+                          : mode === 'rivalry'
+                            ? `${window.location.origin}/rivalries/${props.rivalry.rivalryId}`
+                            : `${window.location.origin}/fanzone#dream-xi`
+        : 'https://cricketer.bd';
 
   const shareCaption =
     lang === 'bn'
@@ -203,10 +456,51 @@ export default function StatCardModal(props: StatCardModalProps) {
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
+  const trackingScope =
+    mode === 'player'
+      ? playerScope
+      : mode === 'comparison'
+        ? props.format
+        : mode === 'match'
+          ? props.match.format
+          : mode === 'record'
+            ? props.record.formatLabelEn
+            : mode === 'daily'
+              ? `daily_${props.daily.puzzleNumber}`
+              : mode === 'cap'
+                ? props.cap.formatKey
+                : mode === 'matchday'
+                  ? props.matchday.team
+                  : mode === 'debate'
+                    ? props.debate.categoryEn
+                    : mode === 'passport'
+                      ? `rank_${props.passport.rankLevel}`
+                      : mode === 'rivalry'
+                        ? props.rivalry.rivalryId
+                        : props.squadMode;
+
   const statCardKey =
     mode === 'player'
       ? `player_${props.player.id}_${playerScope}_${aspect}`
-      : `cmp_${props.playerA.id}_${props.playerB.id}_${props.format}_${aspect}`;
+      : mode === 'comparison'
+        ? `cmp_${props.playerA.id}_${props.playerB.id}_${props.format}_${aspect}`
+        : mode === 'match'
+          ? `match_${props.match.id}_${aspect}`
+          : mode === 'record'
+            ? `record_${props.record.id}_${aspect}`
+            : mode === 'daily'
+              ? `daily_${props.daily.dateKey}_${aspect}`
+              : mode === 'cap'
+                ? `cap_${props.cap.id}_${aspect}`
+                : mode === 'matchday'
+                  ? `matchday_${props.matchday.fixtureId}_${aspect}`
+                  : mode === 'debate'
+                    ? `debate_${props.debate.debateId}_${aspect}`
+                    : mode === 'passport'
+                      ? `passport_${props.passport.passportCode}_${aspect}`
+                      : mode === 'rivalry'
+                        ? `rivalry_${props.rivalry.rivalryId}_${aspect}`
+                        : `dreamxi_${props.squadMode}_${aspect}_${props.players.length}`;
 
   const handleDownload = () => {
     if (!generated) return;
@@ -221,7 +515,7 @@ export default function StatCardModal(props: StatCardModalProps) {
     track('stat_card_download', {
       mode,
       aspect,
-      scope: mode === 'player' ? playerScope : props.format,
+      scope: trackingScope,
       action: 'download',
       cardKey: `${statCardKey}_dl`,
     });
@@ -236,7 +530,7 @@ export default function StatCardModal(props: StatCardModalProps) {
       track('stat_card_download', {
         mode,
         aspect,
-        scope: mode === 'player' ? playerScope : props.format,
+        scope: trackingScope,
         action: 'copy',
         cardKey: `${statCardKey}_cp`,
       });
@@ -266,7 +560,7 @@ export default function StatCardModal(props: StatCardModalProps) {
         track('stat_card_download', {
           mode,
           aspect,
-          scope: mode === 'player' ? playerScope : props.format,
+          scope: trackingScope,
           action: 'native_share',
           cardKey: `${statCardKey}_sh`,
         });
@@ -314,7 +608,27 @@ export default function StatCardModal(props: StatCardModalProps) {
                 id="stat-card-modal-title"
                 className="text-base sm:text-lg font-black uppercase tracking-tight truncate"
               >
-                {mode === 'player' ? t.statCard.modalTitlePlayer : t.statCard.modalTitleComparison}
+                {mode === 'player'
+                  ? t.statCard.modalTitlePlayer
+                  : mode === 'comparison'
+                    ? t.statCard.modalTitleComparison
+                    : mode === 'match'
+                      ? t.statCard.modalTitleMatch
+                      : mode === 'record'
+                        ? t.statCard.modalTitleRecord
+                        : mode === 'daily'
+                          ? t.statCard.modalTitleDaily
+                          : mode === 'cap'
+                            ? t.statCard.modalTitleCap
+                            : mode === 'matchday'
+                              ? t.statCard.modalTitleMatchday
+                              : mode === 'debate'
+                                ? t.statCard.modalTitleDebate
+                                : mode === 'passport'
+                                  ? t.statCard.modalTitlePassport
+                                  : mode === 'rivalry'
+                                    ? t.statCard.modalTitleRivalry
+                                    : t.statCard.modalTitleDreamXi}
               </h2>
               <p className="text-xs text-white/75 truncate">{shareTitle}</p>
             </div>
@@ -337,30 +651,61 @@ export default function StatCardModal(props: StatCardModalProps) {
             <span className="text-[11px] font-black uppercase tracking-widest text-gray-500 dark:text-slate-400 mr-1">
               {t.statCard.aspectLabel}:
             </span>
-            <button
-              type="button"
-              onClick={() => setAspect('landscape')}
-              aria-pressed={aspect === 'landscape'}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                aspect === 'landscape'
-                  ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
-              }`}
-            >
-              {t.statCard.aspectLandscape}
-            </button>
-            <button
-              type="button"
-              onClick={() => setAspect('square')}
-              aria-pressed={aspect === 'square'}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                aspect === 'square'
-                  ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
-              }`}
-            >
-              {t.statCard.aspectSquare}
-            </button>
+            {mode === 'dream-xi' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAspect('poster')}
+                  aria-pressed={aspect === 'poster'}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                    aspect === 'poster'
+                      ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
+                  }`}
+                >
+                  {t.statCard.aspectPoster}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAspect('landscape')}
+                  aria-pressed={aspect === 'landscape'}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                    aspect === 'landscape'
+                      ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
+                  }`}
+                >
+                  {t.statCard.aspectLandscape}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAspect('landscape')}
+                  aria-pressed={aspect === 'landscape'}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                    aspect === 'landscape'
+                      ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
+                  }`}
+                >
+                  {t.statCard.aspectLandscape}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAspect('square')}
+                  aria-pressed={aspect === 'square'}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                    aspect === 'square'
+                      ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
+                  }`}
+                >
+                  {t.statCard.aspectSquare}
+                </button>
+              </>
+            )}
           </div>
 
           {/* Scope / Format Switcher */}
@@ -429,7 +774,13 @@ export default function StatCardModal(props: StatCardModalProps) {
                 alt={shareTitle}
                 className={`rounded-2xl shadow-2xl border border-white/10 object-contain transition-opacity ${
                   rendering ? 'opacity-60' : 'opacity-100'
-                } ${aspect === 'square' ? 'max-h-[420px] w-auto' : 'w-full max-h-[420px]'}`}
+                } ${
+                  aspect === 'poster'
+                    ? 'max-h-[460px] w-auto'
+                    : aspect === 'square'
+                      ? 'max-h-[420px] w-auto'
+                      : 'w-full max-h-[420px]'
+                }`}
               />
               {rendering && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">

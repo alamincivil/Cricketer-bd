@@ -1,6 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, ArrowRight } from 'lucide-react';
+import {
+  Trophy,
+  ArrowRight,
+  ScrollText,
+  Medal,
+  Building2,
+  Gamepad2,
+  BookMarked,
+  Landmark,
+  Award,
+  Scale,
+  BadgeCheck,
+  Swords,
+} from 'lucide-react';
 import { getDistrictStats, getLeaders } from '../services/players';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -8,6 +21,7 @@ import { formatNumber } from '../i18n/translations';
 import PlayerCard from '../components/PlayerCard';
 import StatsHighlight from '../components/StatsHighlight';
 import LiveScores from '../components/LiveScores';
+import DailyChallengeBanner from '../components/DailyChallengeBanner';
 import OnThisDaySection from '../components/OnThisDaySection';
 import EraHighlight from '../components/EraHighlight';
 import DistrictCard from '../components/DistrictCard';
@@ -95,9 +109,187 @@ export default function HomePage() {
 
       <LiveScores />
 
+      {/* Daily Mystery Tiger Challenge Entry Banner */}
+      <section
+        aria-label={lang === 'bn' ? 'দৈনিক টাইগার চ্যালেঞ্জ' : 'Daily Mystery Tiger Challenge'}
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 md:pt-12"
+      >
+        <DailyChallengeBanner />
+      </section>
+
       {/* On This Day & Tiger Birthdays Spotlight */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
         <OnThisDaySection />
+      </section>
+
+      {/* Explore Every Corner — Visual Hub Discovery Strip */}
+      <section
+        aria-labelledby="home-hub-discovery-heading"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14"
+      >
+        <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h2
+              id="home-hub-discovery-heading"
+              className="text-3xl md:text-4xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight"
+            >
+              {t.home.discoverTitlePrefix}{' '}
+              <span className="text-flag-500 dark:text-emerald-400">
+                {t.home.discoverTitleHighlight}
+              </span>
+            </h2>
+            <p className="text-gray-600 dark:text-slate-400 font-medium mt-1.5 max-w-2xl">
+              {t.home.discoverSubtitle}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+            <Link
+              to="/caps"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-400 text-xs sm:text-sm font-bold text-gray-900 dark:text-slate-100 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Award className="w-4 h-4 text-flag-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                {lang === 'bn' ? 'অফিশিয়াল বাংলাদেশ ক্যাপ ওয়াল' : 'Official Bangladesh Cap Wall'}
+              </span>
+              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </Link>
+            <Link
+              to="/debates"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-400 text-xs sm:text-sm font-bold text-gray-900 dark:text-slate-100 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Scale className="w-4 h-4 text-flag-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                {lang === 'bn' ? 'সর্বকালের বিতর্ক মঞ্চ' : 'All-Time Debate Arena'}
+              </span>
+              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </Link>
+            <Link
+              to="/passport"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-400 text-xs sm:text-sm font-bold text-gray-900 dark:text-slate-100 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
+            >
+              <BadgeCheck className="w-4 h-4 text-flag-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                {lang === 'bn' ? 'টাইগার্স ফ্যান পাসপোর্ট' : 'Tigers Fan Passport'}
+              </span>
+              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </Link>
+            <Link
+              to="/rivalries"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-400 text-xs sm:text-sm font-bold text-gray-900 dark:text-slate-100 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Swords className="w-4 h-4 text-flag-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                {lang === 'bn' ? 'প্রতিদ্বন্দ্বিতা ও প্রতিপক্ষ ডসিয়ার' : 'Rivalry Dossiers'}
+              </span>
+              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[
+            {
+              to: '/matches',
+              title: t.home.hubMatchesTitle,
+              desc: t.home.hubMatchesDesc,
+              icon: ScrollText,
+              featured: true,
+            },
+            {
+              to: '/tournaments',
+              title: t.home.hubTournamentsTitle,
+              desc: t.home.hubTournamentsDesc,
+              icon: Medal,
+              featured: false,
+            },
+            {
+              to: '/domestic',
+              title: t.home.hubDomesticTitle,
+              desc: t.home.hubDomesticDesc,
+              icon: Landmark,
+              featured: false,
+            },
+            {
+              to: '/venues',
+              title: t.home.hubVenuesTitle,
+              desc: t.home.hubVenuesDesc,
+              icon: Building2,
+              featured: false,
+            },
+            {
+              to: '/games',
+              title: t.home.hubGamesTitle,
+              desc: t.home.hubGamesDesc,
+              icon: Gamepad2,
+              featured: false,
+            },
+            {
+              to: '/records',
+              title: lang === 'bn' ? 'বাংলাদেশ রেকর্ড বুক' : 'Bangladesh Record Book',
+              desc:
+                lang === 'bn'
+                  ? 'সর্বোচ্চ জুটি, দ্রুততম সেঞ্চুরি, ১০ প্রতিপক্ষের মুখোমুখি রেকর্ড, লাইভ মাইলফলক রাডার ও ফ্যান ভোট।'
+                  : 'Highest partnerships, fastest hundreds, 10-opponent head-to-head ledger, live Milestone Radar & fan vote.',
+              icon: BookMarked,
+              featured: false,
+            },
+          ].map((hub) => {
+            const Icon = hub.icon;
+            return (
+              <Link
+                key={hub.to}
+                to={hub.to}
+                className={`group rounded-2xl p-6 border transition-all flex flex-col justify-between gap-4 ${
+                  hub.featured
+                    ? 'bg-flag-500 dark:bg-[#043628] text-white border-flag-600/40 dark:border-emerald-800/70 hover:shadow-xl hover:shadow-flag-500/20'
+                    : 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border-gray-200/80 dark:border-slate-800 hover:border-flag-500/50 dark:hover:border-emerald-500/50 hover:shadow-lg'
+                }`}
+              >
+                <div>
+                  <div
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 ${
+                      hub.featured
+                        ? 'bg-white/15 text-flag-gold-300'
+                        : 'bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <h3
+                    className={`text-lg font-black tracking-tight ${
+                      hub.featured
+                        ? 'text-white'
+                        : 'text-gray-900 dark:text-white group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors'
+                    }`}
+                  >
+                    {hub.title}
+                  </h3>
+                  <p
+                    className={`mt-1.5 text-sm leading-relaxed ${
+                      hub.featured ? 'text-white/85' : 'text-gray-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {hub.desc}
+                  </p>
+                </div>
+
+                <div
+                  className={`inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider ${
+                    hub.featured
+                      ? 'text-flag-gold-300'
+                      : 'text-flag-600 dark:text-emerald-400'
+                  }`}
+                >
+                  <span>{t.home.openHub}</span>
+                  <ArrowRight
+                    className="w-4 h-4 transition-transform group-hover:translate-x-1"
+                    aria-hidden="true"
+                  />
+                </div>
+              </Link>
+            );
+          })}
+        </div>
       </section>
 
       {/* Era Highlight */}
