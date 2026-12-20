@@ -28,7 +28,6 @@ import {
   FixtureTeamScope,
   FixtureTimezoneMode,
   RECENT_BANGLADESH_RESULTS,
-  UPCOMING_BANGLADESH_FIXTURES,
   buildFixtureIcsContent,
   buildSeriesIcsContent,
   formatFixtureDateTime,
@@ -93,7 +92,7 @@ function triggerIcsDownload(content: string, filename: string) {
 }
 
 export default function FixturesPage() {
-  const { players } = useData();
+  const { players, fixtures } = useData();
   const { lang } = useLanguage();
   const { track } = useTrackEvent();
 
@@ -136,13 +135,13 @@ export default function FixturesPage() {
   }, [players]);
 
   const nextMatch = useMemo(() => {
-    const future = UPCOMING_BANGLADESH_FIXTURES.filter(
-      (f) => new Date(f.startTimeIso).getTime() > nowMs
-    ).sort(
-      (a, b) => new Date(a.startTimeIso).getTime() - new Date(b.startTimeIso).getTime()
-    );
-    return future[0] || UPCOMING_BANGLADESH_FIXTURES[0];
-  }, [nowMs]);
+    const future = fixtures
+      .filter((f) => new Date(f.startTimeIso).getTime() > nowMs)
+      .sort(
+        (a, b) => new Date(a.startTimeIso).getTime() - new Date(b.startTimeIso).getTime()
+      );
+    return future[0] || fixtures[0];
+  }, [fixtures, nowMs]);
 
   const nextCountdown = useMemo(
     () => (nextMatch ? getCountdownParts(nextMatch.startTimeIso, nowMs) : null),
@@ -150,12 +149,12 @@ export default function FixturesPage() {
   );
 
   const filteredUpcoming = useMemo(() => {
-    return UPCOMING_BANGLADESH_FIXTURES.filter((f) => {
+    return fixtures.filter((f) => {
       if (teamFilter !== 'all' && f.team !== teamFilter) return false;
       if (formatFilter !== 'all' && f.format !== formatFilter) return false;
       return true;
     });
-  }, [teamFilter, formatFilter]);
+  }, [fixtures, teamFilter, formatFilter]);
 
   // Group filtered fixtures by seriesId preserving chronological order
   const groupedSeries = useMemo(() => {
@@ -410,7 +409,7 @@ export default function FixturesPage() {
               <div className="mt-6 flex flex-wrap items-center gap-6 pt-5 border-t border-white/15">
                 <div>
                   <p className="text-2xl font-black tabular-nums text-flag-gold-400">
-                    {formatNumber(UPCOMING_BANGLADESH_FIXTURES.length, lang)}
+                    {formatNumber(fixtures.length, lang)}
                   </p>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-white/70">
                     {lang === 'bn' ? 'আসন্ন ম্যাচ ও সফর' : 'Upcoming Fixtures'}
@@ -555,8 +554,8 @@ export default function FixturesPage() {
                 }`}
               >
                 {lang === 'bn'
-                  ? `আসন্ন সিরিজ ও প্রেডিক্টর (${formatNumber(UPCOMING_BANGLADESH_FIXTURES.length, 'bn')})`
-                  : `Upcoming & Predictor (${UPCOMING_BANGLADESH_FIXTURES.length})`}
+                  ? `আসন্ন সিরিজ ও প্রেডিক্টর (${formatNumber(fixtures.length, 'bn')})`
+                  : `Upcoming & Predictor (${fixtures.length})`}
               </button>
               <button
                 type="button"

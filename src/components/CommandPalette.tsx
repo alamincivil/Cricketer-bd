@@ -1,14 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Award,
+  BadgeCheck,
+  BookMarked,
+  Building2,
+  CalendarDays,
   Clock,
+  Compass,
   CornerDownLeft,
   Crown,
+  Flame,
+  Gamepad2,
+  Handshake,
+  HelpCircle,
   History,
+  Info,
+  Landmark,
   MapPin,
+  Medal,
+  Scale,
+  ScrollText,
   Search,
+  Shirt,
+  Sparkles,
+  Swords,
+  Trophy,
   User,
   X,
+  Zap,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -26,9 +46,46 @@ import {
   searchPlayers,
 } from '../services/players';
 import { PlayerDivision } from '../types/player';
+import { JERSEY_ENTRIES } from '../data/jerseys';
+import { TROPHY_ENTRIES } from '../data/trophyCabinet';
+import { THRILLER_VAULT } from '../data/thrillers';
+import { HONOR_VAULT } from '../data/honors';
+import { PARTNERSHIP_VAULT } from '../data/partnerships';
+import { RIVALRY_DOSSIERS } from '../data/rivalries';
+import { HISTORIC_MATCHES } from '../data/historicMatches';
 import PlayerAvatar from './PlayerAvatar';
 
-export type QuickSearchCategory = 'all' | 'player' | 'district' | 'captain' | 'era';
+export type QuickSearchCategory =
+  | 'all'
+  | 'vault'
+  | 'moment'
+  | 'player'
+  | 'district'
+  | 'captain'
+  | 'era';
+
+type ItemBadgeKind =
+  | 'vault'
+  | 'cabinet'
+  | 'jersey'
+  | 'thriller'
+  | 'honor'
+  | 'partnership'
+  | 'rivalry'
+  | 'match'
+  | 'tigresses'
+  | 'arcade'
+  | 'passport'
+  | 'records'
+  | 'caps'
+  | 'debates'
+  | 'venues'
+  | 'domestic'
+  | 'tournaments'
+  | 'fixtures'
+  | 'daily'
+  | 'quiz'
+  | 'info';
 
 interface CommandSearchItem {
   uid: string;
@@ -39,8 +96,271 @@ interface CommandSearchItem {
   imageUrl?: string;
   avatarName?: string;
   division?: PlayerDivision;
+  badgeKind?: ItemBadgeKind;
   searchScore: number;
 }
+
+interface VaultShortcutDef {
+  id: string;
+  path: string;
+  titleEn: string;
+  titleBn: string;
+  subtitleEn: string;
+  subtitleBn: string;
+  keywords: string[];
+  badgeKind: ItemBadgeKind;
+  featured?: boolean;
+}
+
+const VAULT_SHORTCUTS: VaultShortcutDef[] = [
+  {
+    id: 'cabinet',
+    path: '/cabinet',
+    titleEn: 'Historic Series & Trophy Cabinet Vault',
+    titleBn: 'ঐতিহাসিক সিরিজ ও ট্রফি ক্যাবিনেট ভল্ট',
+    subtitleEn: '15 trophies & sweeps · Museum shelves · Dual live polls & PNG cards',
+    subtitleBn: '১৫টি ট্রফি ও বাংলাওয়াশ · মিউজিয়াম তাক · লাইভ পোল ও PNG কার্ড',
+    keywords: ['trophy', 'cabinet', 'cup', 'asia cup', 'world cup', 'banglawash', 'sweep', 'series', 'ট্রফি', 'বাংলাওয়াশ', 'ক্যাবিনেট'],
+    badgeKind: 'cabinet',
+    featured: true,
+  },
+  {
+    id: 'jerseys',
+    path: '/jerseys',
+    titleEn: 'Iconic Jerseys & Kit Evolution Archive',
+    titleBn: 'আইকনিক জার্সি ও কিট বিবর্তন আর্কাইভ',
+    subtitleEn: '16 custom-illustrated kits (1997–2024) · Front/Back flip · Live polls',
+    subtitleBn: '১৯৯৭–২০২৪ সালের ১৬টি জার্সি · সামনে/পেছনে ফ্লিপ · লাইভ পোল',
+    keywords: ['jersey', 'kit', 'shirt', 'uniform', 'jamdani', 'world cup kit', 'জার্সি', 'পোশাক', 'কিট'],
+    badgeKind: 'jersey',
+    featured: true,
+  },
+  {
+    id: 'thrillers',
+    path: '/thrillers',
+    titleEn: 'Hat-Tricks & Last-Over Thrillers Vault',
+    titleBn: 'হ্যাটট্রিক ও শেষ ওভারের থ্রিলার ভল্ট',
+    subtitleEn: '14 dramatic finishes · Ball-by-ball strips · Drama Meter & live polls',
+    subtitleBn: '১৪টি নাটকীয় মুহূর্ত · বল-বাই-বল স্ট্রিপ · ড্রামা মিটার',
+    keywords: ['thriller', 'hat-trick', 'hattrick', 'last over', 'drama', 'nidahas', 'হ্যাটট্রিক', 'থ্রিলার'],
+    badgeKind: 'thriller',
+    featured: true,
+  },
+  {
+    id: 'tigresses',
+    path: '/tigresses',
+    titleEn: "Tigresses — Women's Cricket Hub",
+    titleBn: 'বাঘিনী — বাংলাদেশ নারী ক্রিকেট হাব',
+    subtitleEn: 'Squad explorer, W-ODI & W-T20I leaders, 2018 Asia Cup glory & polls',
+    subtitleBn: 'স্কোয়াড, ওয়ানডে ও টি২০ লিডার, ২০১৮ এশিয়া কাপ ও লাইভ পোল',
+    keywords: ['tigresses', 'women', 'female', 'asia cup 2018', 'salma', 'nigar', 'বাঘিনী', 'নারী ক্রিকেট'],
+    badgeKind: 'tigresses',
+    featured: true,
+  },
+  {
+    id: 'honors',
+    path: '/honors',
+    titleEn: 'Centuries & Five-Wicket Hauls Registry',
+    titleBn: 'সেঞ্চুরি ও ৫ উইকেট হল অব ফেম',
+    subtitleEn: 'Double tons, iconic hundreds, five-fers & Tigresses honors',
+    subtitleBn: 'ডাবল সেঞ্চুরি, ঐতিহাসিক শতক, ৫ উইকেট ও বাঘিনী অর্জন',
+    keywords: ['honors', 'century', 'hundred', 'double ton', 'five-fer', '5 wicket', 'সেঞ্চুরি', '৫ উইকেট'],
+    badgeKind: 'honor',
+    featured: true,
+  },
+  {
+    id: 'partnerships',
+    path: '/partnerships',
+    titleEn: 'All-Time Partnerships & Iconic Stands',
+    titleBn: 'সর্বকালের সেরা জুটি আর্কাইভ',
+    subtitleEn: 'Record batting stands, bowling duos & contribution split bars',
+    subtitleBn: 'রেকর্ড ব্যাটিং জুটি, বোলিং ডুয়ো ও অবদানের অনুপাত',
+    keywords: ['partnership', 'stand', 'duo', '359', 'জুটি', 'পার্টনারশিপ'],
+    badgeKind: 'partnership',
+    featured: true,
+  },
+  {
+    id: 'rivalries',
+    path: '/rivalries',
+    titleEn: 'Rivalry Dossiers & Head-to-Head Hub',
+    titleBn: 'প্রতিদ্বন্দ্বিতা ও মুখোমুখি ডসিয়ার',
+    subtitleEn: 'India, Pakistan, Sri Lanka, England & more · Confidence polls',
+    subtitleBn: 'ভারত, পাকিস্তান, শ্রীলঙ্কা ও অন্যান্য প্রতিপক্ষের রেকর্ড',
+    keywords: ['rivalry', 'head to head', 'h2h', 'opponent', 'india', 'pakistan', 'প্রতিদ্বন্দ্বী'],
+    badgeKind: 'rivalry',
+    featured: true,
+  },
+  {
+    id: 'matches',
+    path: '/matches',
+    titleEn: 'Historic Match Scorecards',
+    titleBn: 'ঐতিহাসিক ম্যাচ স্কোরকার্ড',
+    subtitleEn: '13 landmark Bangladesh victories with full innings scorecards',
+    subtitleBn: '১৩টি ঐতিহাসিক জয়ের পূর্ণাঙ্গ স্কোরকার্ড ও স্মৃতি',
+    keywords: ['match', 'scorecard', 'historic', 'cardiff', 'adelaide', 'ম্যাচ', 'স্কোরকার্ড'],
+    badgeKind: 'match',
+  },
+  {
+    id: 'records',
+    path: '/records',
+    titleEn: 'Bangladesh Record Book',
+    titleBn: 'বাংলাদেশ রেকর্ড বুক',
+    subtitleEn: 'Fastest hundreds, team totals, bowling records & live poll',
+    subtitleBn: 'দ্রুততম সেঞ্চুরি, দলীয় স্কোর, বোলিং রেকর্ড ও ভোট',
+    keywords: ['record', 'fastest', 'highest', 'milestone', 'রেকর্ড', 'দ্রুততম'],
+    badgeKind: 'records',
+  },
+  {
+    id: 'caps',
+    path: '/caps',
+    titleEn: 'Official Bangladesh Cap Wall',
+    titleBn: 'অফিশিয়াল বাংলাদেশ ক্যাপ ওয়াল',
+    subtitleEn: 'Chronological Test, ODI & T20I debut cap numbers & certificates',
+    subtitleBn: 'টেস্ট, ওয়ানডে ও টি২০ অভিষেক ক্যাপ নম্বর ও সার্টিফিকেট',
+    keywords: ['cap', 'debut', 'certificate', 'ক্যাপ', 'অভিষেক'],
+    badgeKind: 'caps',
+  },
+  {
+    id: 'tournaments',
+    path: '/tournaments',
+    titleEn: 'ICC Tournaments & Campaigns',
+    titleBn: 'আইসিসি টুর্নামেন্ট ও অভিযান',
+    subtitleEn: 'World Cups, Champions Trophy, Asia Cup & U19 title runs',
+    subtitleBn: 'বিশ্বকাপ, চ্যাম্পিয়ন্স ট্রফি, এশিয়া কাপ ও যুব বিশ্বকাপ',
+    keywords: ['tournament', 'world cup', 'champions trophy', 'asia cup', 'বিশ্বকাপ', 'টুর্নামেন্ট'],
+    badgeKind: 'tournaments',
+  },
+  {
+    id: 'domestic',
+    path: '/domestic',
+    titleEn: 'Domestic Heritage & BPL Hub',
+    titleBn: 'ঘরোয়া ক্রিকেট ও বিপিএল হাব',
+    subtitleEn: 'DPL, NCL, BCL & Bangladesh Premier League champions',
+    subtitleBn: 'ডিপিএল, এনসিএল, বিসিএল ও বিপিএল ইতিহাস',
+    keywords: ['domestic', 'bpl', 'dpl', 'ncl', 'bcl', 'ঘরোয়া', 'বিপিএল'],
+    badgeKind: 'domestic',
+  },
+  {
+    id: 'venues',
+    path: '/venues',
+    titleEn: 'Iconic Stadiums & Venues',
+    titleBn: 'ঐতিহাসিক স্টেডিয়াম ও ভেন্যু',
+    subtitleEn: 'Mirpur, Chattogram, Sylhet & Bangladesh’s fortress grounds',
+    subtitleBn: 'মিরপুর, চট্টগ্রাম, সিলেট ও ঐতিহাসিক মাঠসমূহ',
+    keywords: ['venue', 'stadium', 'ground', 'mirpur', 'chattogram', 'sylhet', 'স্টেডিয়াম', 'মাঠ'],
+    badgeKind: 'venues',
+  },
+  {
+    id: 'passport',
+    path: '/passport',
+    titleEn: 'Tigers Fan Passport',
+    titleBn: 'টাইগার্স ফ্যান পাসপোর্ট',
+    subtitleEn: 'Digital collector ID, streak badges & downloadable PNG pass',
+    subtitleBn: 'ডিজিটাল ফ্যান আইডি, ব্যাজ ও ডাউনলোডযোগ্য PNG পাস',
+    keywords: ['passport', 'badge', 'id', 'collector', 'পাসপোর্ট', 'ব্যাজ'],
+    badgeKind: 'passport',
+  },
+  {
+    id: 'games',
+    path: '/games',
+    titleEn: 'Tigers Arcade (Grid, Duel & Guess)',
+    titleBn: 'টাইগার্স আর্কেড গেমস',
+    subtitleEn: 'Play Tigers Grid 3×3, Stat Duel & Guess the Tiger with leaderboard',
+    subtitleBn: 'টাইগার্স গ্রিড, স্ট্যাট ডুয়েল ও খেলোয়াড় অনুমান গেম',
+    keywords: ['game', 'arcade', 'grid', 'duel', 'guess', 'leaderboard', 'গেম', 'আর্কেড'],
+    badgeKind: 'arcade',
+  },
+  {
+    id: 'daily',
+    path: '/daily',
+    titleEn: 'Daily Mystery Tiger',
+    titleBn: 'দৈনিক মিস্ট্রি টাইগার',
+    subtitleEn: 'Wordle-style daily cricketer puzzle with streak tracking',
+    subtitleBn: 'প্রতিদিনের ক্রিকেটার অনুমান চ্যালেঞ্জ ও স্ট্রিক',
+    keywords: ['daily', 'mystery', 'puzzle', 'streak', 'দৈনিক', 'চ্যালেঞ্জ'],
+    badgeKind: 'daily',
+  },
+  {
+    id: 'quiz',
+    path: '/quiz',
+    titleEn: 'Cricket Trivia Quiz',
+    titleBn: 'ক্রিকেট কুইজ চ্যালেঞ্জ',
+    subtitleEn: 'Test your Bangladesh cricket knowledge & global leaderboard',
+    subtitleBn: 'বাংলাদেশ ক্রিকেট জ্ঞান যাচাই ও লিডারবোর্ড',
+    keywords: ['quiz', 'trivia', 'questions', 'কুইজ', 'প্রশ্ন'],
+    badgeKind: 'quiz',
+  },
+  {
+    id: 'debates',
+    path: '/debates',
+    titleEn: 'All-Time Debate Arena',
+    titleBn: 'সর্বকালের বিতর্ক মঞ্চ',
+    subtitleEn: 'Vote on iconic head-to-head Bangladesh cricket debates',
+    subtitleBn: 'সেরা বিতর্কগুলোতে সরাসরি ভোট দিন ও মতামত দেখুন',
+    keywords: ['debate', 'poll', 'vote', 'versus', 'বিতর্ক', 'ভোট'],
+    badgeKind: 'debates',
+  },
+  {
+    id: 'fanzone',
+    path: '/fanzone',
+    titleEn: 'Fan Zone & Dream XI Builder',
+    titleBn: 'ফ্যান জোন ও ড্রিম একাদশ বিল্ডার',
+    subtitleEn: 'Pick your All-Time Bangladesh XI on a pitch poster & share PNG',
+    subtitleBn: 'সর্বকালের সেরা বাংলাদেশ একাদশ গড়ুন ও PNG শেয়ার করুন',
+    keywords: ['dream xi', 'xi builder', 'fanzone', 'squad', 'ড্রিম একাদশ', 'ফ্যান জোন'],
+    badgeKind: 'vault',
+  },
+  {
+    id: 'fixtures',
+    path: '/fixtures',
+    titleEn: 'Upcoming Fixtures & Predictions',
+    titleBn: 'আসন্ন সূচি ও প্রেডিকশন',
+    subtitleEn: 'Match schedule, live fan winner predictions & Player to Watch polls',
+    subtitleBn: 'আগামী ম্যাচের সূচি ও লাইভ ফ্যান প্রেডিকশন পোল',
+    keywords: ['fixture', 'schedule', 'upcoming', 'prediction', 'সূচি', 'খেলা'],
+    badgeKind: 'fixtures',
+  },
+  {
+    id: 'compare',
+    path: '/compare',
+    titleEn: 'Head-to-Head Player Comparison',
+    titleBn: 'খেলোয়াড় তুলনা',
+    subtitleEn: 'Compare career stats, radars & generate versus PNG stat cards',
+    subtitleBn: 'দুই খেলোয়াড়ের পরিসংখ্যান ও রাডার চার্ট তুলনা করুন',
+    keywords: ['compare', 'comparison', 'vs', 'radar', 'তুলনা'],
+    badgeKind: 'records',
+  },
+  {
+    id: 'leaders',
+    path: '/leaders',
+    titleEn: 'All-Time Career Leaders',
+    titleBn: 'সর্বকালের শীর্ষ খেলোয়াড়',
+    subtitleEn: 'Run scorers, wicket takers, hundreds & format leaderboards',
+    subtitleBn: 'সর্বাধিক রান, উইকেট ও সেঞ্চুরির তালিকা',
+    keywords: ['leader', 'top', 'most runs', 'most wickets', 'লিডারবোর্ড', 'শীর্ষ'],
+    badgeKind: 'records',
+  },
+  {
+    id: 'milestones',
+    path: '/milestones',
+    titleEn: 'Historic Milestones Timeline',
+    titleBn: 'ঐতিহাসিক মাইলফলক টাইমলাইন',
+    subtitleEn: 'Every turning point in Bangladesh cricket history',
+    subtitleBn: 'বাংলাদেশ ক্রিকেটের প্রতিটি ঐতিহাসিক মুহূর্ত',
+    keywords: ['milestone', 'timeline', 'history', 'মাইলফলক', 'ইতিহাস'],
+    badgeKind: 'vault',
+  },
+  {
+    id: 'about',
+    path: '/about',
+    titleEn: 'About Cricketer.bd',
+    titleBn: 'ক্রিকেটার.বিডি সম্পর্কে',
+    subtitleEn: 'Methodology, editorial standards & data sources',
+    subtitleBn: 'তথ্যসূত্র ও প্ল্যাটফর্ম পরিচিতি',
+    keywords: ['about', 'info', 'sources', 'সম্পর্কে'],
+    badgeKind: 'info',
+  },
+];
 
 interface StoredRecentItem {
   uid: string;
@@ -102,7 +422,7 @@ function scoreFieldMatch(field: string, query: string, weight: number): number {
   if (!f || !query) return 0;
   if (f === query) return 100 * weight;
   if (f.startsWith(query)) return 75 * weight;
-  const words = f.split(/[\s,.-]+/);
+  const words = f.split(/[\s,.\-–/]+/);
   if (words.some((w) => w.startsWith(query))) return 55 * weight;
   if (f.includes(query)) return 30 * weight;
   return 0;
@@ -174,6 +494,113 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     return Array.from(grouped.values()).sort((a, b) => b.matches - a.matches || b.won - a.won);
   }, [captains]);
 
+  // Pre-indexed cross-vault moment entries across Jerseys, Thrillers, Honors, Partnerships, Rivalries & Matches
+  const allMomentItems = useMemo(() => {
+    const items: Array<{
+      uid: string;
+      titleEn: string;
+      titleBn: string;
+      subtitleEn: string;
+      subtitleBn: string;
+      path: string;
+      badgeKind: ItemBadgeKind;
+      keywords: string;
+    }> = [];
+
+    TROPHY_ENTRIES.forEach((tr) => {
+      items.push({
+        uid: `moment:trophy:${tr.id}`,
+        titleEn: tr.titleEn,
+        titleBn: tr.titleBn,
+        subtitleEn: `Trophy Cabinet · ${tr.year} · ${tr.scorelineEn}`,
+        subtitleBn: `ট্রফি ক্যাবিনেট · ${tr.yearBn} · ${tr.scorelineBn}`,
+        path: `/cabinet#${tr.id}`,
+        badgeKind: 'cabinet',
+        keywords: `trophy cabinet cup series banglawash sweep ${tr.year} ${tr.yearBn} ${tr.category} ${tr.opponentEn} ${tr.opponentBn} ${tr.captainEn} ${tr.captainBn} ${tr.mvpEn} ${tr.venueEn}`,
+      });
+    });
+
+    JERSEY_ENTRIES.forEach((j) => {
+      items.push({
+        uid: `moment:jersey:${j.id}`,
+        titleEn: j.titleEn,
+        titleBn: j.titleBn,
+        subtitleEn: `Jersey Archive · ${j.year} · ${j.tournamentEn}`,
+        subtitleBn: `জার্সি আর্কাইভ · ${j.yearBn} · ${j.tournamentBn}`,
+        path: `/jerseys#${j.id}`,
+        badgeKind: 'jersey',
+        keywords: `jersey kit shirt ${j.year} ${j.yearBn} ${j.category} ${j.pattern} ${j.heroNamesEn.join(' ')} ${j.heroNamesBn.join(' ')} ${j.designerNoteEn}`,
+      });
+    });
+
+    THRILLER_VAULT.forEach((th) => {
+      items.push({
+        uid: `moment:thriller:${th.id}`,
+        titleEn: th.titleEn,
+        titleBn: th.titleBn,
+        subtitleEn: `Thrillers Vault · ${th.heroNameEn} vs ${th.opponentEn} (${th.yearEn})`,
+        subtitleBn: `থ্রিলার ভল্ট · ${th.heroNameBn} বনাম ${th.opponentBn} (${th.yearBn})`,
+        path: `/thrillers#${th.id}`,
+        badgeKind: 'thriller',
+        keywords: `thriller hat-trick hattrick ${th.category} ${th.format} ${th.badgeFigureEn} ${th.venueEn} ${th.opponentEn} ${th.heroNameEn} ${th.heroNameBn}`,
+      });
+    });
+
+    HONOR_VAULT.forEach((h) => {
+      items.push({
+        uid: `moment:honor:${h.id}`,
+        titleEn: `${h.playerNameEn}: ${h.figureEn} — ${h.headlineEn}`,
+        titleBn: `${h.playerNameBn}: ${h.figureBn} — ${h.headlineBn}`,
+        subtitleEn: `100s & 5-Fers · ${h.format} vs ${h.opponentEn} (${h.yearLabelEn})`,
+        subtitleBn: `সেঞ্চুরি ও ৫ উইকেট · ${h.format} বনাম ${h.opponentBn} (${h.yearLabelBn})`,
+        path: `/honors#${h.id}`,
+        badgeKind: 'honor',
+        keywords: `honor century double ton five-fer 5 wicket ${h.category} ${h.format} ${h.figureEn} ${h.opponentEn} ${h.venueEn} ${h.playerNameEn} ${h.playerNameBn}`,
+      });
+    });
+
+    PARTNERSHIP_VAULT.forEach((p) => {
+      items.push({
+        uid: `moment:partnership:${p.id}`,
+        titleEn: p.titleEn,
+        titleBn: p.titleBn,
+        subtitleEn: `Partnerships · ${p.headlineStatEn} vs ${p.opponentEn} (${p.yearLabelEn})`,
+        subtitleBn: `জুটি আর্কাইভ · ${p.headlineStatBn} বনাম ${p.opponentBn} (${p.yearLabelBn})`,
+        path: `/partnerships#${p.id}`,
+        badgeKind: 'partnership',
+        keywords: `partnership stand duo ${p.category} ${p.format} ${p.headlineStatEn} ${p.opponentEn} ${p.playerA.labelEn} ${p.playerB.labelEn} ${p.playerA.labelBn} ${p.playerB.labelBn}`,
+      });
+    });
+
+    RIVALRY_DOSSIERS.forEach((r) => {
+      items.push({
+        uid: `moment:rivalry:${r.id}`,
+        titleEn: r.rivalryTitleEn,
+        titleBn: r.rivalryTitleBn,
+        subtitleEn: `Rivalry Dossier · vs ${r.opponentEn} (${r.division === 'women' ? "Women's" : "Men's"})`,
+        subtitleBn: `প্রতিদ্বন্দ্বিতা · বনাম ${r.opponentBn} (${r.division === 'women' ? 'নারী' : 'পুরুষ'})`,
+        path: `/rivalries/${r.id}`,
+        badgeKind: 'rivalry',
+        keywords: `rivalry h2h head to head ${r.opponentEn} ${r.opponentBn} ${r.code} ${r.division}`,
+      });
+    });
+
+    HISTORIC_MATCHES.forEach((m) => {
+      items.push({
+        uid: `moment:match:${m.id}`,
+        titleEn: m.titleEn,
+        titleBn: m.titleBn,
+        subtitleEn: `Scorecard · ${m.format} · ${m.resultEn} (${m.year})`,
+        subtitleBn: `স্কোরকার্ড · ${m.format} · ${m.resultBn} (${m.year})`,
+        path: `/matches#${m.id}`,
+        badgeKind: 'match',
+        keywords: `match scorecard ${m.year} ${m.format} ${m.tournamentEn} ${m.opponentEn} ${m.venueEn} ${m.playerOfMatchEn} ${m.opponentBn} ${m.venueBn}`,
+      });
+    });
+
+    return items;
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     setQuery('');
@@ -196,6 +623,29 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
   const { groupedResults, countsByCategory } = useMemo(() => {
     const q = query.trim().toLowerCase();
+
+    const toVaultItem = (v: VaultShortcutDef, score: number): CommandSearchItem => ({
+      uid: `vault:${v.id}`,
+      category: 'vault',
+      title: lang === 'bn' ? v.titleBn : v.titleEn,
+      subtitle: lang === 'bn' ? v.subtitleBn : v.subtitleEn,
+      path: v.path,
+      badgeKind: v.badgeKind,
+      searchScore: score,
+    });
+
+    const toMomentItem = (
+      m: (typeof allMomentItems)[number],
+      score: number
+    ): CommandSearchItem => ({
+      uid: m.uid,
+      category: 'moment',
+      title: lang === 'bn' ? m.titleBn : m.titleEn,
+      subtitle: lang === 'bn' ? m.subtitleBn : m.subtitleEn,
+      path: m.path,
+      badgeKind: m.badgeKind,
+      searchScore: score,
+    });
 
     const toPlayerItem = (p: (typeof players)[number], score: number): CommandSearchItem => {
       const agg = computeCareerDeeperStats(p.statsSummary);
@@ -275,6 +725,16 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     };
 
     if (!q) {
+      const defaultVaults = (
+        activeCategory === 'vault'
+          ? VAULT_SHORTCUTS
+          : VAULT_SHORTCUTS.filter((v) => v.featured)
+      ).map((v, idx) => toVaultItem(v, 100 - idx));
+
+      const defaultMoments = (
+        activeCategory === 'moment' ? allMomentItems.slice(0, 12) : allMomentItems.slice(0, 4)
+      ).map((m, idx) => toMomentItem(m, 100 - idx));
+
       const featuredPool = players.filter((p) => p.featured);
       const topPlayers = (featuredPool.length >= 4 ? featuredPool : players)
         .slice(0, 5)
@@ -286,13 +746,23 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
       return {
         groupedResults: {
+          vault: defaultVaults,
+          moment: defaultMoments,
           player: topPlayers,
           district: topDistricts,
           captain: topCaptains,
           era: allEras,
         },
         countsByCategory: {
-          all: topPlayers.length + topDistricts.length + topCaptains.length + allEras.length,
+          all:
+            VAULT_SHORTCUTS.length +
+            allMomentItems.length +
+            topPlayers.length +
+            topDistricts.length +
+            topCaptains.length +
+            allEras.length,
+          vault: VAULT_SHORTCUTS.length,
+          moment: allMomentItems.length,
           player: topPlayers.length,
           district: topDistricts.length,
           captain: topCaptains.length,
@@ -301,7 +771,37 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       };
     }
 
-    // Search Players (EN + BN + fuzzy fallback)
+    // Score Vaults & Pages
+    const scoredVaults = VAULT_SHORTCUTS.map((v) => {
+      const bestScore = Math.max(
+        scoreFieldMatch(v.titleEn, q, 2.3),
+        scoreFieldMatch(v.titleBn, q, 2.3),
+        scoreFieldMatch(v.id, q, 1.9),
+        scoreFieldMatch(v.subtitleEn, q, 1.0),
+        scoreFieldMatch(v.subtitleBn, q, 1.0),
+        ...v.keywords.map((kw) => scoreFieldMatch(kw, q, 1.7))
+      );
+      return bestScore > 0 ? toVaultItem(v, bestScore + (v.featured ? 8 : 0)) : null;
+    })
+      .filter((x): x is CommandSearchItem => Boolean(x))
+      .sort((a, b) => b.searchScore - a.searchScore);
+
+    // Score Cross-Vault Moments (Jerseys, Thrillers, Honors, Partnerships, Rivalries, Matches)
+    const scoredMoments = allMomentItems
+      .map((m) => {
+        const bestScore = Math.max(
+          scoreFieldMatch(m.titleEn, q, 2.1),
+          scoreFieldMatch(m.titleBn, q, 2.1),
+          scoreFieldMatch(m.subtitleEn, q, 1.2),
+          scoreFieldMatch(m.subtitleBn, q, 1.2),
+          scoreFieldMatch(m.keywords, q, 1.35)
+        );
+        return bestScore > 0 ? toMomentItem(m, bestScore) : null;
+      })
+      .filter((x): x is CommandSearchItem => Boolean(x))
+      .sort((a, b) => b.searchScore - a.searchScore);
+
+    // Score Players (EN + BN + fuzzy fallback)
     const scoredPlayers: CommandSearchItem[] = [];
     const matchedPlayerIds = new Set<string>();
 
@@ -329,7 +829,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
       if (bestScore > 0) {
         matchedPlayerIds.add(p.id);
-        const prominenceBonus = (p.featured ? 8 : 0) + Math.min(10, agg.runs / 1000 + agg.wickets / 30);
+        const prominenceBonus =
+          (p.featured ? 8 : 0) + Math.min(10, agg.runs / 1000 + agg.wickets / 30);
         scoredPlayers.push(toPlayerItem(p, bestScore + prominenceBonus));
       }
     });
@@ -346,7 +847,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
     scoredPlayers.sort((a, b) => b.searchScore - a.searchScore);
 
-    // Search Districts (EN + BN + spelling aliases)
+    // Score Districts
     const scoredDistricts = districtRecords
       .map((rec) => {
         const bn = translateDistrict(rec.district, 'bn');
@@ -361,7 +862,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       .filter((x): x is CommandSearchItem => Boolean(x))
       .sort((a, b) => b.searchScore - a.searchScore);
 
-    // Search Captains (EN + BN + keyword)
+    // Score Captains
     const scoredCaptains = aggregatedCaptains
       .map((cap) => {
         const bnName = translateCaptainName(cap.name, 'bn', cap.id);
@@ -380,7 +881,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       .filter((x): x is CommandSearchItem => Boolean(x))
       .sort((a, b) => b.searchScore - a.searchScore);
 
-    // Search Eras (EN + BN)
+    // Score Eras
     const scoredEras = eras
       .map((era) => {
         const enLoc = getLocalizedEra(era, 'en');
@@ -401,30 +902,77 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       .filter((x): x is CommandSearchItem => Boolean(x))
       .sort((a, b) => b.searchScore - a.searchScore);
 
-    const pSlice = activeCategory === 'player' ? scoredPlayers.slice(0, 12) : scoredPlayers.slice(0, 6);
-    const dSlice = activeCategory === 'district' ? scoredDistricts.slice(0, 12) : scoredDistricts.slice(0, 5);
-    const cSlice = activeCategory === 'captain' ? scoredCaptains.slice(0, 12) : scoredCaptains.slice(0, 5);
-    const eSlice = scoredEras;
-
     return {
       groupedResults: {
-        player: pSlice,
-        district: dSlice,
-        captain: cSlice,
-        era: eSlice,
+        vault: activeCategory === 'vault' ? scoredVaults.slice(0, 20) : scoredVaults.slice(0, 5),
+        moment:
+          activeCategory === 'moment' ? scoredMoments.slice(0, 20) : scoredMoments.slice(0, 6),
+        player:
+          activeCategory === 'player' ? scoredPlayers.slice(0, 12) : scoredPlayers.slice(0, 5),
+        district:
+          activeCategory === 'district'
+            ? scoredDistricts.slice(0, 12)
+            : scoredDistricts.slice(0, 4),
+        captain:
+          activeCategory === 'captain' ? scoredCaptains.slice(0, 12) : scoredCaptains.slice(0, 4),
+        era: scoredEras,
       },
       countsByCategory: {
-        all: scoredPlayers.length + scoredDistricts.length + scoredCaptains.length + scoredEras.length,
+        all:
+          scoredVaults.length +
+          scoredMoments.length +
+          scoredPlayers.length +
+          scoredDistricts.length +
+          scoredCaptains.length +
+          scoredEras.length,
+        vault: scoredVaults.length,
+        moment: scoredMoments.length,
         player: scoredPlayers.length,
         district: scoredDistricts.length,
         captain: scoredCaptains.length,
         era: scoredEras.length,
       },
     };
-  }, [query, activeCategory, players, districtRecords, aggregatedCaptains, eras, playerMap, lang, t]);
+  }, [
+    query,
+    activeCategory,
+    allMomentItems,
+    players,
+    districtRecords,
+    aggregatedCaptains,
+    eras,
+    playerMap,
+    lang,
+    t,
+  ]);
 
   const itemLookup = useMemo(() => {
     const map = new Map<string, CommandSearchItem>();
+
+    VAULT_SHORTCUTS.forEach((v) => {
+      map.set(`vault:${v.id}`, {
+        uid: `vault:${v.id}`,
+        category: 'vault',
+        title: lang === 'bn' ? v.titleBn : v.titleEn,
+        subtitle: lang === 'bn' ? v.subtitleBn : v.subtitleEn,
+        path: v.path,
+        badgeKind: v.badgeKind,
+        searchScore: 0,
+      });
+    });
+
+    allMomentItems.forEach((m) => {
+      map.set(m.uid, {
+        uid: m.uid,
+        category: 'moment',
+        title: lang === 'bn' ? m.titleBn : m.titleEn,
+        subtitle: lang === 'bn' ? m.subtitleBn : m.subtitleEn,
+        path: m.path,
+        badgeKind: m.badgeKind,
+        searchScore: 0,
+      });
+    });
+
     players.forEach((p) => {
       const agg = computeCareerDeeperStats(p.statsSummary);
       const metaParts = [translateRole(p.role, lang)];
@@ -478,7 +1026,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       });
     });
     return map;
-  }, [players, districtRecords, aggregatedCaptains, eras, playerMap, lang, t]);
+  }, [allMomentItems, players, districtRecords, aggregatedCaptains, eras, playerMap, lang, t]);
 
   const recentItems = useMemo(() => {
     if (query.trim() || activeCategory !== 'all') return [];
@@ -499,7 +1047,29 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       });
     }
 
-    if ((activeCategory === 'all' || activeCategory === 'player') && groupedResults.player.length > 0) {
+    if ((activeCategory === 'all' || activeCategory === 'vault') && groupedResults.vault.length > 0) {
+      list.push({
+        key: 'vaults',
+        label: t.quickSearch.vaultsGroup,
+        items: groupedResults.vault,
+      });
+    }
+
+    if (
+      (activeCategory === 'all' || activeCategory === 'moment') &&
+      groupedResults.moment.length > 0
+    ) {
+      list.push({
+        key: 'moments',
+        label: t.quickSearch.momentsGroup,
+        items: groupedResults.moment,
+      });
+    }
+
+    if (
+      (activeCategory === 'all' || activeCategory === 'player') &&
+      groupedResults.player.length > 0
+    ) {
       list.push({
         key: 'players',
         label: t.quickSearch.playersGroup,
@@ -507,7 +1077,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       });
     }
 
-    if ((activeCategory === 'all' || activeCategory === 'district') && groupedResults.district.length > 0) {
+    if (
+      (activeCategory === 'all' || activeCategory === 'district') &&
+      groupedResults.district.length > 0
+    ) {
       list.push({
         key: 'districts',
         label: t.quickSearch.districtsGroup,
@@ -515,7 +1088,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       });
     }
 
-    if ((activeCategory === 'all' || activeCategory === 'captain') && groupedResults.captain.length > 0) {
+    if (
+      (activeCategory === 'all' || activeCategory === 'captain') &&
+      groupedResults.captain.length > 0
+    ) {
       list.push({
         key: 'captains',
         label: t.quickSearch.captainsGroup,
@@ -534,9 +1110,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     return list;
   }, [recentItems, activeCategory, groupedResults, t]);
 
-  const flatItems = useMemo(() => {
-    return sections.flatMap((section) => section.items);
-  }, [sections]);
+  const flatItems = useMemo(() => sections.flatMap((section) => section.items), [sections]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -600,6 +1174,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
   const tabs: { key: QuickSearchCategory; label: string; count: number }[] = [
     { key: 'all', label: t.quickSearch.allTab, count: countsByCategory.all },
+    { key: 'vault', label: t.quickSearch.vaultsTab, count: countsByCategory.vault },
+    { key: 'moment', label: t.quickSearch.momentsTab, count: countsByCategory.moment },
     { key: 'player', label: t.quickSearch.playersTab, count: countsByCategory.player },
     { key: 'district', label: t.quickSearch.districtsTab, count: countsByCategory.district },
     { key: 'captain', label: t.quickSearch.captainsTab, count: countsByCategory.captain },
@@ -608,7 +1184,143 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
   let runningIndex = -1;
 
+  const renderBadgeIcon = (kind: ItemBadgeKind = 'vault') => {
+    const base =
+      'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border';
+    switch (kind) {
+      case 'cabinet':
+        return (
+          <div className={`${base} bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70`}>
+            <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          </div>
+        );
+      case 'jersey':
+        return (
+          <div className={`${base} bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70`}>
+            <Shirt className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+          </div>
+        );
+      case 'thriller':
+        return (
+          <div className={`${base} bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70`}>
+            <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          </div>
+        );
+      case 'tigresses':
+        return (
+          <div className={`${base} bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70`}>
+            <Crown className="w-4 h-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+          </div>
+        );
+      case 'honor':
+        return (
+          <div className={`${base} bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70`}>
+            <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          </div>
+        );
+      case 'partnership':
+        return (
+          <div className={`${base} bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70`}>
+            <Handshake className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+          </div>
+        );
+      case 'rivalry':
+        return (
+          <div className={`${base} bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70`}>
+            <Swords className="w-4 h-4 text-rose-700 dark:text-rose-400" aria-hidden="true" />
+          </div>
+        );
+      case 'match':
+        return (
+          <div className={`${base} bg-stone-100 dark:bg-slate-800 border-stone-200 dark:border-slate-700`}>
+            <ScrollText className="w-4 h-4 text-stone-700 dark:text-slate-300" aria-hidden="true" />
+          </div>
+        );
+      case 'records':
+        return (
+          <div className={`${base} bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70`}>
+            <BookMarked className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+          </div>
+        );
+      case 'caps':
+        return (
+          <div className={`${base} bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70`}>
+            <Award className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+          </div>
+        );
+      case 'tournaments':
+        return (
+          <div className={`${base} bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70`}>
+            <Medal className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+          </div>
+        );
+      case 'domestic':
+        return (
+          <div className={`${base} bg-stone-100 dark:bg-slate-800 border-stone-200 dark:border-slate-700`}>
+            <Landmark className="w-4 h-4 text-stone-700 dark:text-slate-300" aria-hidden="true" />
+          </div>
+        );
+      case 'venues':
+        return (
+          <div className={`${base} bg-stone-100 dark:bg-slate-800 border-stone-200 dark:border-slate-700`}>
+            <Building2 className="w-4 h-4 text-stone-700 dark:text-slate-300" aria-hidden="true" />
+          </div>
+        );
+      case 'passport':
+        return (
+          <div className={`${base} bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70`}>
+            <BadgeCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+          </div>
+        );
+      case 'arcade':
+        return (
+          <div className={`${base} bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70`}>
+            <Gamepad2 className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+          </div>
+        );
+      case 'daily':
+        return (
+          <div className={`${base} bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70`}>
+            <Flame className="w-4 h-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+          </div>
+        );
+      case 'quiz':
+        return (
+          <div className={`${base} bg-stone-100 dark:bg-slate-800 border-stone-200 dark:border-slate-700`}>
+            <HelpCircle className="w-4 h-4 text-stone-700 dark:text-slate-300" aria-hidden="true" />
+          </div>
+        );
+      case 'debates':
+        return (
+          <div className={`${base} bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70`}>
+            <Scale className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+          </div>
+        );
+      case 'fixtures':
+        return (
+          <div className={`${base} bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70`}>
+            <CalendarDays className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+          </div>
+        );
+      case 'info':
+        return (
+          <div className={`${base} bg-stone-100 dark:bg-slate-800 border-stone-200 dark:border-slate-700`}>
+            <Info className="w-4 h-4 text-stone-700 dark:text-slate-300" aria-hidden="true" />
+          </div>
+        );
+      default:
+        return (
+          <div className={`${base} bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70`}>
+            <Compass className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+          </div>
+        );
+    }
+  };
+
   const renderCategoryIcon = (item: CommandSearchItem) => {
+    if (item.category === 'vault' || item.category === 'moment') {
+      return renderBadgeIcon(item.badgeKind);
+    }
     if (item.category === 'player') {
       return (
         <PlayerAvatar
@@ -629,7 +1341,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         />
       ) : (
         <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center shrink-0">
-          <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
         </div>
       );
     }
@@ -649,7 +1361,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center px-3 pt-12 sm:pt-20 pb-6 bg-gray-950/60 dark:bg-slate-950/75 backdrop-blur-xs"
+      className="fixed inset-0 z-[90] flex items-start justify-center px-3 pt-4 sm:pt-20 pb-4 sm:pb-6 bg-gray-950/60 dark:bg-slate-950/75 backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -661,7 +1373,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         aria-modal="true"
         aria-label={t.quickSearch.dialogLabel}
         onKeyDown={handleKeyDown}
-        className="w-full max-w-2xl bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-gray-200 dark:border-slate-700 overflow-hidden flex flex-col max-h-[82vh]"
+        className="w-full max-w-2xl bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-gray-200 dark:border-slate-700 overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[82vh]"
       >
         {/* Search Input Bar */}
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-gray-100 dark:border-slate-800">
@@ -678,7 +1390,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.quickSearch.placeholder}
-            className="flex-1 bg-transparent text-sm sm:text-base font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none min-w-0"
+            className="flex-1 bg-transparent text-base font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none min-w-0"
           />
           {query && (
             <button
@@ -688,7 +1400,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                 inputRef.current?.focus();
               }}
               aria-label={t.quickSearch.clearQuery}
-              className="p-1.5 rounded-lg text-gray-400 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="p-2.5 -mr-1 rounded-lg text-gray-400 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -697,7 +1409,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
             type="button"
             onClick={onClose}
             aria-label={t.quickSearch.closeDialog}
-            className="px-2 py-1 rounded-md border border-gray-200 dark:border-slate-700 text-[11px] font-mono font-semibold text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 hover:border-gray-300 dark:hover:border-slate-600 transition-colors cursor-pointer shrink-0"
+            className="px-2.5 py-2 sm:px-2 sm:py-1 rounded-md border border-gray-200 dark:border-slate-700 text-[11px] font-mono font-semibold text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 hover:border-gray-300 dark:hover:border-slate-600 transition-colors cursor-pointer shrink-0"
           >
             ESC
           </button>
@@ -808,7 +1520,9 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                           )}
                           <CornerDownLeft
                             className={`w-4 h-4 transition-opacity ${
-                              isActive ? 'opacity-100 text-flag-500 dark:text-emerald-400' : 'opacity-0'
+                              isActive
+                                ? 'opacity-100 text-flag-500 dark:text-emerald-400'
+                                : 'opacity-0'
                             }`}
                             aria-hidden="true"
                           />
@@ -824,7 +1538,9 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
               <div className="w-12 h-12 rounded-full bg-gray-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-3">
                 <User className="w-5 h-5 text-gray-400 dark:text-slate-500" aria-hidden="true" />
               </div>
-              <p className="text-sm font-bold text-gray-900 dark:text-slate-100">{t.quickSearch.noResultsTitle}</p>
+              <p className="text-sm font-bold text-gray-900 dark:text-slate-100">
+                {t.quickSearch.noResultsTitle}
+              </p>
               <p className="text-xs text-gray-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
                 {t.quickSearch.noResultsDesc}
               </p>

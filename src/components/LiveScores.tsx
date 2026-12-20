@@ -10,13 +10,13 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useData } from '../contexts/DataContext';
 import { formatNumber, translateFormat } from '../i18n/translations';
 import {
   BangladeshFixture,
   FixtureFormat,
   FixtureTeamScope,
   RECENT_BANGLADESH_RESULTS,
-  UPCOMING_BANGLADESH_FIXTURES,
   buildFixtureIcsContent,
 } from '../data/fixturesSchedule';
 
@@ -39,6 +39,17 @@ interface LiveApiMatch {
   score: ScoreInning[];
   matchStarted: boolean;
   matchEnded: boolean;
+}
+
+export interface LiveTickerMatch {
+  id: string;
+  name: string;
+  status: string;
+  scoreLine: string;
+}
+
+interface LiveScoresProps {
+  onLiveMatchesChange?: (matches: LiveTickerMatch[]) => void;
 }
 
 type MatchCenterTab = 'live' | 'upcoming' | 'recent';
@@ -114,8 +125,9 @@ function formatDateBst(iso: string, lang: 'en' | 'bn', includeTime: boolean): st
   }
 }
 
-export default function LiveScores() {
+export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}) {
   const { lang, t } = useLanguage();
+  const { fixtures } = useData();
   const [apiMatches, setApiMatches] = useState<LiveApiMatch[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<MatchCenterTab>('upcoming');
@@ -188,6 +200,21 @@ export default function LiveScores() {
     [apiMatches]
   );
 
+  useEffect(() => {
+    if (!onLiveMatchesChange) return;
+    const active = apiMatches
+      .filter((m) => m.matchStarted && !m.matchEnded)
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        status: m.status || '',
+        scoreLine: (m.score || [])
+          .map((s) => `${s.inning}: ${s.r}/${s.w} (${s.o})`)
+          .join(' · '),
+      }));
+    onLiveMatchesChange(active);
+  }, [apiMatches, onLiveMatchesChange]);
+
   const upcomingFixtures = useMemo(() => {
     // Merge any future API matches cleanly ahead of curated FTP fixtures
     const apiUpcoming: BangladeshFixture[] = apiMatches
@@ -215,7 +242,7 @@ export default function LiveScores() {
         };
       });
 
-    const merged = [...apiUpcoming, ...UPCOMING_BANGLADESH_FIXTURES]
+    const merged = [...apiUpcoming, ...fixtures]
       .filter((f) => {
         if (teamFilter !== 'all' && f.team !== teamFilter) return false;
         return new Date(f.startTimeIso).getTime() >= nowMs - 6 * 60 * 60 * 1000;
@@ -225,14 +252,12 @@ export default function LiveScores() {
           new Date(a.startTimeIso).getTime() - new Date(b.startTimeIso).getTime()
       );
 
-    // If all dates in static list are ever in the far past, still show the latest curated items gracefully
+    // If all dates in list are ever in the far past, still show the latest curated items gracefully
     if (merged.length === 0) {
-      return UPCOMING_BANGLADESH_FIXTURES.filter(
-        (f) => teamFilter === 'all' || f.team === teamFilter
-      );
+      return fixtures.filter((f) => teamFilter === 'all' || f.team === teamFilter);
     }
     return merged;
-  }, [apiMatches, teamFilter, nowMs]);
+  }, [apiMatches, fixtures, teamFilter, nowMs]);
 
   const nextFixture = upcomingFixtures[0] || null;
   const remainingUpcoming = showAllUpcoming

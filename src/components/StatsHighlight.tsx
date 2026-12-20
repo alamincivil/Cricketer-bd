@@ -1,5 +1,5 @@
-import React from 'react';
-import { Users, Calendar, Trophy } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Users, Calendar, MapPin } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatNumber } from '../i18n/translations';
@@ -9,6 +9,15 @@ export default function StatsHighlight() {
   const { players, milestones } = useData();
   const { lang, t } = useLanguage();
   const yearsSpan = getHistoryYearsSpan(milestones);
+  const districtsCount = useMemo(
+    () =>
+      new Set(
+        players
+          .map((p) => (typeof p.district === 'string' ? p.district.trim() : ''))
+          .filter(Boolean)
+      ).size,
+    [players]
+  );
 
   const stats = [
     {
@@ -24,9 +33,9 @@ export default function StatsHighlight() {
       color: 'bg-flag-red-500',
     },
     {
-      label: t.home.cricketFormats,
-      value: formatNumber(3, lang),
-      icon: Trophy,
+      label: t.home.districtsRepresented,
+      value: formatNumber(districtsCount, lang),
+      icon: MapPin,
       color: 'bg-flag-gold-400',
     },
   ];

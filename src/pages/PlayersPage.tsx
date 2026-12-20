@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Users,
   Search,
@@ -12,6 +12,8 @@ import {
   ChevronRight,
   ChevronDown,
   ArrowUpDown,
+  Crown,
+  ArrowRight,
 } from 'lucide-react';
 import {
   searchAndFilter,
@@ -542,41 +544,54 @@ export default function PlayersPage() {
         className="max-w-7xl mx-auto px-4 py-10 sm:px-6 lg:px-8 scroll-mt-20"
       >
         {/* Division Segmented Control */}
-        <div className="mb-6 overflow-x-auto">
-          <div className="inline-flex items-center gap-1 p-1.5 bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-sm min-w-max">
-            {(
-              [
-                { key: 'all', label: translateDivision('all', lang), count: divisionCounts.all },
-                { key: 'men', label: translateDivision('men', lang), count: divisionCounts.men },
-                { key: 'women', label: translateDivision('women', lang), count: divisionCounts.women },
-                { key: 'domestic', label: translateDivision('domestic', lang), count: divisionCounts.domestic },
-              ] as const
-            ).map((tab) => {
-              const active = division === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => handleDivisionChange(tab.key)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-flag-500 text-white shadow-sm'
-                      : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`text-[11px] font-mono tabular-nums ${
-                      active ? 'text-white/80' : 'text-gray-400 dark:text-slate-400'
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="overflow-x-auto">
+            <div className="inline-flex items-center gap-1 p-1.5 bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-sm min-w-max">
+              {(
+                [
+                  { key: 'all', label: translateDivision('all', lang), count: divisionCounts.all },
+                  { key: 'men', label: translateDivision('men', lang), count: divisionCounts.men },
+                  { key: 'women', label: translateDivision('women', lang), count: divisionCounts.women },
+                  { key: 'domestic', label: translateDivision('domestic', lang), count: divisionCounts.domestic },
+                ] as const
+              ).map((tab) => {
+                const active = division === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleDivisionChange(tab.key)}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-flag-500 text-white shadow-sm'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-slate-800'
                     }`}
                   >
-                    {formatNumber(tab.count, lang)}
-                  </span>
-                </button>
-              );
-            })}
+                    <span>{tab.label}</span>
+                    <span
+                      className={`text-[11px] font-mono tabular-nums ${
+                        active ? 'text-white/80' : 'text-gray-400 dark:text-slate-400'
+                      }`}
+                    >
+                      {formatNumber(tab.count, lang)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          <Link
+            to="/tigresses"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 hover:border-flag-red-500/60 dark:hover:border-rose-400/60 text-xs font-extrabold text-gray-900 dark:text-white hover:text-flag-red-600 dark:hover:text-rose-400 transition-colors shadow-xs whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <Crown className="w-4 h-4 text-flag-red-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
+            <span>
+              {lang === 'bn' ? 'বাঘিনী নারী ক্রিকেট হাব' : 'Tigresses Women’s Hub'}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </Link>
         </div>
 
         {/* Search + Result Range + Shareable Link + Clear */}

@@ -10,6 +10,10 @@ import {
 } from '../services/firestoreData';
 import { QuizQuestionItem, DEFAULT_QUIZ_QUESTIONS } from '../data/defaultQuiz';
 import { TOURNAMENT_CAMPAIGNS, TournamentCampaign } from '../data/tournaments';
+import {
+  BangladeshFixture,
+  UPCOMING_BANGLADESH_FIXTURES,
+} from '../data/fixturesSchedule';
 import playersJson from '../data/players.json';
 import captainsJson from '../data/captains.json';
 import erasJson from '../data/eras.json';
@@ -25,6 +29,7 @@ interface CachedCatalog {
   eras: EraRecord[];
   milestones: MilestoneRecord[];
   tournaments?: TournamentCampaign[];
+  fixtures?: BangladeshFixture[];
   quizQuestions: QuizQuestionItem[];
 }
 
@@ -36,6 +41,8 @@ interface DataContextValue {
   milestones: MilestoneRecord[];
   tournaments: TournamentCampaign[];
   tournamentsLiveCount: number;
+  fixtures: BangladeshFixture[];
+  fixturesLiveCount: number;
   quizQuestions: QuizQuestionItem[];
   loading: boolean;
   dataSource: 'static-fallback' | 'firestore-live' | 'firestore-cache';
@@ -89,6 +96,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [tournamentsLiveCount, setTournamentsLiveCount] = useState<number>(
     initialCache?.tournaments?.length ?? 0
   );
+  const [fixtures, setFixtures] = useState<BangladeshFixture[]>(
+    initialCache?.fixtures?.length
+      ? [...initialCache.fixtures].sort(
+          (a, b) => new Date(a.startTimeIso).getTime() - new Date(b.startTimeIso).getTime()
+        )
+      : UPCOMING_BANGLADESH_FIXTURES
+  );
+  const [fixturesLiveCount, setFixturesLiveCount] = useState<number>(
+    initialCache?.fixtures?.length ?? 0
+  );
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionItem[]>(
     initialCache?.quizQuestions?.length ? initialCache.quizQuestions : DEFAULT_QUIZ_QUESTIONS
   );
@@ -113,6 +130,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         eras: EraRecord[];
         milestones: MilestoneRecord[];
         tournaments?: TournamentCampaign[];
+        fixtures?: BangladeshFixture[];
         quizQuestions: QuizQuestionItem[];
       },
       source: 'static-fallback' | 'firestore-live' | 'firestore-cache',
@@ -126,6 +144,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const mList = next.milestones.length > 0 ? next.milestones : fallbackMilestones;
       const rawTList = Array.isArray(next.tournaments) ? next.tournaments : [];
       const tList = rawTList.length > 0 ? rawTList : TOURNAMENT_CAMPAIGNS;
+      const rawFList = Array.isArray(next.fixtures) ? next.fixtures : [];
+      const fList =
+        rawFList.length > 0
+          ? [...rawFList].sort(
+              (a, b) =>
+                new Date(a.startTimeIso).getTime() - new Date(b.startTimeIso).getTime()
+            )
+          : UPCOMING_BANGLADESH_FIXTURES;
       const qList = next.quizQuestions.length > 0 ? next.quizQuestions : DEFAULT_QUIZ_QUESTIONS;
 
       setPlayersCache(publishedPList);
@@ -136,6 +162,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setMilestones(mList);
       setTournaments(tList);
       setTournamentsLiveCount(rawTList.length);
+      setFixtures(fList);
+      setFixturesLiveCount(rawFList.length);
       setQuizQuestions(qList);
       setDataSource(next.players.length > 0 ? source : 'static-fallback');
       setCatalogVersion(version);
@@ -173,6 +201,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               eras: fallbackEras,
               milestones: fallbackMilestones,
               tournaments: [],
+              fixtures: [],
               quizQuestions: DEFAULT_QUIZ_QUESTIONS,
             },
             'static-fallback',
@@ -239,6 +268,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         milestones,
         tournaments,
         tournamentsLiveCount,
+        fixtures,
+        fixturesLiveCount,
         quizQuestions,
         loading,
         dataSource,

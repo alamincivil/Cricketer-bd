@@ -17,6 +17,7 @@ import { translateCaptainName, translateFormat } from '../i18n/translations';
 import { Player } from '../types/player';
 import { HistoricMatch } from '../data/historicMatches';
 import {
+  ArcadeScoreCardPayload,
   CapCertificatePayload,
   ComparisonCardFormat,
   ComparisonCardStatsInput,
@@ -26,22 +27,35 @@ import {
   DreamXiPosterTotals,
   FanPassportCardPayload,
   GeneratedStatCard,
+  HonorCardPayload,
+  JerseyCardPayload,
   MatchdayCardPayload,
+  PartnershipCardPayload,
   PlayerCardScope,
   RecordBookCardPayload,
   RivalryCardPayload,
   StatCardAspect,
+  ThrillerCardPayload,
+  TigressCardPayload,
+  TrophyCardPayload,
+  generateArcadeScoreCardPng,
   generateCapCertificatePng,
   generateComparisonStatCardPng,
   generateDailyStreakCardPng,
   generateDebateCardPng,
   generateDreamXiPosterPng,
   generateFanPassportCardPng,
+  generateHonorCardPng,
+  generateJerseyCardPng,
   generateMatchMemoryCardPng,
   generateMatchdayCardPng,
+  generatePartnershipCardPng,
   generatePlayerStatCardPng,
   generateRecordBookCardPng,
   generateRivalryCardPng,
+  generateThrillerCardPng,
+  generateTigressCardPng,
+  generateTrophyCardPng,
 } from '../utils/statCardCanvas';
 
 interface BaseModalProps {
@@ -118,6 +132,41 @@ interface RivalryStatCardModalProps extends BaseModalProps {
   rivalry: RivalryCardPayload;
 }
 
+interface PartnershipStatCardModalProps extends BaseModalProps {
+  mode: 'partnership';
+  partnership: PartnershipCardPayload;
+}
+
+interface ArcadeStatCardModalProps extends BaseModalProps {
+  mode: 'arcade';
+  arcade: ArcadeScoreCardPayload;
+}
+
+interface HonorStatCardModalProps extends BaseModalProps {
+  mode: 'honor';
+  honor: HonorCardPayload;
+}
+
+interface TigressStatCardModalProps extends BaseModalProps {
+  mode: 'tigress';
+  tigress: TigressCardPayload;
+}
+
+interface ThrillerStatCardModalProps extends BaseModalProps {
+  mode: 'thriller';
+  thriller: ThrillerCardPayload;
+}
+
+interface JerseyStatCardModalProps extends BaseModalProps {
+  mode: 'jersey';
+  jersey: JerseyCardPayload;
+}
+
+interface TrophyStatCardModalProps extends BaseModalProps {
+  mode: 'trophy';
+  trophy: TrophyCardPayload;
+}
+
 export type StatCardModalProps =
   | PlayerStatCardModalProps
   | ComparisonStatCardModalProps
@@ -129,7 +178,14 @@ export type StatCardModalProps =
   | MatchdayStatCardModalProps
   | DebateStatCardModalProps
   | PassportStatCardModalProps
-  | RivalryStatCardModalProps;
+  | RivalryStatCardModalProps
+  | PartnershipStatCardModalProps
+  | ArcadeStatCardModalProps
+  | HonorStatCardModalProps
+  | TigressStatCardModalProps
+  | ThrillerStatCardModalProps
+  | JerseyStatCardModalProps
+  | TrophyStatCardModalProps;
 
 export default function StatCardModal(props: StatCardModalProps) {
   const { isOpen, onClose, mode } = props;
@@ -284,16 +340,58 @@ export default function StatCardModal(props: StatCardModalProps) {
                                   lang,
                                   aspect: aspect === 'square' ? 'square' : 'landscape',
                                 })
-                              : await generateDreamXiPosterPng({
-                                  players: props.players,
-                                  mode: props.squadMode,
-                                  squadName: props.squadName,
-                                  captainId: props.captainId,
-                                  viceCaptainId: props.viceCaptainId,
-                                  totals: props.totals,
-                                  lang,
-                                  aspect: aspect === 'landscape' ? 'landscape' : 'poster',
-                                });
+                              : mode === 'partnership'
+                                ? await generatePartnershipCardPng({
+                                    partnership: props.partnership,
+                                    lang,
+                                    aspect: aspect === 'square' ? 'square' : 'landscape',
+                                  })
+                                : mode === 'arcade'
+                                  ? await generateArcadeScoreCardPng({
+                                      arcade: props.arcade,
+                                      lang,
+                                      aspect: aspect === 'square' ? 'square' : 'landscape',
+                                    })
+                                  : mode === 'honor'
+                                    ? await generateHonorCardPng({
+                                        honor: props.honor,
+                                        lang,
+                                        aspect: aspect === 'square' ? 'square' : 'landscape',
+                                      })
+                                    : mode === 'tigress'
+                                      ? await generateTigressCardPng({
+                                          tigress: props.tigress,
+                                          lang,
+                                          aspect: aspect === 'square' ? 'square' : 'landscape',
+                                        })
+                                      : mode === 'thriller'
+                                        ? await generateThrillerCardPng({
+                                            thriller: props.thriller,
+                                            lang,
+                                            aspect: aspect === 'square' ? 'square' : 'landscape',
+                                          })
+                                        : mode === 'jersey'
+                                          ? await generateJerseyCardPng({
+                                              jersey: props.jersey,
+                                              lang,
+                                              aspect: aspect === 'square' ? 'square' : 'landscape',
+                                            })
+                                          : mode === 'trophy'
+                                            ? await generateTrophyCardPng({
+                                                trophy: props.trophy,
+                                                lang,
+                                                aspect: aspect === 'square' ? 'square' : 'landscape',
+                                              })
+                                        : await generateDreamXiPosterPng({
+                                      players: props.players,
+                                      mode: props.squadMode,
+                                      squadName: props.squadName,
+                                      captainId: props.captainId,
+                                      viceCaptainId: props.viceCaptainId,
+                                      totals: props.totals,
+                                      lang,
+                                      aspect: aspect === 'landscape' ? 'landscape' : 'poster',
+                                    });
         if (!cancelled) {
           setGenerated(result);
         }
@@ -343,6 +441,27 @@ export default function StatCardModal(props: StatCardModalProps) {
     mode === 'rivalry'
       ? `${props.rivalry.rivalryId}_${props.rivalry.confidencePct ?? 'none'}_${props.rivalry.confidenceVotes}`
       : null,
+    mode === 'partnership'
+      ? `${props.partnership.id}_${props.partnership.votes}`
+      : null,
+    mode === 'arcade'
+      ? `${props.arcade.game}_${props.arcade.score}_${props.arcade.nickname}`
+      : null,
+    mode === 'honor'
+      ? `${props.honor.id}_${props.honor.votes}`
+      : null,
+    mode === 'tigress'
+      ? `${props.tigress.id}_${props.tigress.votes}`
+      : null,
+    mode === 'thriller'
+      ? `${props.thriller.id}_${props.thriller.votes}`
+      : null,
+    mode === 'jersey'
+      ? `${props.jersey.id}_${props.jersey.votes}`
+      : null,
+    mode === 'trophy'
+      ? `${props.trophy.id}_${props.trophy.votes}`
+      : null,
   ]);
 
   if (!isOpen) return null;
@@ -368,7 +487,21 @@ export default function StatCardModal(props: StatCardModalProps) {
                       ? `cricketerbd-passport-${props.passport.passportCode.toLowerCase()}-${aspect}.png`
                       : mode === 'rivalry'
                         ? `cricketerbd-rivalry-${props.rivalry.rivalryId}-${aspect}.png`
-                        : `cricketerbd-dream-xi-${props.squadMode}-${aspect}.png`;
+                        : mode === 'partnership'
+                          ? `cricketerbd-partnership-${props.partnership.id}-${aspect}.png`
+                          : mode === 'arcade'
+                            ? `cricketerbd-arcade-${props.arcade.game}-${props.arcade.score}-${aspect}.png`
+                            : mode === 'honor'
+                              ? `cricketerbd-honor-${props.honor.id}-${aspect}.png`
+                              : mode === 'tigress'
+                                ? `cricketerbd-tigress-${props.tigress.id}-${aspect}.png`
+                                : mode === 'thriller'
+                                  ? `cricketerbd-thriller-${props.thriller.id}-${aspect}.png`
+                                  : mode === 'jersey'
+                                    ? `cricketerbd-jersey-${props.jersey.id}-${aspect}.png`
+                                    : mode === 'trophy'
+                                      ? `cricketerbd-trophy-${props.trophy.id}-${aspect}.png`
+                                      : `cricketerbd-dream-xi-${props.squadMode}-${aspect}.png`;
 
   const shareTitle =
     mode === 'player'
@@ -411,9 +544,37 @@ export default function StatCardModal(props: StatCardModalProps) {
                         ? lang === 'bn'
                           ? `বাংলাদেশ বনাম ${props.rivalry.opponentBn} — প্রতিদ্বন্দ্বিতা ডসিয়ার`
                           : `Bangladesh vs ${props.rivalry.opponentEn} — Rivalry Dossier`
-                        : lang === 'bn'
-                          ? `${props.squadName} — বাংলাদেশ ড্রিম একাদশ`
-                          : `${props.squadName} — Bangladesh Dream XI`;
+                        : mode === 'partnership'
+                          ? lang === 'bn'
+                            ? `${props.partnership.titleBn} (${props.partnership.headlineStatBn})`
+                            : `${props.partnership.titleEn} (${props.partnership.headlineStatEn})`
+                          : mode === 'arcade'
+                            ? lang === 'bn'
+                              ? `${props.arcade.nickname} — ক্রিকেটার.বিডি আর্কেড স্কোর (${props.arcade.score})`
+                              : `${props.arcade.nickname} — Cricketer.bd Arcade Score (${props.arcade.score})`
+                            : mode === 'honor'
+                              ? lang === 'bn'
+                                ? `${props.honor.playerNameBn} — ${props.honor.figureBn} (${props.honor.opponentBn})`
+                                : `${props.honor.playerNameEn} — ${props.honor.figureEn} (${props.honor.opponentEn})`
+                              : mode === 'tigress'
+                                ? lang === 'bn'
+                                  ? `${props.tigress.nameBn} — বাংলাদেশ নারী ক্রিকেট হাব`
+                                  : `${props.tigress.nameEn} — Tigresses Women’s Cricket Hub`
+                                : mode === 'thriller'
+                                  ? lang === 'bn'
+                                    ? `${props.thriller.titleBn} — হ্যাটট্রিক ও থ্রিলার ভল্ট`
+                                    : `${props.thriller.titleEn} — Hat-Tricks & Thrillers Vault`
+                                  : mode === 'jersey'
+                                    ? lang === 'bn'
+                                      ? `${props.jersey.titleBn} — জার্সি আর্কাইভ`
+                                      : `${props.jersey.titleEn} — Kit Evolution Archive`
+                                    : mode === 'trophy'
+                                      ? lang === 'bn'
+                                        ? `${props.trophy.titleBn} — ট্রফি ক্যাবিনেট`
+                                        : `${props.trophy.titleEn} — Trophy Cabinet Vault`
+                                  : lang === 'bn'
+                                    ? `${props.squadName} — বাংলাদেশ ড্রিম একাদশ`
+                                    : `${props.squadName} — Bangladesh Dream XI`;
 
   const shareUrl =
     mode === 'dream-xi' && props.shareUrl
@@ -439,7 +600,21 @@ export default function StatCardModal(props: StatCardModalProps) {
                           ? `${window.location.origin}/passport`
                           : mode === 'rivalry'
                             ? `${window.location.origin}/rivalries/${props.rivalry.rivalryId}`
-                            : `${window.location.origin}/fanzone#dream-xi`
+                            : mode === 'partnership'
+                              ? `${window.location.origin}/partnerships#${props.partnership.id}`
+                              : mode === 'arcade'
+                                ? `${window.location.origin}/games?game=${props.arcade.game}`
+                                : mode === 'honor'
+                                  ? `${window.location.origin}/honors#${props.honor.id}`
+                                  : mode === 'tigress'
+                                    ? `${window.location.origin}/tigresses`
+                                    : mode === 'thriller'
+                                      ? `${window.location.origin}/thrillers#${props.thriller.id}`
+                                      : mode === 'jersey'
+                                        ? `${window.location.origin}/jerseys#${props.jersey.id}`
+                                        : mode === 'trophy'
+                                          ? `${window.location.origin}/cabinet#${props.trophy.id}`
+                                        : `${window.location.origin}/fanzone#dream-xi`
         : 'https://cricketer.bd';
 
   const shareCaption =
@@ -477,7 +652,21 @@ export default function StatCardModal(props: StatCardModalProps) {
                       ? `rank_${props.passport.rankLevel}`
                       : mode === 'rivalry'
                         ? props.rivalry.rivalryId
-                        : props.squadMode;
+                        : mode === 'partnership'
+                          ? props.partnership.category
+                          : mode === 'arcade'
+                            ? props.arcade.game
+                            : mode === 'honor'
+                              ? props.honor.category
+                              : mode === 'tigress'
+                                ? props.tigress.pollGroup
+                                : mode === 'thriller'
+                                  ? props.thriller.category
+                                  : mode === 'jersey'
+                                    ? props.jersey.category
+                                    : mode === 'trophy'
+                                      ? props.trophy.category
+                                    : props.squadMode;
 
   const statCardKey =
     mode === 'player'
@@ -500,7 +689,21 @@ export default function StatCardModal(props: StatCardModalProps) {
                       ? `passport_${props.passport.passportCode}_${aspect}`
                       : mode === 'rivalry'
                         ? `rivalry_${props.rivalry.rivalryId}_${aspect}`
-                        : `dreamxi_${props.squadMode}_${aspect}_${props.players.length}`;
+                        : mode === 'partnership'
+                          ? `partnership_${props.partnership.id}_${aspect}`
+                          : mode === 'arcade'
+                            ? `arcade_${props.arcade.game}_${props.arcade.score}_${aspect}`
+                            : mode === 'honor'
+                              ? `honor_${props.honor.id}_${aspect}`
+                              : mode === 'tigress'
+                                ? `tigress_${props.tigress.id}_${aspect}`
+                                : mode === 'thriller'
+                                  ? `thriller_${props.thriller.id}_${aspect}`
+                                  : mode === 'jersey'
+                                    ? `jersey_${props.jersey.id}_${aspect}`
+                                    : mode === 'trophy'
+                                      ? `trophy_${props.trophy.id}_${aspect}`
+                                    : `dreamxi_${props.squadMode}_${aspect}_${props.players.length}`;
 
   const handleDownload = () => {
     if (!generated) return;
@@ -628,7 +831,21 @@ export default function StatCardModal(props: StatCardModalProps) {
                                   ? t.statCard.modalTitlePassport
                                   : mode === 'rivalry'
                                     ? t.statCard.modalTitleRivalry
-                                    : t.statCard.modalTitleDreamXi}
+                                    : mode === 'partnership'
+                                      ? t.statCard.modalTitlePartnership
+                                      : mode === 'arcade'
+                                        ? t.statCard.modalTitleArcade
+                                        : mode === 'honor'
+                                          ? t.statCard.modalTitleHonor
+                                          : mode === 'tigress'
+                                            ? t.statCard.modalTitleTigress
+                                            : mode === 'thriller'
+                                              ? t.statCard.modalTitleThriller
+                                              : mode === 'jersey'
+                                                ? t.statCard.modalTitleJersey
+                                                : mode === 'trophy'
+                                                  ? t.statCard.modalTitleTrophy
+                                                : t.statCard.modalTitleDreamXi}
               </h2>
               <p className="text-xs text-white/75 truncate">{shareTitle}</p>
             </div>

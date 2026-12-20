@@ -31,14 +31,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   const iosModal = showIOSGuide && (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
       onClick={() => setShowIOSGuide(false)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ios-install-guide-title"
     >
       <div
-        className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-gray-100 dark:border-slate-800 text-gray-900 dark:text-slate-100"
+        className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-gray-100 dark:border-slate-800 text-gray-900 dark:text-slate-100 my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 mb-4">

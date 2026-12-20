@@ -5114,6 +5114,2949 @@ export async function generateRivalryCardPng(params: {
   return canvasToGeneratedCard(canvas);
 }
 
+export interface PartnershipCardPayload {
+  id: string;
+  category: 'batting' | 'bowling' | 'tigresses';
+  format: string;
+  headlineStatEn: string;
+  headlineStatBn: string;
+  titleEn: string;
+  titleBn: string;
+  wicketLabelEn?: string;
+  wicketLabelBn?: string;
+  opponentEn: string;
+  opponentBn: string;
+  venueEn: string;
+  venueBn: string;
+  yearLabelEn: string;
+  yearLabelBn: string;
+  splitNoteEn: string;
+  splitNoteBn: string;
+  playerANameEn: string;
+  playerANameBn: string;
+  playerAValue: number;
+  playerASuffix?: string;
+  playerAImageUrl?: string;
+  playerAPct: number;
+  playerBNameEn: string;
+  playerBNameBn: string;
+  playerBValue: number;
+  playerBSuffix?: string;
+  playerBImageUrl?: string;
+  playerBPct: number;
+  metricUnitEn: string;
+  metricUnitBn: string;
+  votes: number;
+}
+
+/**
+ * Generates a Bilingual Iconic Bangladesh Partnership & Duo PNG Card
+ * in landscape (1200×630) or square (1080×1080) format.
+ */
+export async function generatePartnershipCardPng(params: {
+  partnership: PartnershipCardPayload;
+  lang: Language;
+  aspect: 'landscape' | 'square';
+}): Promise<GeneratedStatCard> {
+  const { partnership, lang, aspect } = params;
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed with available fonts
+    }
+  }
+
+  const width = aspect === 'landscape' ? 1200 : 1080;
+  const height = aspect === 'landscape' ? 630 : 1080;
+  const isLandscape = aspect === 'landscape';
+  const isTigresses = partnership.category === 'tigresses';
+  const division: 'men' | 'women' = isTigresses ? 'women' : 'men';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
+
+  const [imgA, imgB] = await Promise.all([
+    loadCorsSafeImage(partnership.playerAImageUrl),
+    loadCorsSafeImage(partnership.playerBImageUrl),
+  ]);
+
+  // Archival Stadium Backdrop
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  if (isTigresses) {
+    bg.addColorStop(0, '#36091B');
+    bg.addColorStop(0.5, '#13161E');
+    bg.addColorStop(1, '#04271D');
+  } else if (partnership.category === 'bowling') {
+    bg.addColorStop(0, '#04241C');
+    bg.addColorStop(0.52, '#072C26');
+    bg.addColorStop(1, '#0A1320');
+  } else {
+    bg.addColorStop(0, '#02271D');
+    bg.addColorStop(0.52, '#04382A');
+    bg.addColorStop(1, '#0B131E');
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle gold radial glow behind headline stat
+  const glow = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.3,
+    18,
+    width * 0.5,
+    height * 0.3,
+    width * 0.45
+  );
+  glow.addColorStop(0, 'rgba(250, 204, 21, 0.14)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+
+  // Top tricolor bar
+  ctx.fillStyle = '#F42A41';
+  ctx.fillRect(0, 0, width * 0.34, 6);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(width * 0.34, 0, width * 0.66, 6);
+
+  const pad = isLandscape ? 48 : 56;
+  const innerW = width - pad * 2;
+  const t = translations[lang].statCard;
+
+  const title = lang === 'bn' ? partnership.titleBn : partnership.titleEn;
+  const headlineStat = lang === 'bn' ? partnership.headlineStatBn : partnership.headlineStatEn;
+  const opponent = lang === 'bn' ? partnership.opponentBn : partnership.opponentEn;
+  const venue = lang === 'bn' ? partnership.venueBn : partnership.venueEn;
+  const yearLabel = lang === 'bn' ? partnership.yearLabelBn : partnership.yearLabelEn;
+  const wicketLabel = lang === 'bn' ? partnership.wicketLabelBn : partnership.wicketLabelEn;
+  const splitNote = lang === 'bn' ? partnership.splitNoteBn : partnership.splitNoteEn;
+  const nameA = lang === 'bn' ? partnership.playerANameBn : partnership.playerANameEn;
+  const nameB = lang === 'bn' ? partnership.playerBNameBn : partnership.playerBNameEn;
+  const unit = lang === 'bn' ? partnership.metricUnitBn : partnership.metricUnitEn;
+  const valAText = `${formatNumber(partnership.playerAValue, lang)}${partnership.playerASuffix || ''}`;
+  const valBText = `${formatNumber(partnership.playerBValue, lang)}${partnership.playerBSuffix || ''}`;
+
+  const categoryLabel =
+    partnership.category === 'batting'
+      ? lang === 'bn'
+        ? 'ব্যাটিং জুটি'
+        : 'BATTING STAND'
+      : partnership.category === 'bowling'
+        ? lang === 'bn'
+          ? 'বোলিং জুটি'
+          : 'BOWLING DUO'
+        : lang === 'bn'
+          ? 'টাইগ্রেস জুটি'
+          : 'TIGRESSES DUO';
+
+  // Header
+  const topY = isLandscape ? 32 : 42;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#FACC15';
+  ctx.font = `800 ${isLandscape ? 13 : 15}px ${FONT_STACK}`;
+  ctx.fillText(`${t.partnershipCardBadge} · ${categoryLabel}`, pad, topY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.86)';
+  ctx.font = `800 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+  ctx.fillText('CRICKETER.BD', width - pad, topY);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, topY + 28);
+  ctx.lineTo(width - pad, topY + 28);
+  ctx.stroke();
+
+  const metaParts = [partnership.format, opponent, yearLabel];
+  if (wicketLabel) metaParts.push(wicketLabel);
+  const metaLine = metaParts.join('  ·  ');
+
+  const drawSplitBar = (x: number, y: number, w: number, h: number) => {
+    const barW = Math.max(0, w);
+    const segAW = Math.max(barW * 0.14, Math.min(barW * 0.86, (barW * partnership.playerAPct) / 100));
+    roundRectPath(ctx, x, y, barW, h, h / 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fill();
+
+    ctx.save();
+    roundRectPath(ctx, x, y, barW, h, h / 2);
+    ctx.clip();
+
+    ctx.fillStyle = '#10B981';
+    ctx.fillRect(x, y, segAW, h);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(x + segAW + 2, y, barW - segAW - 2, h);
+    ctx.restore();
+  };
+
+  if (isLandscape) {
+    const cx = width / 2;
+    const contentTop = topY + 46;
+
+    // Context kicker + Title
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `700 14px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, metaLine, innerW), cx, contentTop);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 34px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, title, innerW), cx, contentTop + 26);
+
+    // Players + Center Total Stat Stage
+    const stageY = contentTop + 86;
+    const leftAvatarX = pad + 185;
+    const rightAvatarX = width - pad - 185;
+    const avatarY = stageY + 84;
+
+    drawAvatarCircle(ctx, imgA, partnership.playerANameEn, division, leftAvatarX, avatarY, 66, '#10B981');
+    drawAvatarCircle(ctx, imgB, partnership.playerBNameEn, division, rightAvatarX, avatarY, 66, '#FACC15');
+
+    // Center headline stat plaque
+    const plaqueW = 310;
+    const plaqueH = 128;
+    roundRectPath(ctx, cx - plaqueW / 2, stageY + 20, plaqueW, plaqueH, 20);
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 12px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn' ? 'সম্মিলিত রেকর্ড' : 'COMBINED MILESTONE',
+      cx,
+      stageY + 38
+    );
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 44px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, headlineStat, plaqueW - 24), cx, stageY + 62);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `600 13px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, venue, plaqueW - 28), cx, stageY + 116);
+
+    // Partner Names & Individual Stats
+    const nameY = stageY + 166;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 22px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, nameA, 320), leftAvatarX, nameY);
+    ctx.fillText(fitTextToWidth(ctx, nameB, 320), rightAvatarX, nameY);
+
+    ctx.fillStyle = '#10B981';
+    ctx.font = `800 20px ${FONT_STACK}`;
+    ctx.fillText(`${valAText} ${unit} (${formatNumber(partnership.playerAPct, lang)}%)`, leftAvatarX, nameY + 30);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.fillText(`${valBText} ${unit} (${formatNumber(partnership.playerBPct, lang)}%)`, rightAvatarX, nameY + 30);
+
+    // Contribution Split Bar Box
+    const barBoxY = contentTop + 324;
+    roundRectPath(ctx, pad, barBoxY, innerW, 88, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#10B981';
+    ctx.font = `800 13px ${FONT_STACK}`;
+    ctx.fillText(`${nameA} · ${valAText} (${formatNumber(partnership.playerAPct, lang)}%)`, pad + 20, barBoxY + 14);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FACC15';
+    ctx.fillText(`${nameB} · ${valBText} (${formatNumber(partnership.playerBPct, lang)}%)`, width - pad - 20, barBoxY + 14);
+
+    drawSplitBar(pad + 20, barBoxY + 38, innerW - 40, 18);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.font = `600 12px ${FONT_STACK}`;
+    const votesSuffix =
+      partnership.votes > 0
+        ? lang === 'bn'
+          ? `  ·  ${formatNumber(partnership.votes, 'bn')} ফ্যান ভোট`
+          : `  ·  ${partnership.votes} Fan Votes`
+        : '';
+    ctx.fillText(fitTextToWidth(ctx, `${splitNote}${votesSuffix}`, innerW - 40), cx, barBoxY + 64);
+  } else {
+    // Square 1080×1080 Partnership Card
+    const cx = width / 2;
+    let curY = topY + 54;
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 15px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, metaLine, innerW), cx, curY);
+
+    curY += 34;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 42px ${FONT_STACK}`;
+    const titleLines = wrapCapTextLines(ctx, title, innerW, 2);
+    titleLines.forEach((line) => {
+      ctx.fillText(line, cx, curY);
+      curY += 50;
+    });
+
+    // Headline Total Plaque
+    curY += 16;
+    const plaqueW = 540;
+    const plaqueH = 148;
+    roundRectPath(ctx, cx - plaqueW / 2, curY, plaqueW, plaqueH, 24);
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.44)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 14px ${FONT_STACK}`;
+    ctx.fillText(lang === 'bn' ? 'সম্মিলিত মাইলফলক' : 'COMBINED MILESTONE', cx, curY + 24);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 56px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, headlineStat, plaqueW - 40), cx, curY + 52);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.74)';
+    ctx.font = `600 16px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, venue, plaqueW - 40), cx, curY + 114);
+
+    // Avatars Side by Side
+    curY += plaqueH + 56;
+    const leftX = cx - 220;
+    const rightX = cx + 220;
+    drawAvatarCircle(ctx, imgA, partnership.playerANameEn, division, leftX, curY + 78, 84, '#10B981');
+    drawAvatarCircle(ctx, imgB, partnership.playerBNameEn, division, rightX, curY + 78, 84, '#FACC15');
+
+    // "&" emblem
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.font = `900 44px ${FONT_STACK}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('&', cx, curY + 78);
+
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 28px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, nameA, 380), leftX, curY + 184);
+    ctx.fillText(fitTextToWidth(ctx, nameB, 380), rightX, curY + 184);
+
+    ctx.fillStyle = '#10B981';
+    ctx.font = `800 26px ${FONT_STACK}`;
+    ctx.fillText(`${valAText} ${unit} (${formatNumber(partnership.playerAPct, lang)}%)`, leftX, curY + 224);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.fillText(`${valBText} ${unit} (${formatNumber(partnership.playerBPct, lang)}%)`, rightX, curY + 224);
+
+    // Contribution Split Card
+    curY += 298;
+    roundRectPath(ctx, pad, curY, innerW, 146, 20);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#10B981';
+    ctx.font = `800 18px ${FONT_STACK}`;
+    ctx.fillText(`${nameA} · ${formatNumber(partnership.playerAPct, lang)}%`, pad + 26, curY + 26);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FACC15';
+    ctx.fillText(`${nameB} · ${formatNumber(partnership.playerBPct, lang)}%`, width - pad - 26, curY + 26);
+
+    drawSplitBar(pad + 26, curY + 60, innerW - 52, 26);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,0.74)';
+    ctx.font = `600 16px ${FONT_STACK}`;
+    const votesSuffix =
+      partnership.votes > 0
+        ? lang === 'bn'
+          ? `  ·  ${formatNumber(partnership.votes, 'bn')} ফ্যান ভোট`
+          : `  ·  ${partnership.votes} Fan Votes`
+        : '';
+    ctx.fillText(fitTextToWidth(ctx, `${splitNote}${votesSuffix}`, innerW - 52), cx, curY + 104);
+  }
+
+  // Footer
+  const footerY = height - (isLandscape ? 32 : 44);
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY - 18);
+  ctx.lineTo(width - pad, footerY - 18);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.86)';
+  ctx.font = `700 ${isLandscape ? 13 : 15}px ${FONT_STACK}`;
+  ctx.fillText('cricketer.bd/partnerships', pad, footerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FACC15';
+  ctx.fillText(
+    lang === 'bn'
+      ? 'আইকনিক জুটি আর্কাইভ দেখুন Cricketer.bd-তে!'
+      : 'Explore iconic Bangladesh stands on Cricketer.bd!',
+    width - pad,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas);
+}
+
+export interface ArcadeScoreCardPayload {
+  game: 'grid' | 'duel' | 'guess';
+  nickname: string;
+  district?: string;
+  score: number;
+  detailLabel: string;
+  boardTitleEn?: string;
+  boardTitleBn?: string;
+  gridPattern?: string[]; // 9 entries: 'hit' | 'miss' | 'empty'
+}
+
+/**
+ * Generates a Bilingual Cricketer.bd Arcade Score Card PNG
+ * in landscape (1200×630) or square (1080×1080) format.
+ */
+export async function generateArcadeScoreCardPng(params: {
+  arcade: ArcadeScoreCardPayload;
+  lang: Language;
+  aspect: 'landscape' | 'square';
+}): Promise<GeneratedStatCard> {
+  const { arcade, lang, aspect } = params;
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed with available fonts
+    }
+  }
+
+  const width = aspect === 'landscape' ? 1200 : 1080;
+  const height = aspect === 'landscape' ? 630 : 1080;
+  const isLandscape = aspect === 'landscape';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
+
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  bg.addColorStop(0, '#02261C');
+  bg.addColorStop(0.55, '#053A2B');
+  bg.addColorStop(1, '#09121E');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const glow = ctx.createRadialGradient(
+    width * 0.72,
+    height * 0.34,
+    20,
+    width * 0.72,
+    height * 0.34,
+    width * 0.42
+  );
+  glow.addColorStop(0, 'rgba(250, 204, 21, 0.16)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+
+  // Top tricolor bar
+  ctx.fillStyle = '#F42A41';
+  ctx.fillRect(0, 0, width * 0.34, 6);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(width * 0.34, 0, width * 0.66, 6);
+
+  const pad = isLandscape ? 52 : 60;
+  const t = translations[lang].statCard;
+
+  const gameLabel =
+    arcade.game === 'grid'
+      ? lang === 'bn'
+        ? 'টাইগার্স গ্রিড ৩×৩'
+        : 'TIGERS GRID 3×3'
+      : arcade.game === 'duel'
+        ? lang === 'bn'
+          ? 'স্ট্যাট ডুয়েল স্ট্রিক'
+          : 'STAT DUEL STREAK'
+        : lang === 'bn'
+          ? 'টাইগার অনুমান চ্যালেঞ্জ'
+          : 'GUESS THE TIGER';
+
+  const unitLabel =
+    arcade.game === 'duel'
+      ? lang === 'bn'
+        ? 'টানা সঠিক'
+        : 'STREAK'
+      : lang === 'bn'
+        ? 'পয়েন্ট'
+        : 'POINTS';
+
+  // Header
+  const topY = isLandscape ? 34 : 44;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#FACC15';
+  ctx.font = `800 ${isLandscape ? 13 : 15}px ${FONT_STACK}`;
+  ctx.fillText(`${t.arcadeCardBadge} · ${gameLabel}`, pad, topY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = `800 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+  ctx.fillText('CRICKETER.BD', width - pad, topY);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, topY + 28);
+  ctx.lineTo(width - pad, topY + 28);
+  ctx.stroke();
+
+  const drawGridMini = (x: number, y: number, tileSize: number, gap: number) => {
+    const pattern =
+      arcade.gridPattern && arcade.gridPattern.length === 9
+        ? arcade.gridPattern
+        : ['hit', 'hit', 'hit', 'hit', 'hit', 'hit', 'hit', 'hit', 'hit'];
+    for (let i = 0; i < 9; i++) {
+      const r = Math.floor(i / 3);
+      const c = i % 3;
+      const tx = x + c * (tileSize + gap);
+      const ty = y + r * (tileSize + gap);
+      roundRectPath(ctx, tx, ty, tileSize, tileSize, 14);
+      if (pattern[i] === 'hit') {
+        ctx.fillStyle = '#10B981';
+      } else if (pattern[i] === 'miss') {
+        ctx.fillStyle = '#DC2626';
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      }
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  };
+
+  if (isLandscape) {
+    const contentY = topY + 62;
+    const leftW = 640;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `700 15px ${FONT_STACK}`;
+    const subLine = [
+      arcade.boardTitleEn ? (lang === 'bn' ? arcade.boardTitleBn || arcade.boardTitleEn : arcade.boardTitleEn) : gameLabel,
+      arcade.district || '',
+    ]
+      .filter(Boolean)
+      .join('  ·  ');
+    ctx.fillText(fitTextToWidth(ctx, subLine, leftW), pad, contentY);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 48px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, arcade.nickname, leftW), pad, contentY + 32);
+
+    // Score plaque
+    const plaqueY = contentY + 114;
+    roundRectPath(ctx, pad, plaqueY, 440, 174, 22);
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 13px ${FONT_STACK}`;
+    ctx.fillText(unitLabel, pad + 28, plaqueY + 24);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 84px ${FONT_STACK}`;
+    ctx.fillText(formatNumber(arcade.score, lang), pad + 28, plaqueY + 46);
+
+    ctx.fillStyle = '#10B981';
+    ctx.font = `800 20px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, arcade.detailLabel, 384), pad + 28, plaqueY + 136);
+
+    // Right decorative grid or emblem
+    if (arcade.game === 'grid') {
+      drawGridMini(width - pad - 314, contentY + 32, 92, 16);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.font = `700 13px ${FONT_STACK}`;
+      ctx.fillText(
+        lang === 'bn' ? 'টাইগার্স গ্রিড ৩×৩ ফলাফল' : 'TIGERS GRID 3×3 BOARD',
+        width - pad - 157,
+        contentY + 356
+      );
+    } else {
+      const rx = width - pad - 320;
+      roundRectPath(ctx, rx, contentY + 32, 320, 310, 24);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#FACC15';
+      ctx.font = `900 96px ${FONT_STACK}`;
+      ctx.fillText(formatNumber(arcade.score, lang), rx + 160, contentY + 165);
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.font = `800 18px ${FONT_STACK}`;
+      ctx.fillText(gameLabel, rx + 160, contentY + 250);
+    }
+  } else {
+    const cx = width / 2;
+    let curY = topY + 66;
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 17px ${FONT_STACK}`;
+    ctx.fillText(gameLabel, cx, curY);
+
+    curY += 36;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 56px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, arcade.nickname, width - pad * 2), cx, curY);
+
+    if (arcade.district) {
+      curY += 68;
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.font = `700 22px ${FONT_STACK}`;
+      ctx.fillText(arcade.district, cx, curY);
+    }
+
+    curY += 58;
+    const plaqueW = 680;
+    const plaqueH = 220;
+    roundRectPath(ctx, cx - plaqueW / 2, curY, plaqueW, plaqueH, 28);
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 16px ${FONT_STACK}`;
+    ctx.fillText(unitLabel, cx, curY + 28);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 108px ${FONT_STACK}`;
+    ctx.fillText(formatNumber(arcade.score, lang), cx, curY + 56);
+
+    ctx.fillStyle = '#10B981';
+    ctx.font = `800 24px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, arcade.detailLabel, plaqueW - 48), cx, curY + 174);
+
+    if (arcade.game === 'grid') {
+      curY += plaqueH + 54;
+      const tile = 104;
+      const gap = 18;
+      const totalW = tile * 3 + gap * 2;
+      drawGridMini(cx - totalW / 2, curY, tile, gap);
+    }
+  }
+
+  // Footer
+  const footerY = height - (isLandscape ? 32 : 44);
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY - 18);
+  ctx.lineTo(width - pad, footerY - 18);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = `700 ${isLandscape ? 13 : 15}px ${FONT_STACK}`;
+  ctx.fillText('cricketer.bd/games', pad, footerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FACC15';
+  ctx.fillText(
+    lang === 'bn'
+      ? 'আমার স্কোর হারাতে পারবেন? Cricketer.bd-তে খেলুন!'
+      : 'Think you can beat my score? Play on Cricketer.bd!',
+    width - pad,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas);
+}
+
+export interface HonorCardPayload {
+  id: string;
+  category: 'double-tons' | 'centuries' | 'five-fers' | 'tigresses';
+  pollGroup: 'batting' | 'bowling';
+  playerNameEn: string;
+  playerNameBn: string;
+  format: string;
+  figureEn: string;
+  figureBn: string;
+  metricLabelEn: string;
+  metricLabelBn: string;
+  headlineEn: string;
+  headlineBn: string;
+  opponentEn: string;
+  opponentBn: string;
+  venueEn: string;
+  venueBn: string;
+  yearLabelEn: string;
+  yearLabelBn: string;
+  storyEn: string;
+  storyBn: string;
+  votes: number;
+}
+
+/**
+ * Generates a Bilingual Milestone Performance Card PNG for the Centuries & Five-Wicket Hauls Registry
+ * in landscape (1200×630) or square (1080×1080) format.
+ */
+export async function generateHonorCardPng(params: {
+  honor: HonorCardPayload;
+  lang: Language;
+  aspect: 'landscape' | 'square';
+}): Promise<GeneratedStatCard> {
+  const { honor, lang, aspect } = params;
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed with available fonts
+    }
+  }
+
+  const width = aspect === 'landscape' ? 1200 : 1080;
+  const height = aspect === 'landscape' ? 630 : 1080;
+  const isLandscape = aspect === 'landscape';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
+
+  // Deep museum bottle-green backdrop
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  bg.addColorStop(0, '#02261C');
+  bg.addColorStop(0.55, '#053B2C');
+  bg.addColorStop(1, '#081713');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Warm gold spotlight behind the headline figure
+  const isBowling = honor.pollGroup === 'bowling';
+  const spotlight = ctx.createRadialGradient(
+    isLandscape ? width * 0.78 : width * 0.5,
+    isLandscape ? height * 0.44 : height * 0.34,
+    24,
+    isLandscape ? width * 0.78 : width * 0.5,
+    isLandscape ? height * 0.44 : height * 0.34,
+    isLandscape ? 420 : 440
+  );
+  spotlight.addColorStop(0, isBowling ? 'rgba(244, 42, 65, 0.22)' : 'rgba(250, 204, 21, 0.22)');
+  spotlight.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = spotlight;
+  ctx.fillRect(0, 0, width, height);
+
+  // Top tricolor accent rule
+  ctx.fillStyle = '#F42A41';
+  ctx.fillRect(0, 0, width * 0.34, 7);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(width * 0.34, 0, width * 0.66, 7);
+
+  // Subtle archival frame
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(20, 20, width - 40, height - 40);
+
+  const drawWrapText = (
+    text: string,
+    x: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number,
+    maxLines: number
+  ): number => {
+    const words = text.split(/\s+/);
+    let line = '';
+    let y = startY;
+    let lines = 0;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, x, y);
+        line = words[i];
+        y += lineHeight;
+        lines++;
+        if (lines >= maxLines - 1) {
+          let rem = words.slice(i).join(' ');
+          while (rem.length > 3 && ctx.measureText(`${rem}…`).width > maxWidth) {
+            rem = rem.slice(0, -1).trim();
+          }
+          ctx.fillText(rem.length < words.slice(i).join(' ').length ? `${rem}…` : rem, x, y);
+          return y + lineHeight;
+        }
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, x, y);
+      y += lineHeight;
+    }
+    return y;
+  };
+
+  const pad = isLandscape ? 56 : 64;
+  const t = translations[lang].statCard;
+
+  const categoryLabel =
+    honor.category === 'double-tons'
+      ? lang === 'bn'
+        ? 'টেস্ট ডাবল সেঞ্চুরি'
+        : 'TEST DOUBLE CENTURY'
+      : honor.category === 'five-fers'
+        ? lang === 'bn'
+          ? 'আইকনিক ৫+ উইকেট স্পেল'
+          : 'ICONIC FIVE-WICKET HAUL'
+        : honor.category === 'tigresses'
+          ? lang === 'bn'
+            ? 'বাঘিনীদের ঐতিহাসিক কীর্তি'
+            : 'TIGRESSES MILESTONE'
+          : lang === 'bn'
+            ? 'আইকনিক সেঞ্চুরি'
+            : 'ICONIC CENTURY';
+
+  const playerName = lang === 'bn' ? honor.playerNameBn : honor.playerNameEn;
+  const figure = lang === 'bn' ? honor.figureBn : honor.figureEn;
+  const metricLabel = lang === 'bn' ? honor.metricLabelBn : honor.metricLabelEn;
+  const headline = lang === 'bn' ? honor.headlineBn : honor.headlineEn;
+  const opponent = lang === 'bn' ? honor.opponentBn : honor.opponentEn;
+  const venue = lang === 'bn' ? honor.venueBn : honor.venueEn;
+  const yearLabel = lang === 'bn' ? honor.yearLabelBn : honor.yearLabelEn;
+  const story = lang === 'bn' ? honor.storyBn : honor.storyEn;
+
+  // Brand header
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FACC15';
+  ctx.font = `900 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+  ctx.fillText(`${t.honorCardBadge} · ${categoryLabel}`, pad, isLandscape ? 48 : 58);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.font = `800 ${isLandscape ? 14 : 15}px ${FONT_STACK}`;
+  ctx.fillText('CRICKETER.BD', width - pad, isLandscape ? 48 : 58);
+
+  if (isLandscape) {
+    // Two-column editorial spread
+    const leftW = width - pad * 2 - 360;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.font = `800 16px ${FONT_STACK}`;
+    ctx.fillText(`${honor.format.toUpperCase()}  ·  ${opponent.toUpperCase()}  ·  ${yearLabel}`, pad, 108);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 46px ${FONT_STACK}`;
+    ctx.fillText(playerName, pad, 142, leftW);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `800 22px ${FONT_STACK}`;
+    const afterHeadline = drawWrapText(headline, pad, 208, leftW, 30, 2);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.font = `500 18px ${FONT_STACK}`;
+    drawWrapText(story, pad, afterHeadline + 20, leftW, 27, 4);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
+    ctx.font = `700 15px ${FONT_STACK}`;
+    ctx.fillText(venue, pad, height - 122, leftW);
+
+    // Right monument panel with giant archival figure
+    const boxX = width - pad - 320;
+    const boxY = 104;
+    const boxW = 320;
+    const boxH = 388;
+
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.strokeStyle = isBowling ? 'rgba(244, 42, 65, 0.55)' : 'rgba(250, 204, 21, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = isBowling ? '#FCA5A5' : '#FACC15';
+    ctx.font = `800 13px ${FONT_STACK}`;
+    ctx.fillText(
+      isBowling
+        ? lang === 'bn'
+          ? 'বোলিং ফিগার'
+          : 'BOWLING FIGURES'
+        : lang === 'bn'
+          ? 'ঐতিহাসিক ইনিংস'
+          : 'LANDMARK INNINGS',
+      boxX + boxW / 2,
+      boxY + 42
+    );
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${figure.length > 4 ? 86 : 112}px ${FONT_STACK}`;
+    ctx.fillText(figure, boxX + boxW / 2, boxY + 124, boxW - 36);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = `700 15px ${FONT_STACK}`;
+    drawWrapText(metricLabel, boxX + boxW / 2, boxY + 258, boxW - 44, 22, 2);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(boxX + 40, boxY + 318);
+    ctx.lineTo(boxX + boxW - 40, boxY + 318);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 15px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `ভোট: ${honor.votes.toLocaleString('bn-BD')}`
+        : `${honor.votes.toLocaleString('en-US')} FAN VOTES`,
+      boxX + boxW / 2,
+      boxY + 340
+    );
+  } else {
+    // Square poster layout (1080×1080)
+    const cx = width / 2;
+    ctx.textAlign = 'center';
+
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.font = `800 18px ${FONT_STACK}`;
+    ctx.fillText(`${honor.format.toUpperCase()}  ·  ${opponent.toUpperCase()}  ·  ${yearLabel}`, cx, 126);
+
+    // Monument frame
+    const mW = 540;
+    const mH = 310;
+    const mX = cx - mW / 2;
+    const mY = 178;
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(mX, mY, mW, mH);
+    ctx.strokeStyle = isBowling ? 'rgba(244, 42, 65, 0.55)' : 'rgba(250, 204, 21, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(mX, mY, mW, mH);
+
+    ctx.fillStyle = isBowling ? '#FCA5A5' : '#FACC15';
+    ctx.font = `800 15px ${FONT_STACK}`;
+    ctx.fillText(
+      isBowling
+        ? lang === 'bn'
+          ? 'ঐতিহাসিক বোলিং ফিগার'
+          : 'ICONIC BOWLING FIGURES'
+        : lang === 'bn'
+          ? 'ঐতিহাসিক ব্যাটিং ইনিংস'
+          : 'LANDMARK BATTING INNINGS',
+      cx,
+      mY + 34
+    );
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${figure.length > 4 ? 120 : 148}px ${FONT_STACK}`;
+    ctx.fillText(figure, cx, mY + 78, mW - 48);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = `700 19px ${FONT_STACK}`;
+    ctx.fillText(metricLabel, cx, mY + 252, mW - 48);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 54px ${FONT_STACK}`;
+    ctx.fillText(playerName, cx, 536, width - pad * 2);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `800 28px ${FONT_STACK}`;
+    const afterH = drawWrapText(headline, cx, 616, width - pad * 2 - 40, 38, 2);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.font = `500 22px ${FONT_STACK}`;
+    drawWrapText(story, cx, afterH + 22, width - pad * 2 - 60, 33, 4);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.font = `700 18px ${FONT_STACK}`;
+    ctx.fillText(venue, cx, height - 156, width - pad * 2);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 18px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `কমিউনিটি ভোট: ${honor.votes.toLocaleString('bn-BD')}`
+        : `${honor.votes.toLocaleString('en-US')} LIVE FAN VOTES`,
+      cx,
+      height - 118
+    );
+  }
+
+  // Footer rule
+  const footerY = height - 48;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY - 22);
+  ctx.lineTo(width - pad, footerY - 22);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = `700 ${isLandscape ? 13 : 16}px ${FONT_STACK}`;
+  ctx.fillText('cricketer.bd/honors', pad, footerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FACC15';
+  ctx.fillText(
+    lang === 'bn'
+      ? 'সেঞ্চুরি ও ৫ উইকেট আর্কাইভে আপনার ভোট দিন!'
+      : 'Vote for Bangladesh’s Greatest Knock & Spell!',
+    width - pad,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas);
+}
+
+export interface TigressCardPayload {
+  id: string;
+  pollGroup: 'greatest' | 'rising';
+  nameEn: string;
+  nameBn: string;
+  tagEn: string;
+  tagBn: string;
+  blurbEn: string;
+  blurbBn: string;
+  signatureStatEn: string;
+  signatureStatBn: string;
+  odiMatches: number;
+  odiRuns: number;
+  odiWickets: number;
+  t20Matches: number;
+  t20Runs: number;
+  t20Wickets: number;
+  votes: number;
+}
+
+/**
+ * Generates a Bilingual Tigresses Tribute Card PNG
+ * in landscape (1200×630) or square (1080×1080) format.
+ */
+export async function generateTigressCardPng(params: {
+  tigress: TigressCardPayload;
+  lang: Language;
+  aspect: 'landscape' | 'square';
+}): Promise<GeneratedStatCard> {
+  const { tigress, lang, aspect } = params;
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed with available fonts
+    }
+  }
+
+  const width = aspect === 'landscape' ? 1200 : 1080;
+  const height = aspect === 'landscape' ? 630 : 1080;
+  const isLandscape = aspect === 'landscape';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
+
+  // Deep Bangladesh bottle-green with subtle crimson rose warmth for the Tigresses identity
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  bg.addColorStop(0, '#02261C');
+  bg.addColorStop(0.55, '#063C2D');
+  bg.addColorStop(1, '#261018');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const glow = ctx.createRadialGradient(
+    isLandscape ? width * 0.8 : width * 0.5,
+    isLandscape ? height * 0.35 : height * 0.32,
+    24,
+    isLandscape ? width * 0.8 : width * 0.5,
+    isLandscape ? height * 0.35 : height * 0.32,
+    isLandscape ? 420 : 460
+  );
+  glow.addColorStop(0, tigress.pollGroup === 'rising' ? 'rgba(250, 204, 21, 0.22)' : 'rgba(244, 42, 65, 0.22)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+
+  // Top tricolor bar
+  ctx.fillStyle = '#F42A41';
+  ctx.fillRect(0, 0, width * 0.38, 7);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(width * 0.38, 0, width * 0.62, 7);
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(20, 20, width - 40, height - 40);
+
+  const drawWrapText = (
+    text: string,
+    x: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number,
+    maxLines: number
+  ): number => {
+    const words = text.split(/\s+/);
+    let line = '';
+    let y = startY;
+    let lines = 0;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, x, y);
+        line = words[i];
+        y += lineHeight;
+        lines++;
+        if (lines >= maxLines - 1) {
+          let rem = words.slice(i).join(' ');
+          while (rem.length > 3 && ctx.measureText(`${rem}…`).width > maxWidth) {
+            rem = rem.slice(0, -1).trim();
+          }
+          ctx.fillText(rem.length < words.slice(i).join(' ').length ? `${rem}…` : rem, x, y);
+          return y + lineHeight;
+        }
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, x, y);
+      y += lineHeight;
+    }
+    return y;
+  };
+
+  const pad = isLandscape ? 56 : 64;
+  const t = translations[lang].statCard;
+
+  const pollLabel =
+    tigress.pollGroup === 'greatest'
+      ? lang === 'bn'
+        ? 'সর্বকালের সেরা বাঘিনী পোল'
+        : 'ALL-TIME GREATEST TIGRESS'
+      : lang === 'bn'
+        ? 'রাইজিং স্টার বাঘিনী পোল'
+        : 'RISING STAR TIGRESS';
+
+  const name = lang === 'bn' ? tigress.nameBn : tigress.nameEn;
+  const tag = lang === 'bn' ? tigress.tagBn : tigress.tagEn;
+  const blurb = lang === 'bn' ? tigress.blurbBn : tigress.blurbEn;
+  const sigStat = lang === 'bn' ? tigress.signatureStatBn : tigress.signatureStatEn;
+
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FACC15';
+  ctx.font = `900 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+  ctx.fillText(`${t.tigressCardBadge} · ${pollLabel}`, pad, isLandscape ? 48 : 58);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.font = `800 ${isLandscape ? 14 : 15}px ${FONT_STACK}`;
+  ctx.fillText('CRICKETER.BD', width - pad, isLandscape ? 48 : 58);
+
+  const fmtNum = (n: number) => n.toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US');
+
+  if (isLandscape) {
+    const leftW = width - pad * 2 - 360;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FDA4AF';
+    ctx.font = `800 17px ${FONT_STACK}`;
+    ctx.fillText(tag.toUpperCase(), pad, 114, leftW);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 50px ${FONT_STACK}`;
+    ctx.fillText(name, pad, 150, leftW);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = `500 20px ${FONT_STACK}`;
+    const afterBlurb = drawWrapText(blurb, pad, 224, leftW, 30, 3);
+
+    // Career strip
+    const stripY = Math.max(afterBlurb + 26, 354);
+    const items = [
+      { label: lang === 'bn' ? 'মোট ম্যাচ' : 'CAPS', val: fmtNum(tigress.odiMatches + tigress.t20Matches) },
+      { label: lang === 'bn' ? 'আন্তর্জাতিক রান' : 'RUNS', val: fmtNum(tigress.odiRuns + tigress.t20Runs) },
+      { label: lang === 'bn' ? 'আন্তর্জাতিক উইকেট' : 'WKTS', val: fmtNum(tigress.odiWickets + tigress.t20Wickets) },
+    ];
+    const colW = Math.floor(leftW / 3);
+    items.forEach((it, i) => {
+      const x = pad + i * colW;
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(x, stripY, colW - 14, 96);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 34px ${FONT_STACK}`;
+      ctx.fillText(it.val, x + 16, stripY + 18, colW - 40);
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.font = `800 12px ${FONT_STACK}`;
+      ctx.fillText(it.label, x + 16, stripY + 64, colW - 40);
+    });
+
+    // Right monument panel
+    const boxX = width - pad - 320;
+    const boxY = 108;
+    const boxW = 320;
+    const boxH = 382;
+
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 13px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn' ? 'কমিউনিটি পোল ভোট' : 'LIVE COMMUNITY VOTES',
+      boxX + boxW / 2,
+      boxY + 52
+    );
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 92px ${FONT_STACK}`;
+    ctx.fillText(fmtNum(tigress.votes), boxX + boxW / 2, boxY + 114, boxW - 36);
+
+    ctx.fillStyle = '#FDA4AF';
+    ctx.font = `800 15px ${FONT_STACK}`;
+    drawWrapText(sigStat, boxX + boxW / 2, boxY + 244, boxW - 44, 24, 2);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `700 14px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn' ? 'বাংলাদেশ নারী ক্রিকেট দল' : 'BANGLADESH WOMEN’S CRICKET',
+      boxX + boxW / 2,
+      boxY + 324
+    );
+  } else {
+    const cx = width / 2;
+    ctx.textAlign = 'center';
+
+    ctx.fillStyle = '#FDA4AF';
+    ctx.font = `800 19px ${FONT_STACK}`;
+    ctx.fillText(tag.toUpperCase(), cx, 134, width - pad * 2);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 58px ${FONT_STACK}`;
+    ctx.fillText(name, cx, 178, width - pad * 2);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = `500 24px ${FONT_STACK}`;
+    const afterBlurb = drawWrapText(blurb, cx, 268, width - pad * 2 - 40, 35, 3);
+
+    // Vote frame
+    const vW = 540;
+    const vH = 220;
+    const vX = cx - vW / 2;
+    const vY = Math.max(afterBlurb + 34, 412);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(vX, vY, vW, vH);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(vX, vY, vW, vH);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 15px ${FONT_STACK}`;
+    ctx.fillText(lang === 'bn' ? 'লাইভ ফ্যান পোল ভোট' : 'LIVE FAN POLL VOTES', cx, vY + 32);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 96px ${FONT_STACK}`;
+    ctx.fillText(fmtNum(tigress.votes), cx, vY + 68, vW - 40);
+
+    ctx.fillStyle = '#FDA4AF';
+    ctx.font = `800 19px ${FONT_STACK}`;
+    ctx.fillText(sigStat, cx, vY + 174, vW - 40);
+
+    // Stat row
+    const rowY = vY + vH + 46;
+    const items = [
+      { label: lang === 'bn' ? 'মোট ম্যাচ' : 'CAPS', val: fmtNum(tigress.odiMatches + tigress.t20Matches) },
+      { label: lang === 'bn' ? 'আন্তর্জাতিক রান' : 'RUNS', val: fmtNum(tigress.odiRuns + tigress.t20Runs) },
+      { label: lang === 'bn' ? 'উইকেট' : 'WICKETS', val: fmtNum(tigress.odiWickets + tigress.t20Wickets) },
+    ];
+    const colW = Math.floor((width - pad * 2) / 3);
+    items.forEach((it, i) => {
+      const bx = pad + i * colW + 8;
+      const bw = colW - 16;
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(bx, rowY, bw, 130);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 44px ${FONT_STACK}`;
+      ctx.fillText(it.val, bx + bw / 2, rowY + 26, bw - 20);
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.font = `800 15px ${FONT_STACK}`;
+      ctx.fillText(it.label, bx + bw / 2, rowY + 86, bw - 20);
+    });
+  }
+
+  const footerY = height - 48;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY - 22);
+  ctx.lineTo(width - pad, footerY - 22);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = `700 ${isLandscape ? 13 : 16}px ${FONT_STACK}`;
+  ctx.fillText('cricketer.bd/tigresses', pad, footerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FACC15';
+  ctx.fillText(
+    lang === 'bn'
+      ? 'বাঘিনীদের গর্ব — আপনার পছন্দের তারকাকে ভোট দিন!'
+      : 'Back the Tigresses — Vote on Cricketer.bd!',
+    width - pad,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas);
+}
+
+export interface ThrillerCardPayload {
+  id: string;
+  category: 'hat-tricks' | 'final-over-wins' | 'dramatic-defenses';
+  pollGroup: 'hat-trick' | 'thriller';
+  format: string;
+  dramaScore: number;
+  badgeFigureEn: string;
+  badgeFigureBn: string;
+  titleEn: string;
+  titleBn: string;
+  heroNameEn: string;
+  heroNameBn: string;
+  opponentEn: string;
+  opponentBn: string;
+  venueEn: string;
+  venueBn: string;
+  yearEn: string;
+  yearBn: string;
+  stripTitleEn: string;
+  stripTitleBn: string;
+  sequence: Array<{ label: string; kind: 'wicket' | 'boundary' | 'six' | 'dot' | 'run' | 'win' }>;
+  resultLineEn: string;
+  resultLineBn: string;
+  votes: number;
+}
+
+/**
+ * Generates a Bilingual Hat-Trick & Last-Over Thriller Card PNG
+ * with Drama Meter bar and ball-by-ball sequence strip.
+ */
+export async function generateThrillerCardPng(params: {
+  thriller: ThrillerCardPayload;
+  lang: Language;
+  aspect: 'landscape' | 'square';
+}): Promise<GeneratedStatCard> {
+  const { thriller, lang, aspect } = params;
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed with available fonts
+    }
+  }
+
+  const width = aspect === 'landscape' ? 1200 : 1080;
+  const height = aspect === 'landscape' ? 630 : 1080;
+  const isLandscape = aspect === 'landscape';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
+
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  bg.addColorStop(0, '#07111A');
+  bg.addColorStop(0.5, '#042E22');
+  bg.addColorStop(1, '#260C14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const glow = ctx.createRadialGradient(
+    isLandscape ? width * 0.78 : width * 0.5,
+    isLandscape ? height * 0.42 : height * 0.34,
+    24,
+    isLandscape ? width * 0.78 : width * 0.5,
+    isLandscape ? height * 0.42 : height * 0.34,
+    460
+  );
+  glow.addColorStop(
+    0,
+    thriller.pollGroup === 'hat-trick' ? 'rgba(244, 42, 65, 0.24)' : 'rgba(250, 204, 21, 0.22)'
+  );
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = '#F42A41';
+  ctx.fillRect(0, 0, width * 0.42, 7);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(width * 0.42, 0, width * 0.58, 7);
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.2)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(20, 20, width - 40, height - 40);
+
+  const tokenColor = (kind: string) => {
+    if (kind === 'wicket') return { bg: '#DC2626', fg: '#FFFFFF' };
+    if (kind === 'win' || kind === 'six') return { bg: '#FACC15', fg: '#0A0F14' };
+    if (kind === 'boundary') return { bg: '#059669', fg: '#FFFFFF' };
+    return { bg: 'rgba(255,255,255,0.14)', fg: '#FFFFFF' };
+  };
+
+  const drawWrapText = (
+    text: string,
+    x: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number,
+    maxLines: number
+  ): number => {
+    const words = text.split(/\s+/);
+    let line = '';
+    let y = startY;
+    let lines = 0;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, x, y);
+        line = words[i];
+        y += lineHeight;
+        lines++;
+        if (lines >= maxLines - 1) {
+          let rem = words.slice(i).join(' ');
+          while (rem.length > 3 && ctx.measureText(`${rem}…`).width > maxWidth) {
+            rem = rem.slice(0, -1).trim();
+          }
+          ctx.fillText(rem.length < words.slice(i).join(' ').length ? `${rem}…` : rem, x, y);
+          return y + lineHeight;
+        }
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, x, y);
+      y += lineHeight;
+    }
+    return y;
+  };
+
+  const pad = isLandscape ? 54 : 62;
+  const t = translations[lang].statCard;
+  const fmtNum = (n: number) => n.toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US');
+
+  const title = lang === 'bn' ? thriller.titleBn : thriller.titleEn;
+  const hero = lang === 'bn' ? thriller.heroNameBn : thriller.heroNameEn;
+  const opp = lang === 'bn' ? thriller.opponentBn : thriller.opponentEn;
+  const venue = lang === 'bn' ? thriller.venueBn : thriller.venueEn;
+  const year = lang === 'bn' ? thriller.yearBn : thriller.yearEn;
+  const stripTitle = lang === 'bn' ? thriller.stripTitleBn : thriller.stripTitleEn;
+  const result = lang === 'bn' ? thriller.resultLineBn : thriller.resultLineEn;
+  const badge = lang === 'bn' ? thriller.badgeFigureBn : thriller.badgeFigureEn;
+
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FACC15';
+  ctx.font = `900 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+  ctx.fillText(`${t.thrillerCardBadge} · ${thriller.format.toUpperCase()}`, pad, isLandscape ? 46 : 56);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.font = `800 ${isLandscape ? 14 : 15}px ${FONT_STACK}`;
+  ctx.fillText('CRICKETER.BD', width - pad, isLandscape ? 46 : 56);
+
+  const drawStrip = (startX: number, y: number, maxW: number, boxSize: number) => {
+    const gap = 14;
+    const count = thriller.sequence.length;
+    const pillW = Math.min(boxSize + 24, Math.floor((maxW - gap * (count - 1)) / count));
+    thriller.sequence.forEach((tok, idx) => {
+      const col = tokenColor(tok.kind);
+      const bx = startX + idx * (pillW + gap);
+      ctx.fillStyle = col.bg;
+      ctx.fillRect(bx, y, pillW, boxSize);
+      ctx.fillStyle = col.fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `900 ${tok.label.length > 3 ? 18 : 26}px ${FONT_STACK}`;
+      ctx.fillText(tok.label, bx + pillW / 2, y + boxSize / 2, pillW - 10);
+    });
+    ctx.textBaseline = 'top';
+  };
+
+  if (isLandscape) {
+    const innerW = width - pad * 2;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FCA5A5';
+    ctx.font = `800 17px ${FONT_STACK}`;
+    ctx.fillText(`${hero.toUpperCase()}  ·  ${opp.toUpperCase()}  ·  ${year}`, pad, 102, innerW - 260);
+
+    // Top-right Drama Meter pill box
+    const dmW = 220;
+    const dmX = width - pad - dmW;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(dmX, 94, dmW, 88);
+    ctx.strokeStyle = 'rgba(250,204,21,0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(dmX, 94, dmW, 88);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 11px ${FONT_STACK}`;
+    ctx.fillText(lang === 'bn' ? 'ড্রামা মিটার' : 'DRAMA METER', dmX + dmW / 2, 108);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 34px ${FONT_STACK}`;
+    ctx.fillText(`${fmtNum(thriller.dramaScore)}/100`, dmX + dmW / 2, 128);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 42px ${FONT_STACK}`;
+    const afterTitle = drawWrapText(title, pad, 146, innerW - 260, 50, 2);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `800 20px ${FONT_STACK}`;
+    ctx.fillText(`${badge}  —  ${result}`, pad, Math.max(afterTitle + 12, 260), innerW);
+
+    // Sequence strip frame
+    const stripY = 326;
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(pad, stripY, innerW, 148);
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(pad, stripY, innerW, 148);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `800 13px ${FONT_STACK}`;
+    ctx.fillText(stripTitle, pad + 28, stripY + 20);
+
+    drawStrip(pad + 28, stripY + 52, innerW - 56, 70);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `700 15px ${FONT_STACK}`;
+    ctx.fillText(venue, pad, height - 118, innerW - 280);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 16px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `লাইভ ভোট: ${fmtNum(thriller.votes)}`
+        : `${fmtNum(thriller.votes)} LIVE FAN VOTES`,
+      width - pad,
+      height - 118
+    );
+  } else {
+    const cx = width / 2;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FCA5A5';
+    ctx.font = `800 19px ${FONT_STACK}`;
+    ctx.fillText(`${opp.toUpperCase()}  ·  ${year}`, cx, 128);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 50px ${FONT_STACK}`;
+    const afterTitle = drawWrapText(title, cx, 174, width - pad * 2 - 20, 62, 3);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `800 26px ${FONT_STACK}`;
+    ctx.fillText(hero, cx, Math.max(afterTitle + 18, 368), width - pad * 2);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = `700 22px ${FONT_STACK}`;
+    ctx.fillText(result, cx, Math.max(afterTitle + 62, 412), width - pad * 2);
+
+    // Drama Meter bar
+    const barW = width - pad * 2 - 80;
+    const barX = pad + 40;
+    const barY = 502;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = `800 16px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `ড্রামা মিটার: ${fmtNum(thriller.dramaScore)} / ১০০`
+        : `DRAMA METER: ${thriller.dramaScore} / 100`,
+      cx,
+      barY - 30
+    );
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillRect(barX, barY, barW, 18);
+    const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    barGrad.addColorStop(0, '#059669');
+    barGrad.addColorStop(0.55, '#FACC15');
+    barGrad.addColorStop(1, '#DC2626');
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(barX, barY, (barW * Math.min(100, Math.max(0, thriller.dramaScore))) / 100, 18);
+
+    // Sequence strip panel
+    const stripY = 584;
+    const stripW = width - pad * 2;
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(pad, stripY, stripW, 210);
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(pad, stripY, stripW, 210);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `800 16px ${FONT_STACK}`;
+    ctx.fillText(stripTitle, cx, stripY + 32);
+
+    const innerStripW = stripW - 60;
+    const gap = 14;
+    const count = thriller.sequence.length;
+    const pillW = Math.min(126, Math.floor((innerStripW - gap * (count - 1)) / count));
+    const totalRowW = pillW * count + gap * (count - 1);
+    const startX = cx - totalRowW / 2;
+    thriller.sequence.forEach((tok, idx) => {
+      const col = tokenColor(tok.kind);
+      const bx = startX + idx * (pillW + gap);
+      ctx.fillStyle = col.bg;
+      ctx.fillRect(bx, stripY + 82, pillW, 92);
+      ctx.fillStyle = col.fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `900 ${tok.label.length > 3 ? 22 : 34}px ${FONT_STACK}`;
+      ctx.fillText(tok.label, bx + pillW / 2, stripY + 128, pillW - 10);
+    });
+    ctx.textBaseline = 'top';
+
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = `700 18px ${FONT_STACK}`;
+    ctx.fillText(venue, cx, height - 166, width - pad * 2);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 20px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `লাইভ কমিউনিটি ভোট: ${fmtNum(thriller.votes)}`
+        : `${fmtNum(thriller.votes)} LIVE FAN VOTES`,
+      cx,
+      height - 122
+    );
+  }
+
+  const footerY = height - 48;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY - 22);
+  ctx.lineTo(width - pad, footerY - 22);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = `700 ${isLandscape ? 13 : 16}px ${FONT_STACK}`;
+  ctx.fillText('cricketer.bd/thrillers', pad, footerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FACC15';
+  ctx.fillText(
+    lang === 'bn'
+      ? 'সবচেয়ে রোমাঞ্চকর মুহূর্তে আপনার ভোট দিন!'
+      : 'Vote for Bangladesh’s Greatest Thriller!',
+    width - pad,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas);
+}
+
+export interface JerseyCardPayload {
+  id: string;
+  year: number;
+  yearBn: string;
+  category: string;
+  formatLabelEn: string;
+  formatLabelBn: string;
+  titleEn: string;
+  titleBn: string;
+  tournamentEn: string;
+  tournamentBn: string;
+  signatureMomentEn: string;
+  signatureMomentBn: string;
+  pattern: string;
+  palette: {
+    primary: string;
+    secondary: string;
+    accent: string;
+    collar: string;
+    trim: string;
+    text: string;
+    chestWordmark: string;
+    swatches: Array<{ hex: string; labelEn: string; labelBn: string }>;
+  };
+  votes: number;
+}
+
+function drawIllustratedJerseyOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  jersey: JerseyCardPayload,
+  centerX: number,
+  topY: number,
+  scale: number
+) {
+  const { primary, secondary, accent, collar, trim, text, chestWordmark } = jersey.palette;
+  const isLight =
+    primary.toUpperCase() === '#FFFFFF' ||
+    primary.toUpperCase() === '#F8F7F2' ||
+    primary.toUpperCase() === '#F1F5F9';
+
+  ctx.save();
+  ctx.translate(centerX - 100 * scale, topY);
+  ctx.scale(scale, scale);
+
+  // Subtle plinth shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(100, 229, 58, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const traceBody = () => {
+    ctx.beginPath();
+    ctx.moveTo(64, 24);
+    ctx.bezierCurveTo(76, 16, 124, 16, 136, 24);
+    ctx.lineTo(168, 38);
+    ctx.lineTo(194, 74);
+    ctx.lineTo(166, 96);
+    ctx.lineTo(152, 78);
+    ctx.lineTo(152, 212);
+    ctx.quadraticCurveTo(152, 222, 138, 222);
+    ctx.lineTo(62, 222);
+    ctx.quadraticCurveTo(48, 222, 48, 212);
+    ctx.lineTo(48, 78);
+    ctx.lineTo(34, 96);
+    ctx.lineTo(6, 74);
+    ctx.lineTo(32, 38);
+    ctx.closePath();
+  };
+
+  ctx.save();
+  traceBody();
+  ctx.clip();
+
+  ctx.fillStyle = primary;
+  ctx.fillRect(0, 0, 200, 240);
+
+  // Pattern rendering synced to JerseySvg
+  const p = jersey.pattern;
+  if (p === 'classic-band') {
+    ctx.fillStyle = secondary;
+    ctx.fillRect(42, 88, 116, 30);
+    ctx.fillStyle = collar;
+    ctx.fillRect(42, 84, 116, 3);
+    ctx.fillStyle = accent;
+    ctx.fillRect(42, 121, 116, 2.5);
+  } else if (p === 'diagonal-flash') {
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(44, 148);
+    ctx.lineTo(158, 64);
+    ctx.lineTo(158, 92);
+    ctx.lineTo(44, 176);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(44, 178);
+    ctx.lineTo(158, 94);
+    ctx.lineTo(158, 103);
+    ctx.lineTo(44, 187);
+    ctx.closePath();
+    ctx.fill();
+  } else if (p === 'shoulder-arc' || p === 'crimson-blocks') {
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(4, 74);
+    ctx.lineTo(32, 36);
+    ctx.lineTo(72, 18);
+    ctx.lineTo(62, 68);
+    ctx.lineTo(34, 96);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(196, 74);
+    ctx.lineTo(168, 36);
+    ctx.lineTo(128, 18);
+    ctx.lineTo(138, 68);
+    ctx.lineTo(166, 96);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(72, 18);
+    ctx.lineTo(34, 96);
+    ctx.moveTo(128, 18);
+    ctx.lineTo(166, 96);
+    ctx.stroke();
+  } else if (p === 'chevron' || p === 'geometric-wave') {
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(44, 88);
+    ctx.lineTo(100, 124);
+    ctx.lineTo(156, 88);
+    ctx.lineTo(156, 112);
+    ctx.lineTo(100, 148);
+    ctx.lineTo(44, 112);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(44, 116);
+    ctx.lineTo(100, 152);
+    ctx.lineTo(156, 116);
+    ctx.lineTo(156, 122);
+    ctx.lineTo(100, 158);
+    ctx.lineTo(44, 122);
+    ctx.closePath();
+    ctx.fill();
+  } else if (p === 'tiger-stripe') {
+    ctx.fillStyle = secondary;
+    for (let i = 0; i < 4; i++) {
+      ctx.globalAlpha = 0.78 - i * 0.1;
+      ctx.beginPath();
+      ctx.moveTo(42, 118 + i * 20);
+      ctx.quadraticCurveTo(100, 108 + i * 20, 158, 118 + i * 20);
+      ctx.lineTo(158, 128 + i * 20);
+      ctx.quadraticCurveTo(100, 118 + i * 20, 42, 128 + i * 20);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  } else if (p === 'jamdani-panel' || p === 'jamdani-shoulder') {
+    ctx.fillStyle = secondary;
+    ctx.fillRect(0, 0, 56, 98);
+    ctx.fillRect(144, 0, 56, 98);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = 0.55;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 6; c++) {
+        const dx = 54 + c * 18 + (r % 2 === 1 ? 9 : 0);
+        const dy = 136 + r * 20;
+        ctx.beginPath();
+        ctx.moveTo(dx, dy - 7);
+        ctx.lineTo(dx + 6, dy);
+        ctx.lineTo(dx, dy + 7);
+        ctx.lineTo(dx - 6, dy);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  } else if (p === 'sunburst') {
+    ctx.fillStyle = secondary;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.arc(100, 218, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.45;
+    for (const deg of [-44, -22, 0, 22, 44]) {
+      ctx.strokeStyle = secondary;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(100, 224);
+      ctx.lineTo(
+        100 + Math.sin((deg * Math.PI) / 180) * 112,
+        224 - Math.cos((deg * Math.PI) / 180) * 112
+      );
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  } else if (p === 'rays') {
+    ctx.fillStyle = secondary;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.moveTo(100, 82);
+    ctx.lineTo(40, 224);
+    ctx.lineTo(66, 224);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(100, 82);
+    ctx.lineTo(134, 224);
+    ctx.lineTo(160, 224);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  } else if (p === 'diagonal-slash') {
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(44, 44);
+    ctx.lineTo(100, 44);
+    ctx.lineTo(156, 166);
+    ctx.lineTo(156, 194);
+    ctx.lineTo(44, 72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(44, 76);
+    ctx.lineTo(156, 198);
+    ctx.lineTo(156, 206);
+    ctx.lineTo(44, 84);
+    ctx.closePath();
+    ctx.fill();
+  } else if (p === 'side-panels') {
+    ctx.fillStyle = secondary;
+    ctx.fillRect(44, 78, 16, 148);
+    ctx.fillRect(140, 78, 16, 148);
+    ctx.fillStyle = accent;
+    ctx.fillRect(60, 78, 2.5, 148);
+    ctx.fillRect(137.5, 78, 2.5, 148);
+  } else if (p === 'piped-white') {
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(56, 30);
+    ctx.lineTo(56, 224);
+    ctx.moveTo(144, 30);
+    ctx.lineTo(144, 224);
+    ctx.stroke();
+  } else if (p === 'polo-white') {
+    ctx.fillStyle = secondary;
+    ctx.globalAlpha = 0.16;
+    ctx.fillRect(46, 78, 10, 148);
+    ctx.fillRect(144, 78, 10, 148);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.fillStyle = secondary;
+    ctx.fillRect(0, 0, 52, 92);
+    ctx.fillRect(148, 0, 52, 92);
+    ctx.fillRect(44, 140, 112, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(44, 150, 112, 2);
+  }
+
+  // Soft cylindrical fabric shading
+  const shade = ctx.createLinearGradient(44, 0, 156, 0);
+  shade.addColorStop(0, 'rgba(0,0,0,0.22)');
+  shade.addColorStop(0.2, 'rgba(0,0,0,0.02)');
+  shade.addColorStop(0.5, 'rgba(255,255,255,0.09)');
+  shade.addColorStop(0.8, 'rgba(0,0,0,0.02)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.24)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 200, 240);
+
+  ctx.restore();
+
+  // Outer silhouette
+  traceBody();
+  ctx.strokeStyle = isLight ? 'rgba(15,23,42,0.26)' : 'rgba(255,255,255,0.26)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Simple bold collar
+  ctx.fillStyle = collar;
+  ctx.beginPath();
+  ctx.moveTo(68, 22);
+  ctx.quadraticCurveTo(100, 52, 132, 22);
+  ctx.lineTo(125, 19);
+  ctx.quadraticCurveTo(100, 40, 75, 19);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = trim;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Shield crest
+  ctx.fillStyle = '#064E3B';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(120, 62);
+  ctx.lineTo(136, 62);
+  ctx.lineTo(136, 73);
+  ctx.quadraticCurveTo(136, 80, 128, 84);
+  ctx.quadraticCurveTo(120, 80, 120, 73);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#DC2626';
+  ctx.beginPath();
+  ctx.arc(128, 72, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wordmark
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = p === 'classic-band' || p === 'chevron' ? '#FFFFFF' : text;
+  ctx.font = `900 12px ${FONT_STACK}`;
+  ctx.fillText(chestWordmark, 100, p === 'classic-band' ? 104 : 112);
+
+  // Small year badge
+  ctx.fillStyle = isLight ? '#064E3B' : 'rgba(0,0,0,0.36)';
+  ctx.fillRect(64, 66, 24, 11);
+  ctx.fillStyle = accent;
+  ctx.font = `800 6.5px ${FONT_STACK}`;
+  ctx.fillText(String(jersey.year), 76, 72);
+
+  ctx.restore();
+}
+
+export async function generateJerseyCardPng(opts: {
+  jersey: JerseyCardPayload;
+  lang: Language;
+  aspect: 'landscape' | 'square';
+}): Promise<GeneratedStatCard> {
+  const { jersey, lang, aspect } = opts;
+  const isLandscape = aspect === 'landscape';
+  const width = isLandscape ? 1200 : 1080;
+  const height = isLandscape ? 630 : 1080;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+  // Museum emerald-midnight exhibition backdrop
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  bg.addColorStop(0, '#041A13');
+  bg.addColorStop(0.55, '#072C20');
+  bg.addColorStop(1, '#1A0B0E');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle gold exhibition spotlight behind jersey
+  const spotX = isLandscape ? 265 : width / 2;
+  const spotY = isLandscape ? 315 : 370;
+  const spot = ctx.createRadialGradient(spotX, spotY, 20, spotX, spotY, isLandscape ? 260 : 280);
+  spot.addColorStop(0, 'rgba(250, 204, 21, 0.22)');
+  spot.addColorStop(0.6, 'rgba(16, 185, 129, 0.08)');
+  spot.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, width, height);
+
+  // Inner archival double border
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.34)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, width - 40, height - 40);
+
+  const t = translations[lang].statCard;
+  const pad = isLandscape ? 54 : 62;
+  const fmtNum = (n: number) => n.toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US');
+
+  const title = lang === 'bn' ? jersey.titleBn : jersey.titleEn;
+  const tournament = lang === 'bn' ? jersey.tournamentBn : jersey.tournamentEn;
+  const formatLabel = lang === 'bn' ? jersey.formatLabelBn : jersey.formatLabelEn;
+  const moment = lang === 'bn' ? jersey.signatureMomentBn : jersey.signatureMomentEn;
+  const yearLabel = lang === 'bn' ? jersey.yearBn : String(jersey.year);
+
+  // Top Header
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FACC15';
+  ctx.font = `900 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+  ctx.fillText(`${t.jerseyCardBadge} · ${yearLabel}`, pad, isLandscape ? 46 : 56);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.font = `800 ${isLandscape ? 14 : 15}px ${FONT_STACK}`;
+  ctx.fillText('CRICKETER.BD', width - pad, isLandscape ? 46 : 56);
+
+  const drawWrapText = (
+    text: string,
+    x: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number,
+    maxLines: number
+  ): number => {
+    const words = text.split(/\s+/);
+    let line = '';
+    let y = startY;
+    let lines = 0;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, x, y);
+        line = words[i];
+        y += lineHeight;
+        lines++;
+        if (lines >= maxLines - 1) {
+          let rem = words.slice(i).join(' ');
+          while (rem.length > 3 && ctx.measureText(`${rem}…`).width > maxWidth) {
+            rem = rem.slice(0, -1).trim();
+          }
+          ctx.fillText(rem.length < words.slice(i).join(' ').length ? `${rem}…` : rem, x, y);
+          return y + lineHeight;
+        }
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, x, y);
+      y += lineHeight;
+    }
+    return y;
+  };
+
+  if (isLandscape) {
+    drawIllustratedJerseyOnCanvas(ctx, jersey, 265, 118, 1.72);
+
+    const colX = 515;
+    const colW = width - colX - pad;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = `800 15px ${FONT_STACK}`;
+    ctx.fillText(`${formatLabel.toUpperCase()}  ·  ${tournament}`, colX, 112, colW);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 40px ${FONT_STACK}`;
+    const afterTitle = drawWrapText(title, colX, 152, colW, 48, 3);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `700 20px ${FONT_STACK}`;
+    const afterMoment = drawWrapText(moment, colX, Math.max(afterTitle + 14, 290), colW, 29, 3);
+
+    // Swatch bar
+    const swatchY = Math.max(afterMoment + 28, 396);
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
+    ctx.font = `800 12px ${FONT_STACK}`;
+    ctx.fillText(lang === 'bn' ? 'রঙের প্যালেট' : 'OFFICIAL KIT PALETTE', colX, swatchY);
+
+    let sx = colX;
+    jersey.palette.swatches.forEach((sw) => {
+      ctx.fillStyle = sw.hex;
+      ctx.fillRect(sx, swatchY + 24, 34, 24);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx, swatchY + 24, 34, 24);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.font = `700 14px ${FONT_STACK}`;
+      ctx.fillText(lang === 'bn' ? sw.labelBn : sw.labelEn, sx + 44, swatchY + 29, 128);
+      sx += 186;
+    });
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 17px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `লাইভ ফ্যান ভোট: ${fmtNum(jersey.votes)}`
+        : `${fmtNum(jersey.votes)} LIVE FAN VOTES`,
+      colX,
+      height - 118
+    );
+  } else {
+    const cx = width / 2;
+    drawIllustratedJerseyOnCanvas(ctx, jersey, cx, 118, 2.02);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = `800 17px ${FONT_STACK}`;
+    ctx.fillText(`${formatLabel.toUpperCase()}  ·  ${tournament}`, cx, 616, width - pad * 2);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 46px ${FONT_STACK}`;
+    const afterTitle = drawWrapText(title, cx, 658, width - pad * 2, 54, 2);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `700 22px ${FONT_STACK}`;
+    drawWrapText(moment, cx, Math.max(afterTitle + 12, 774), width - pad * 2 - 40, 31, 2);
+
+    // Centered swatches
+    const swatchY = 858;
+    const swGap = 210;
+    const startX = cx - ((jersey.palette.swatches.length - 1) * swGap) / 2 - 64;
+    jersey.palette.swatches.forEach((sw, idx) => {
+      const bx = startX + idx * swGap;
+      ctx.fillStyle = sw.hex;
+      ctx.fillRect(bx, swatchY, 32, 24);
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, swatchY, 32, 24);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.font = `700 16px ${FONT_STACK}`;
+      ctx.fillText(lang === 'bn' ? sw.labelBn : sw.labelEn, bx + 42, swatchY + 4, 150);
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 21px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `লাইভ কমিউনিটি ভোট: ${fmtNum(jersey.votes)}`
+        : `${fmtNum(jersey.votes)} LIVE FAN VOTES`,
+      cx,
+      height - 122
+    );
+  }
+
+  // Footer
+  const footerY = height - 48;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY - 22);
+  ctx.lineTo(width - pad, footerY - 22);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = `700 ${isLandscape ? 13 : 16}px ${FONT_STACK}`;
+  ctx.fillText('cricketer.bd/jerseys', pad, footerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FACC15';
+  ctx.fillText(
+    lang === 'bn'
+      ? 'সেরা বাংলাদেশ জার্সিতে আপনার ভোট দিন!'
+      : 'Vote for Bangladesh’s Greatest Jersey!',
+    width - pad,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas);
+}
+
+// ---------------------------------------------------------------------------
+// Historic Series & Trophy Cabinet Showcase Card
+// ---------------------------------------------------------------------------
+
+export interface TrophyCardPayload {
+  id: string;
+  year: number;
+  yearBn: string;
+  category: 'global-titles' | 'banglawash' | 'test-wins';
+  shape: 'world-cup' | 'asia-cup' | 'cup' | 'goblet' | 'shield' | 'urn' | 'plate';
+  metal: 'gold' | 'silver' | 'emerald-gold' | 'rose-gold';
+  titleEn: string;
+  titleBn: string;
+  scorelineEn: string;
+  scorelineBn: string;
+  formatLabelEn: string;
+  formatLabelBn: string;
+  venueEn: string;
+  venueBn: string;
+  captainEn: string;
+  captainBn: string;
+  mvpEn: string;
+  mvpBn: string;
+  highlightEn: string;
+  highlightBn: string;
+  votes: number;
+}
+
+const TROPHY_CANVAS_METALS: Record<
+  TrophyCardPayload['metal'],
+  { hi: string; mid: string; lo: string; deep: string; stroke: string; enamel: string }
+> = {
+  gold: {
+    hi: '#FEF08A',
+    mid: '#F59E0B',
+    lo: '#B45309',
+    deep: '#78350F',
+    stroke: '#FDE68A',
+    enamel: '#065F46',
+  },
+  silver: {
+    hi: '#F8FAFC',
+    mid: '#CBD5E1',
+    lo: '#64748B',
+    deep: '#334155',
+    stroke: '#E2E8F0',
+    enamel: '#065F46',
+  },
+  'emerald-gold': {
+    hi: '#FDE68A',
+    mid: '#D97706',
+    lo: '#065F46',
+    deep: '#022C22',
+    stroke: '#FACC15',
+    enamel: '#DC2626',
+  },
+  'rose-gold': {
+    hi: '#FDE68A',
+    mid: '#E11D48',
+    lo: '#9F1239',
+    deep: '#4C0519',
+    stroke: '#FCD34D',
+    enamel: '#065F46',
+  },
+};
+
+function drawIllustratedTrophyOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  trophy: TrophyCardPayload,
+  centerX: number,
+  centerY: number,
+  scale: number
+) {
+  const pal = TROPHY_CANVAS_METALS[trophy.metal];
+  ctx.save();
+  ctx.translate(centerX, centerY);
+  ctx.scale(scale, scale);
+  ctx.translate(-90, -90);
+
+  // Metallic linear gradient (matches TrophySvg 0% -> 100%)
+  const metalGrad = ctx.createLinearGradient(44, 24, 136, 136);
+  metalGrad.addColorStop(0, pal.hi);
+  metalGrad.addColorStop(0.38, pal.mid);
+  metalGrad.addColorStop(0.76, pal.lo);
+  metalGrad.addColorStop(1, pal.deep);
+
+  // Plinth walnut gradient
+  const plinthGrad = ctx.createLinearGradient(52, 132, 128, 132);
+  plinthGrad.addColorStop(0, '#1E130B');
+  plinthGrad.addColorStop(0.35, '#452715');
+  plinthGrad.addColorStop(0.7, '#2B180D');
+  plinthGrad.addColorStop(1, '#140C07');
+
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  switch (trophy.shape) {
+    case 'world-cup': {
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(62, 128);
+      ctx.bezierCurveTo(52, 96, 54, 68, 66, 48);
+      ctx.lineTo(76, 52);
+      ctx.bezierCurveTo(66, 72, 66, 96, 74, 128);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(118, 128);
+      ctx.bezierCurveTo(128, 96, 126, 68, 114, 48);
+      ctx.lineTo(104, 52);
+      ctx.bezierCurveTo(114, 72, 114, 96, 106, 128);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(84, 128);
+      ctx.lineTo(86, 64);
+      ctx.lineTo(94, 64);
+      ctx.lineTo(96, 128);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(90, 40, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = pal.enamel;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.moveTo(73, 33);
+      ctx.quadraticCurveTo(90, 48, 107, 33);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(73, 47);
+      ctx.quadraticCurveTo(90, 32, 107, 47);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = pal.deep;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(90, 128, 22, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'asia-cup': {
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 1.1;
+
+      ctx.beginPath();
+      ctx.moveTo(52, 38);
+      ctx.lineTo(36, 28);
+      ctx.bezierCurveTo(34, 62, 48, 82, 68, 88);
+      ctx.lineTo(62, 74);
+      ctx.bezierCurveTo(50, 66, 46, 52, 52, 38);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(128, 38);
+      ctx.lineTo(144, 28);
+      ctx.bezierCurveTo(146, 62, 132, 82, 112, 88);
+      ctx.lineTo(118, 74);
+      ctx.bezierCurveTo(130, 66, 134, 52, 128, 38);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(52, 38);
+      ctx.bezierCurveTo(46, 76, 62, 104, 82, 114);
+      ctx.lineTo(82, 128);
+      ctx.lineTo(98, 128);
+      ctx.lineTo(98, 114);
+      ctx.bezierCurveTo(118, 104, 134, 76, 128, 38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pal.hi;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.ellipse(90, 38, 38, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      ctx.fillStyle = pal.enamel;
+      ctx.strokeStyle = pal.hi;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(90, 70, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.arc(90, 70, 5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'shield': {
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(48, 32);
+      ctx.lineTo(132, 32);
+      ctx.lineTo(132, 76);
+      ctx.bezierCurveTo(132, 108, 110, 128, 90, 136);
+      ctx.bezierCurveTo(70, 128, 48, 108, 48, 76);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pal.enamel;
+      ctx.strokeStyle = pal.hi;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(56, 40);
+      ctx.lineTo(124, 40);
+      ctx.lineTo(124, 74);
+      ctx.bezierCurveTo(124, 100, 106, 117, 90, 125);
+      ctx.bezierCurveTo(74, 117, 56, 100, 56, 74);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.arc(90, 74, 14, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'urn': {
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = metalGrad;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(60, 56);
+      ctx.bezierCurveTo(44, 60, 44, 82, 62, 90);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(120, 56);
+      ctx.bezierCurveTo(136, 60, 136, 82, 118, 90);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(90, 24, 8, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(78, 28);
+      ctx.lineTo(102, 28);
+      ctx.lineTo(99, 42);
+      ctx.lineTo(81, 42);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(81, 42);
+      ctx.bezierCurveTo(52, 54, 52, 94, 78, 112);
+      ctx.lineTo(78, 128);
+      ctx.lineTo(102, 128);
+      ctx.lineTo(102, 112);
+      ctx.bezierCurveTo(128, 94, 128, 54, 99, 42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pal.enamel;
+      ctx.fillRect(66, 72, 48, 14);
+      ctx.strokeStyle = pal.hi;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(66, 79);
+      ctx.lineTo(114, 79);
+      ctx.stroke();
+      break;
+    }
+    case 'plate': {
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(90, 78, 46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = pal.deep;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(90, 78, 36, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = pal.enamel;
+      ctx.strokeStyle = pal.hi;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(90, 78, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.arc(90, 78, 9, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'goblet': {
+      ctx.strokeStyle = metalGrad;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(58, 44);
+      ctx.bezierCurveTo(36, 42, 34, 78, 62, 84);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(122, 44);
+      ctx.bezierCurveTo(144, 42, 146, 78, 118, 84);
+      ctx.stroke();
+
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(58, 34);
+      ctx.lineTo(122, 34);
+      ctx.bezierCurveTo(122, 76, 108, 100, 96, 106);
+      ctx.lineTo(96, 124);
+      ctx.lineTo(112, 132);
+      ctx.lineTo(68, 132);
+      ctx.lineTo(84, 124);
+      ctx.lineTo(84, 106);
+      ctx.bezierCurveTo(72, 100, 58, 76, 58, 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pal.enamel;
+      ctx.fillRect(64, 56, 52, 10);
+      break;
+    }
+    default: {
+      // Classic Cup
+      ctx.strokeStyle = metalGrad;
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(52, 38);
+      ctx.bezierCurveTo(30, 38, 28, 74, 58, 82);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(128, 38);
+      ctx.bezierCurveTo(150, 38, 152, 74, 122, 82);
+      ctx.stroke();
+
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(52, 28);
+      ctx.lineTo(128, 28);
+      ctx.bezierCurveTo(126, 74, 110, 96, 98, 104);
+      ctx.lineTo(98, 124);
+      ctx.lineTo(116, 132);
+      ctx.lineTo(64, 132);
+      ctx.lineTo(82, 124);
+      ctx.lineTo(82, 104);
+      ctx.bezierCurveTo(70, 96, 54, 74, 52, 28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pal.enamel;
+      ctx.strokeStyle = pal.hi;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(90, 60, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+  }
+
+  // Walnut & brass exhibition plinth
+  ctx.fillStyle = plinthGrad;
+  ctx.strokeStyle = '#78512A';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(52, 132, 76, 28, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#180F09';
+  ctx.beginPath();
+  ctx.roundRect(44, 160, 92, 8, 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FDE68A';
+  ctx.strokeStyle = '#92400E';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.roundRect(64, 139, 52, 14, 1.5);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#451A03';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 8.5px ${FONT_STACK}`;
+  ctx.fillText(String(trophy.year), 90, 146.5);
+
+  ctx.restore();
+}
+
+export async function generateTrophyCardPng(opts: {
+  trophy: TrophyCardPayload;
+  lang: Language;
+  aspect: 'landscape' | 'square';
+}): Promise<GeneratedStatCard> {
+  const { trophy, lang, aspect } = opts;
+  const isLandscape = aspect === 'landscape';
+  const width = isLandscape ? 1200 : 1080;
+  const height = isLandscape ? 630 : 1080;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+  // Midnight-emerald & warm walnut museum backdrop
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  bg.addColorStop(0, '#041A13');
+  bg.addColorStop(0.55, '#072A1E');
+  bg.addColorStop(1, '#24140A');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Brass museum spotlight behind trophy
+  const spotX = isLandscape ? 265 : width / 2;
+  const spotY = isLandscape ? 318 : 375;
+  const spot = ctx.createRadialGradient(spotX, spotY, 18, spotX, spotY, isLandscape ? 270 : 290);
+  spot.addColorStop(0, 'rgba(250, 204, 21, 0.28)');
+  spot.addColorStop(0.55, 'rgba(217, 119, 6, 0.11)');
+  spot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, width, height);
+
+  // Inner archival gold border
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.38)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, width - 40, height - 40);
+
+  const t = translations[lang].statCard;
+  const pad = isLandscape ? 54 : 62;
+  const fmtNum = (n: number) => n.toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US');
+
+  const title = lang === 'bn' ? trophy.titleBn : trophy.titleEn;
+  const scoreline = lang === 'bn' ? trophy.scorelineBn : trophy.scorelineEn;
+  const formatLabel = lang === 'bn' ? trophy.formatLabelBn : trophy.formatLabelEn;
+  const venue = lang === 'bn' ? trophy.venueBn : trophy.venueEn;
+  const captain = lang === 'bn' ? trophy.captainBn : trophy.captainEn;
+  const mvp = lang === 'bn' ? trophy.mvpBn : trophy.mvpEn;
+  const highlight = lang === 'bn' ? trophy.highlightBn : trophy.highlightEn;
+  const yearLabel = lang === 'bn' ? trophy.yearBn : String(trophy.year);
+
+  const categoryLabel =
+    trophy.category === 'global-titles'
+      ? lang === 'bn'
+        ? 'বৈশ্বিক ও মহাদেশীয় শিরোপা'
+        : 'GLOBAL & CONTINENTAL TITLE'
+      : trophy.category === 'banglawash'
+        ? lang === 'bn'
+          ? 'বাংলাওয়াশ ও ঐতিহাসিক সিরিজ'
+          : 'BANGLAWASH & SERIES WIN'
+        : lang === 'bn'
+          ? 'ঐতিহাসিক টেস্ট জয়'
+          : 'LANDMARK TEST VICTORY';
+
+  // Top Header
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FACC15';
+  ctx.font = `900 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+  ctx.fillText(`${t.trophyCardBadge} · ${yearLabel}`, pad, isLandscape ? 46 : 56);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.font = `800 ${isLandscape ? 14 : 15}px ${FONT_STACK}`;
+  ctx.fillText(formatLabel.toUpperCase(), width - pad, isLandscape ? 46 : 56);
+
+  const drawWrapText = (
+    text: string,
+    x: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number,
+    maxLines: number
+  ): number => {
+    const words = text.split(/\s+/);
+    let line = '';
+    let y = startY;
+    let lines = 0;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, x, y);
+        line = words[i];
+        y += lineHeight;
+        lines++;
+        if (lines >= maxLines - 1) {
+          let rem = words.slice(i).join(' ');
+          while (rem.length > 3 && ctx.measureText(`${rem}…`).width > maxWidth) {
+            rem = rem.slice(0, -1).trim();
+          }
+          ctx.fillText(rem.length < words.slice(i).join(' ').length ? `${rem}…` : rem, x, y);
+          return y + lineHeight;
+        }
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, x, y);
+      y += lineHeight;
+    }
+    return y;
+  };
+
+  // Subtle walnut shelf bar beneath the trophy
+  if (isLandscape) {
+    const shelfGrad = ctx.createLinearGradient(85, 0, 445, 0);
+    shelfGrad.addColorStop(0, '#140C07');
+    shelfGrad.addColorStop(0.5, '#5B341C');
+    shelfGrad.addColorStop(1, '#140C07');
+    ctx.fillStyle = shelfGrad;
+    ctx.fillRect(92, 486, 346, 16);
+    ctx.fillStyle = '#D97706';
+    ctx.fillRect(92, 486, 346, 2.5);
+
+    drawIllustratedTrophyOnCanvas(ctx, trophy, 265, 314, 2.15);
+
+    const tx = 505;
+    const maxW = width - tx - pad;
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = '#6EE7B7';
+    ctx.font = `800 13px ${FONT_STACK}`;
+    ctx.fillText(categoryLabel, tx, 118);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${title.length > 26 ? 34 : 42}px ${FONT_STACK}`;
+    const titleEndY = drawWrapText(title, tx, 146, maxW, title.length > 26 ? 42 : 50, 2);
+
+    // Scoreline gold banner
+    const scoreY = titleEndY + 14;
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(tx, scoreY, Math.min(maxW, 430), 46, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `900 20px ${FONT_STACK}`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(scoreline, tx + 18, scoreY + 23);
+
+    // Details: Venue, Captain, MVP
+    ctx.textBaseline = 'top';
+    let infoY = scoreY + 66;
+    const infoRows = [
+      { label: lang === 'bn' ? 'অধিনায়ক' : 'CAPTAIN', value: captain },
+      { label: lang === 'bn' ? 'সেরা পারফরমার' : 'KEY HERO', value: mvp },
+      { label: lang === 'bn' ? 'ভেন্যু' : 'VENUE', value: venue },
+    ];
+    for (const row of infoRows) {
+      ctx.fillStyle = 'rgba(255,255,255,0.58)';
+      ctx.font = `800 11px ${FONT_STACK}`;
+      ctx.fillText(row.label, tx, infoY);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 17px ${FONT_STACK}`;
+      ctx.fillText(row.value, tx + 135, infoY - 2);
+      infoY += 32;
+    }
+
+    // Highlight quote
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.font = `500 16px ${FONT_STACK}`;
+    drawWrapText(highlight, tx, infoY + 8, maxW, 24, 2);
+
+    // Vote Tally Bar
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 18px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `লাইভ ফ্যান ভোট: ${fmtNum(trophy.votes)}`
+        : `${fmtNum(trophy.votes)} LIVE FAN VOTES`,
+      tx,
+      height - 114
+    );
+  } else {
+    const cx = width / 2;
+
+    const shelfGrad = ctx.createLinearGradient(250, 0, width - 250, 0);
+    shelfGrad.addColorStop(0, '#140C07');
+    shelfGrad.addColorStop(0.5, '#5B341C');
+    shelfGrad.addColorStop(1, '#140C07');
+    ctx.fillStyle = shelfGrad;
+    ctx.fillRect(250, 560, width - 500, 18);
+    ctx.fillStyle = '#D97706';
+    ctx.fillRect(250, 560, width - 500, 3);
+
+    drawIllustratedTrophyOnCanvas(ctx, trophy, cx, 368, 2.38);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#6EE7B7';
+    ctx.font = `800 15px ${FONT_STACK}`;
+    ctx.fillText(categoryLabel, cx, 614);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${title.length > 26 ? 40 : 48}px ${FONT_STACK}`;
+    const titleEndY = drawWrapText(title, cx, 646, width - pad * 2, 54, 2);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `900 24px ${FONT_STACK}`;
+    ctx.fillText(scoreline, cx, titleEndY + 14);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = `700 19px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `অধিনায়ক: ${captain}  ·  ${venue}`
+        : `Captain: ${captain}  ·  ${venue}`,
+      cx,
+      titleEndY + 58
+    );
+
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `600 18px ${FONT_STACK}`;
+    drawWrapText(highlight, cx, titleEndY + 94, width - pad * 2 - 40, 26, 2);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.font = `900 21px ${FONT_STACK}`;
+    ctx.fillText(
+      lang === 'bn'
+        ? `লাইভ ফ্যান ভোট: ${fmtNum(trophy.votes)}`
+        : `${fmtNum(trophy.votes)} LIVE FAN VOTES`,
+      cx,
+      height - 122
+    );
+  }
+
+  // Footer
+  const footerY = height - 48;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY - 22);
+  ctx.lineTo(width - pad, footerY - 22);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = `700 ${isLandscape ? 13 : 16}px ${FONT_STACK}`;
+  ctx.fillText('cricketer.bd/cabinet', pad, footerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FACC15';
+  ctx.fillText(
+    lang === 'bn'
+      ? 'বাংলাদেশের সেরা ট্রফি ও সিরিজে ভোট দিন!'
+      : 'Vote for Bangladesh’s Greatest Trophy!',
+    width - pad,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas);
+}
+
+
 
 
 

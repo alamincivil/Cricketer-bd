@@ -19,6 +19,10 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { FormatStats, Player, PlayerDivision, StatsSummary } from '../types/player';
 import { QuizCategory, QUIZ_CATEGORIES, QuizQuestionItem, DEFAULT_QUIZ_QUESTIONS } from '../data/defaultQuiz';
 import { TOURNAMENT_CAMPAIGNS, TournamentCampaign } from '../data/tournaments';
+import {
+  BangladeshFixture,
+  UPCOMING_BANGLADESH_FIXTURES,
+} from '../data/fixturesSchedule';
 import { compareBestBowling, compareHighScores } from './players';
 import { sanitizeSafeHttpUrlList, validateSafeImageUrl } from '../utils/mediaValidation';
 import playersJson from '../data/players.json';
@@ -262,18 +266,27 @@ export async function fetchAllFirestoreCollections(): Promise<{
   eras: EraRecord[];
   milestones: MilestoneRecord[];
   tournaments: TournamentCampaign[];
+  fixtures: BangladeshFixture[];
   quizQuestions: QuizQuestionItem[];
 }> {
   try {
-    const [playersSnap, captainsSnap, erasSnap, milestonesSnap, tournamentsSnap, quizSnap] =
-      await Promise.all([
-        getDocs(query(collection(db, 'players'), limit(500))),
-        getDocs(query(collection(db, 'captains'), limit(200))),
-        getDocs(query(collection(db, 'eras'), limit(50))),
-        getDocs(query(collection(db, 'milestones'), limit(200))),
-        getDocs(query(collection(db, 'tournaments'), limit(150))),
-        getDocs(query(collection(db, 'quizQuestions'), limit(200))),
-      ]);
+    const [
+      playersSnap,
+      captainsSnap,
+      erasSnap,
+      milestonesSnap,
+      tournamentsSnap,
+      fixturesSnap,
+      quizSnap,
+    ] = await Promise.all([
+      getDocs(query(collection(db, 'players'), limit(500))),
+      getDocs(query(collection(db, 'captains'), limit(200))),
+      getDocs(query(collection(db, 'eras'), limit(50))),
+      getDocs(query(collection(db, 'milestones'), limit(200))),
+      getDocs(query(collection(db, 'tournaments'), limit(150))),
+      getDocs(query(collection(db, 'fixtures'), limit(100))),
+      getDocs(query(collection(db, 'quizQuestions'), limit(200))),
+    ]);
 
     return {
       players: playersSnap.docs.map((d) => d.data() as Player),
@@ -284,6 +297,7 @@ export async function fetchAllFirestoreCollections(): Promise<{
       eras: erasSnap.docs.map((d) => d.data() as EraRecord),
       milestones: milestonesSnap.docs.map((d) => d.data() as MilestoneRecord),
       tournaments: tournamentsSnap.docs.map((d) => d.data() as TournamentCampaign),
+      fixtures: fixturesSnap.docs.map((d) => d.data() as BangladeshFixture),
       quizQuestions: quizSnap.docs.map((d) => d.data() as QuizQuestionItem),
     };
   } catch (err) {
@@ -1006,6 +1020,155 @@ export async function seedMissingTournamentsToFirestore(): Promise<{
       const payload = buildTournamentPayload(c);
       const id = String(payload.id);
       batch.set(doc(db, 'tournaments', id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    await bumpCatalogVersion();
+    return { created: missing.length, existing: existingIds.size };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Upcoming Fixtures & Matchday Predictor CRUD
+// ---------------------------------------------------------------------------
+function sanitizeFixtureId(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 81);
+}
+
+function buildFixturePayload(fixture: BangladeshFixture): Record<string, unknown> {
+  const id = sanitizeFixtureId(fixture.id);
+  const seriesEn = fixture.seriesEn.trim().slice(0, 160);
+  const seriesBn = (fixture.seriesBn || seriesEn).trim().slice(0, 160);
+  const matchLabelEn = fixture.matchLabelEn.trim().slice(0, 160);
+  const matchLabelBn = (fixture.matchLabelBn || matchLabelEn).trim().slice(0, 160);
+  const opponentEn = fixture.opponentEn.trim().slice(0, 120);
+  const opponentBn = (fixture.opponentBn || opponentEn).trim().slice(0, 120);
+  const venueEn = fixture.venueEn.trim().slice(0, 160);
+  const venueBn = (fixture.venueBn || venueEn).trim().slice(0, 160);
+
+  const payload: Record<string, unknown> = {
+    id,
+    team: fixture.team === 'women' ? 'women' : 'men',
+    format: fixture.format,
+    seriesEn,
+    seriesBn,
+    matchLabelEn,
+    matchLabelBn,
+    opponentEn,
+    opponentBn,
+    venueEn,
+    venueBn,
+    startTimeIso: fixture.startTimeIso.trim().slice(0, 40),
+    confirmedTime: Boolean(fixture.confirmedTime),
+    homeAway:
+      fixture.homeAway === 'home' || fixture.homeAway === 'neutral'
+        ? fixture.homeAway
+        : 'away',
+  };
+
+  const seriesId = fixture.seriesId ? sanitizeFixtureId(fixture.seriesId).slice(0, 80) : '';
+  if (seriesId) payload.seriesId = seriesId;
+
+  const venueLink = fixture.venueLink?.trim().slice(0, 120) || '';
+  if (venueLink) payload.venueLink = venueLink;
+
+  const pitchNoteEn = fixture.pitchNoteEn?.trim().slice(0, 400) || '';
+  if (pitchNoteEn) payload.pitchNoteEn = pitchNoteEn;
+
+  const pitchNoteBn = fixture.pitchNoteBn?.trim().slice(0, 400) || '';
+  if (pitchNoteBn) payload.pitchNoteBn = pitchNoteBn;
+
+  const h2hSummaryEn = fixture.h2hSummaryEn?.trim().slice(0, 400) || '';
+  if (h2hSummaryEn) payload.h2hSummaryEn = h2hSummaryEn;
+
+  const h2hSummaryBn = fixture.h2hSummaryBn?.trim().slice(0, 400) || '';
+  if (h2hSummaryBn) payload.h2hSummaryBn = h2hSummaryBn;
+
+  const cleanStars = (fixture.spotlightPlayerIds || [])
+    .map((pid) => sanitizeSlugId(String(pid)))
+    .filter(Boolean);
+  if (cleanStars.length === 3) {
+    payload.spotlightPlayerIds = [cleanStars[0], cleanStars[1], cleanStars[2]];
+  }
+
+  return payload;
+}
+
+export async function saveFixture(
+  fixture: BangladeshFixture,
+  isNew: boolean
+): Promise<void> {
+  const payload = buildFixturePayload(fixture);
+  const id = String(payload.id);
+  if (!/^[a-z0-9][a-z0-9-]{2,80}$/.test(id)) {
+    throw new Error('Fixture ID must be 3–81 chars using lowercase letters, numbers, and hyphens.');
+  }
+  const path = `fixtures/${id}`;
+  const ref = doc(db, 'fixtures', id);
+
+  try {
+    const snap = await getDoc(ref);
+    if (isNew || !snap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const mutable: Record<string, unknown> = {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      };
+      delete mutable.id;
+      await updateDoc(ref, mutable as Record<string, never>);
+    }
+    await bumpCatalogVersion();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeFixture(id: string): Promise<void> {
+  const cleanId = sanitizeFixtureId(id);
+  const path = `fixtures/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'fixtures', cleanId));
+    await bumpCatalogVersion();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function seedMissingFixturesToFirestore(): Promise<{
+  created: number;
+  existing: number;
+}> {
+  const path = 'fixtures';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(100)));
+    const existingIds = new Set(snap.docs.map((d) => d.id));
+    const missing = UPCOMING_BANGLADESH_FIXTURES.filter(
+      (f) => !existingIds.has(sanitizeFixtureId(f.id))
+    );
+    if (missing.length === 0) {
+      return { created: 0, existing: existingIds.size };
+    }
+    const batch = writeBatch(db);
+    for (const f of missing) {
+      const payload = buildFixturePayload(f);
+      const id = String(payload.id);
+      batch.set(doc(db, 'fixtures', id), {
         ...payload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

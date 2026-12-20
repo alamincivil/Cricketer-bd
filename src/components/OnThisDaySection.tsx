@@ -143,6 +143,67 @@ export default function OnThisDaySection() {
   const hasTodayBirthdays = calendar.todayBirthdays.length > 0;
   const hasTodayMilestones = calendar.todayMilestones.length > 0;
 
+  const extraUpcomingBirthdays = useMemo(() => {
+    if (!hasTodayBirthdays || calendar.todayBirthdays.length >= 4) return [];
+    const todayIds = new Set(calendar.todayBirthdays.map((item) => item.player.id));
+    return calendar.upcomingBirthdays
+      .filter((item) => !todayIds.has(item.player.id))
+      .slice(0, 4 - calendar.todayBirthdays.length);
+  }, [hasTodayBirthdays, calendar.todayBirthdays, calendar.upcomingBirthdays]);
+
+  const renderBirthdayRow = (item: BirthdayCalendarItem, isTodayRow: boolean) => {
+    const localizedName = getLocalizedPlayerName(item.player, lang, 'short');
+    const ageText = isTodayRow
+      ? `${ot.turnsLabel} ${formatNumber(item.ageOnReferenceYear, lang)}`
+      : `${ot.turningLabel} ${formatNumber(item.ageOnReferenceYear, lang)}`;
+
+    return (
+      <Link
+        key={item.player.id}
+        to={`/players/${item.player.id}`}
+        className="group flex items-center justify-between gap-4 px-6 py-4 hover:bg-gray-50/80 dark:hover:bg-slate-800/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flag-500"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <PlayerAvatar
+            name={item.player.fullName}
+            imageUrl={item.player.imageUrl}
+            division={item.player.division}
+            size="sm"
+          />
+          <div className="min-w-0">
+            <p className="text-sm sm:text-base font-bold text-gray-900 dark:text-slate-100 group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors truncate">
+              {localizedName}
+            </p>
+            <p className="text-xs text-gray-500 dark:text-slate-400 font-medium mt-0.5 truncate tabular-nums">
+              {ot.bornLabel} {formatNumber(item.birthYear, lang)} &middot;{' '}
+              {translateRole(item.player.role, lang)} &middot;{' '}
+              {translateDistrict(item.player.district, lang)}
+            </p>
+          </div>
+        </div>
+
+        <div className="text-right shrink-0 flex items-center gap-3">
+          <div>
+            <p className="text-xs sm:text-sm font-extrabold text-flag-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+              {isTodayRow
+                ? ageText
+                : formatDayMonth(item.month, item.day, true)}
+            </p>
+            <p className="text-[11px] font-semibold text-gray-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+              {isTodayRow
+                ? ot.todayLabel
+                : `${formatCountdown(item.daysUntil)} · ${ageText}`}
+            </p>
+          </div>
+          <ArrowRight
+            className="w-4 h-4 text-gray-300 dark:text-slate-600 group-hover:text-flag-500 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all shrink-0"
+            aria-hidden="true"
+          />
+        </div>
+      </Link>
+    );
+  };
+
   const renderMilestonePlayers = (playerIds: string[]) => {
     if (!playerIds || playerIds.length === 0) return null;
     return (
@@ -264,58 +325,15 @@ export default function OnThisDaySection() {
               )}
 
               <div className="divide-y divide-gray-100 dark:divide-slate-800/80 flex-1">
-                {spotlightBirthdays.map((item) => {
-                  const localizedName = getLocalizedPlayerName(item.player, lang, 'short');
-                  const ageText = hasTodayBirthdays
-                    ? `${ot.turnsLabel} ${formatNumber(item.ageOnReferenceYear, lang)}`
-                    : `${ot.turningLabel} ${formatNumber(item.ageOnReferenceYear, lang)}`;
-
-                  return (
-                    <Link
-                      key={item.player.id}
-                      to={`/players/${item.player.id}`}
-                      className="group flex items-center justify-between gap-4 px-6 py-4 hover:bg-gray-50/80 dark:hover:bg-slate-800/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flag-500"
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <PlayerAvatar
-                          name={item.player.fullName}
-                          imageUrl={item.player.imageUrl}
-                          division={item.player.division}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm sm:text-base font-bold text-gray-900 dark:text-slate-100 group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors truncate">
-                            {localizedName}
-                          </p>
-                          <p className="text-xs text-gray-500 dark:text-slate-400 font-medium mt-0.5 truncate tabular-nums">
-                            {ot.bornLabel} {formatNumber(item.birthYear, lang)} &middot;{' '}
-                            {translateRole(item.player.role, lang)} &middot;{' '}
-                            {translateDistrict(item.player.district, lang)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0 flex items-center gap-3">
-                        <div>
-                          <p className="text-xs sm:text-sm font-extrabold text-flag-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
-                            {hasTodayBirthdays
-                              ? ageText
-                              : formatDayMonth(item.month, item.day, true)}
-                          </p>
-                          <p className="text-[11px] font-semibold text-gray-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-                            {hasTodayBirthdays
-                              ? ot.todayLabel
-                              : `${formatCountdown(item.daysUntil)} · ${ageText}`}
-                          </p>
-                        </div>
-                        <ArrowRight
-                          className="w-4 h-4 text-gray-300 dark:text-slate-600 group-hover:text-flag-500 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all shrink-0"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    </Link>
-                  );
-                })}
+                {spotlightBirthdays.map((item) => renderBirthdayRow(item, hasTodayBirthdays))}
+                {extraUpcomingBirthdays.length > 0 && (
+                  <>
+                    <div className="px-6 py-2.5 bg-gray-50/80 dark:bg-slate-950/60 border-t border-b border-gray-100 dark:border-slate-800 text-xs font-medium text-gray-600 dark:text-slate-400">
+                      {ot.upcomingBirthdays}
+                    </div>
+                    {extraUpcomingBirthdays.map((item) => renderBirthdayRow(item, false))}
+                  </>
+                )}
               </div>
             </div>
 

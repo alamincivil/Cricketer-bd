@@ -150,6 +150,163 @@
       },
       "required": ["id", "question", "options", "answer", "createdAt", "updatedAt"]
     },
+    "Fixture": {
+      "title": "Fixture",
+      "description": "Upcoming Bangladesh Men's and Women's international series fixture managed by admins for Fixtures & Matchday Predictor and LiveScores.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,80}$", "maxLength": 81 },
+        "seriesId": { "type": "string", "maxLength": 80 },
+        "team": { "type": "string", "enum": ["men", "women"] },
+        "format": { "type": "string", "enum": ["Test", "ODI", "T20I", "Multi-Format"] },
+        "seriesEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "seriesBn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "matchLabelEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "matchLabelBn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "opponentEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "opponentBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "venueEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "venueBn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "startTimeIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "confirmedTime": { "type": "boolean" },
+        "homeAway": { "type": "string", "enum": ["home", "away", "neutral"] },
+        "venueLink": { "type": "string", "maxLength": 120 },
+        "pitchNoteEn": { "type": "string", "maxLength": 400 },
+        "pitchNoteBn": { "type": "string", "maxLength": 400 },
+        "h2hSummaryEn": { "type": "string", "maxLength": 400 },
+        "h2hSummaryBn": { "type": "string", "maxLength": 400 },
+        "spotlightPlayerIds": { "type": "array", "maxItems": 3 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "team", "format", "seriesEn", "seriesBn",
+        "matchLabelEn", "matchLabelBn", "opponentEn", "opponentBn",
+        "venueEn", "venueBn", "startTimeIso", "confirmedTime", "homeAway",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Trophy": {
+      "title": "Trophy",
+      "description": "Historic Bangladesh trophy, Banglawash sweep, or landmark Test win published by admins to the Trophy Cabinet vault.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,80}$", "maxLength": 81 },
+        "year": { "type": "integer" },
+        "yearBn": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "category": { "type": "string", "enum": ["global-titles", "banglawash", "test-wins"] },
+        "pollGroup": { "type": "string", "enum": ["trophy", "banglawash"] },
+        "shape": { "type": "string", "enum": ["world-cup", "asia-cup", "cup", "goblet", "shield", "urn", "plate"] },
+        "metal": { "type": "string", "enum": ["gold", "silver", "emerald-gold", "rose-gold"] },
+        "scorelineEn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "scorelineBn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleBn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "venueEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "venueBn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "opponentEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "opponentBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "formatLabelEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "formatLabelBn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "captainId": { "type": "string", "maxLength": 80 },
+        "captainEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "captainBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mvpId": { "type": "string", "maxLength": 80 },
+        "mvpEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "mvpBn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "summaryEn": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "summaryBn": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "highlightEn": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "highlightBn": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "matchId": { "type": "string", "maxLength": 81 },
+        "matchLabelEn": { "type": "string", "maxLength": 120 },
+        "matchLabelBn": { "type": "string", "maxLength": 120 },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "year", "yearBn", "category", "pollGroup", "shape", "metal",
+        "scorelineEn", "scorelineBn", "titleEn", "titleBn", "venueEn", "venueBn",
+        "opponentEn", "opponentBn", "formatLabelEn", "formatLabelBn",
+        "captainId", "captainEn", "captainBn", "mvpEn", "mvpBn",
+        "summaryEn", "summaryBn", "highlightEn", "highlightBn",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "HistoricMatch": {
+      "title": "HistoricMatch",
+      "description": "Historic Bangladesh match scorecard published by admins to the Historic Scorecards vault.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,80}$", "maxLength": 81 },
+        "milestoneId": { "type": "string", "maxLength": 81 },
+        "category": { "type": "string", "enum": ["men", "women", "u19"] },
+        "format": { "type": "string", "enum": ["Test", "ODI", "T20I", "Youth ODI", "ICC Trophy"] },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "year": { "type": "integer" },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "titleBn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "tournamentEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "tournamentBn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "opponentEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "opponentBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "venueEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "venueBn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "resultEn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "resultBn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "summaryScoreEn": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "summaryScoreBn": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "tossEn": { "type": "string", "maxLength": 180 },
+        "tossBn": { "type": "string", "maxLength": 180 },
+        "playerOfMatchEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "playerOfMatchBn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "playerOfMatchId": { "type": "string", "maxLength": 80 },
+        "playerOfMatchFiguresEn": { "type": "string", "maxLength": 140 },
+        "playerOfMatchFiguresBn": { "type": "string", "maxLength": 140 },
+        "turningPointEn": { "type": "string", "maxLength": 1200 },
+        "turningPointBn": { "type": "string", "maxLength": 1200 },
+        "legacyEn": { "type": "string", "maxLength": 1200 },
+        "legacyBn": { "type": "string", "maxLength": 1200 },
+        "innings": { "type": "array" },
+        "linkedPlayerIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "milestoneId", "category", "format", "date", "year",
+        "titleEn", "titleBn", "tournamentEn", "tournamentBn",
+        "opponentEn", "opponentBn", "venueEn", "venueBn",
+        "resultEn", "resultBn", "summaryScoreEn", "summaryScoreBn",
+        "tossEn", "tossBn", "playerOfMatchEn", "playerOfMatchBn",
+        "playerOfMatchFiguresEn", "playerOfMatchFiguresBn",
+        "turningPointEn", "turningPointBn", "legacyEn", "legacyBn",
+        "innings", "linkedPlayerIds", "createdAt", "updatedAt"
+      ]
+    },
+    "Debate": {
+      "title": "Debate",
+      "description": "Head-to-head Bangladesh cricket debate battle published by admins to the Debate Arena.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,80}$", "maxLength": 81 },
+        "category": { "type": "string", "enum": ["era-battles", "player-duels", "greatest-wins", "tigresses"] },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "titleBn": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "questionEn": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "questionBn": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "featured": { "type": "boolean" },
+        "sideA": { "type": "object" },
+        "sideB": { "type": "object" },
+        "exploreLink": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "category", "titleEn", "titleBn", "questionEn", "questionBn",
+        "sideA", "sideB", "createdAt", "updatedAt"
+      ]
+    },
     "AnalyticsDaily": {
       "title": "AnalyticsDaily",
       "description": "Daily aggregated visitor and engagement metrics to stay within Spark free-tier quotas.",
@@ -320,6 +477,94 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["rivalryId", "greatestVotes", "confidentVotes", "cautiousVotes", "createdAt", "updatedAt"]
+    },
+    "PartnershipVote": {
+      "title": "PartnershipVote",
+      "description": "Public community vote counts for the Most Iconic Bangladesh Partnership Vault poll (contains no PII).",
+      "type": "object",
+      "properties": {
+        "partnershipId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["partnershipId", "votes", "createdAt", "updatedAt"]
+    },
+    "ArcadeScore": {
+      "title": "ArcadeScore",
+      "description": "Public create-only global Arcade leaderboard entry for Tigers Grid 3x3, Stat Duel, and Guess the Tiger (contains no email, UID, or PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9_-]{7,63}$" },
+        "game": { "type": "string", "enum": ["grid", "duel", "guess"] },
+        "nickname": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "district": { "type": "string", "maxLength": 40 },
+        "score": { "type": "number" },
+        "detailLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "game", "nickname", "district", "score", "detailLabel", "createdAt", "updatedAt"]
+    },
+    "HonorVote": {
+      "title": "HonorVote",
+      "description": "Public community vote counts for the Centuries & Five-Wicket Hauls Registry Vault Top Century and Top Bowling Spell polls (contains no PII).",
+      "type": "object",
+      "properties": {
+        "honorId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["honorId", "votes", "createdAt", "updatedAt"]
+    },
+    "TigressVote": {
+      "title": "TigressVote",
+      "description": "Public community vote counts for the Tigresses Women's Cricket Hub All-Time Greatest Tigress and Rising Star polls (contains no PII).",
+      "type": "object",
+      "properties": {
+        "nomineeId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomineeId", "votes", "createdAt", "updatedAt"]
+    },
+    "ThrillerVote": {
+      "title": "ThrillerVote",
+      "description": "Public community vote counts for the Hat-Tricks & Last-Over Thrillers Vault Greatest Hat-Trick and Greatest Thriller polls (contains no PII).",
+      "type": "object",
+      "properties": {
+        "thrillerId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["thrillerId", "votes", "createdAt", "updatedAt"]
+    },
+    "JerseyVote": {
+      "title": "JerseyVote",
+      "description": "Public community vote counts for the Iconic Jerseys & Kit Evolution Archive All-Time Greatest and Best Modern Era polls (contains no PII).",
+      "type": "object",
+      "properties": {
+        "jerseyId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jerseyId", "votes", "createdAt", "updatedAt"]
+    },
+    "TrophyVote": {
+      "title": "TrophyVote",
+      "description": "Public community vote counts for the Historic Series & Trophy Cabinet Vault Greatest Trophy and Greatest Banglawash polls (contains no PII).",
+      "type": "object",
+      "properties": {
+        "trophyId": { "type": "string", "minLength": 3, "maxLength": 81, "pattern": "^[a-z0-9][a-z0-9-]{2,80}$" },
+        "votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trophyId", "votes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -390,6 +635,50 @@
     "/rivalryVotes/{rivalryId}": {
       "schema": { "$ref": "#/entities/RivalryVoteTally" },
       "description": "Public live community tallies for Greatest Bangladesh Rivalry and per-rival Confidence Meter; readable by anyone, strictly +1 single-counter bounded increments on write, deletable only by admins."
+    },
+    "/partnershipVotes/{partnershipId}": {
+      "schema": { "$ref": "#/entities/PartnershipVote" },
+      "description": "Public live community vote counts for the All-Time Partnerships & Iconic Stands Vault; readable by anyone, strictly +1 bounded increments on write, deletable only by admins."
+    },
+    "/arcadeScores/{entryId}": {
+      "schema": { "$ref": "#/entities/ArcadeScore" },
+      "description": "Public create-only global Arcade leaderboard entries for Tigers Grid, Stat Duel, and Guess the Tiger; readable by anyone, immutable after creation, deletable only by admins."
+    },
+    "/honorVotes/{honorId}": {
+      "schema": { "$ref": "#/entities/HonorVote" },
+      "description": "Public live community vote counts for the Centuries & Five-Wicket Hauls Registry Vault; readable by anyone, strictly +1 bounded increments on write, deletable only by admins."
+    },
+    "/tigressVotes/{nomineeId}": {
+      "schema": { "$ref": "#/entities/TigressVote" },
+      "description": "Public live community vote counts for the Tigresses Women's Cricket Hub Greatest Tigress and Rising Star polls; readable by anyone, strictly +1 bounded increments on write, deletable only by admins."
+    },
+    "/thrillerVotes/{thrillerId}": {
+      "schema": { "$ref": "#/entities/ThrillerVote" },
+      "description": "Public live community vote counts for the Hat-Tricks & Last-Over Thrillers Vault; readable by anyone, strictly +1 bounded increments on write, deletable only by admins."
+    },
+    "/jerseyVotes/{jerseyId}": {
+      "schema": { "$ref": "#/entities/JerseyVote" },
+      "description": "Public live community vote counts for the Iconic Jerseys & Kit Evolution Archive; readable by anyone, strictly +1 bounded increments on write, deletable only by admins."
+    },
+    "/trophyVotes/{trophyId}": {
+      "schema": { "$ref": "#/entities/TrophyVote" },
+      "description": "Public live community vote counts for the Historic Series & Trophy Cabinet Vault; readable by anyone, strictly +1 bounded increments on write, deletable only by admins."
+    },
+    "/fixtures/{fixtureId}": {
+      "schema": { "$ref": "#/entities/Fixture" },
+      "description": "Publicly readable upcoming Bangladesh international fixtures managed exclusively by admins."
+    },
+    "/trophies/{trophyId}": {
+      "schema": { "$ref": "#/entities/Trophy" },
+      "description": "Publicly readable trophies, Banglawash sweeps, and landmark Test wins published by admins."
+    },
+    "/historicMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/HistoricMatch" },
+      "description": "Publicly readable historic Bangladesh match scorecards published by admins."
+    },
+    "/debates/{debateId}": {
+      "schema": { "$ref": "#/entities/Debate" },
+      "description": "Publicly readable Debate Arena head-to-head prompts published by admins."
     }
   }
 }

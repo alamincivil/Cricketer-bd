@@ -7,8 +7,10 @@ import { Player } from '../types/player';
 // ============================================================================
 
 const SOUND_STORAGE_KEY = 'cricketer_bd_games_sound_v1';
+const SOUND_VOLUME_STORAGE_KEY = 'cricketer_bd_games_volume_v1';
 
 let sharedAudioCtx: AudioContext | null = null;
+let sharedNoiseBuffer: AudioBuffer | null = null;
 
 export function getGameSoundEnabled(): boolean {
   try {
@@ -22,6 +24,27 @@ export function getGameSoundEnabled(): boolean {
 export function setGameSoundEnabled(enabled: boolean): void {
   try {
     window.localStorage.setItem(SOUND_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getGameSoundVolume(): number {
+  try {
+    const raw = window.localStorage.getItem(SOUND_VOLUME_STORAGE_KEY);
+    if (!raw) return 0.75;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return 0.75;
+    return Math.max(0.1, Math.min(1, parsed));
+  } catch {
+    return 0.75;
+  }
+}
+
+export function setGameSoundVolume(volume: number): void {
+  try {
+    const clamped = Math.max(0.1, Math.min(1, volume));
+    window.localStorage.setItem(SOUND_VOLUME_STORAGE_KEY, clamped.toFixed(2));
   } catch {
     // Ignore storage errors
   }
@@ -42,61 +65,211 @@ function getAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-export type GameSoundKind = 'correct' | 'close' | 'wrong' | 'win' | 'lose' | 'click';
+function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (sharedNoiseBuffer && sharedNoiseBuffer.sampleRate === ctx.sampleRate) {
+    return sharedNoiseBuffer;
+  }
+  const length = Math.floor(ctx.sampleRate * 1.4);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  sharedNoiseBuffer = buffer;
+  return buffer;
+}
 
-export function playGameSound(kind: GameSoundKind, enabled = true): void {
+export type GameSoundKind =
+  | 'correct'
+  | 'close'
+  | 'wrong'
+  | 'win'
+  | 'lose'
+  | 'click'
+  | 'tab'
+  | 'reset'
+  | 'share'
+  | 'duplicate'
+  | 'bat_hit'
+  | 'immaculate'
+  | 'leaderboard_post'
+  | 'podium';
+
+export interface PlayGameSoundOptions {
+  /** Optional 0..1 intensity scalar for pitch/energy escalation (e.g. streak or rarity). */
+  intensity?: number;
+  /** Optional explicit volume override (0.1..1). Defaults to saved user volume. */
+  volume?: number;
+}
+
+export function playGameSound(
+  kind: GameSoundKind,
+  enabled = true,
+  options?: PlayGameSoundOptions
+): void {
   if (!enabled) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
   try {
     const now = ctx.currentTime;
+    const volScale =
+      typeof options?.volume === 'number'
+        ? Math.max(0.05, Math.min(1, options.volume))
+        : getGameSoundVolume();
+    const intensity = Math.max(0, Math.min(1, options?.intensity ?? 0));
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(volScale, now);
+    masterGain.connect(ctx.destination);
+
     const playTone = (
       freq: number,
       startOffset: number,
       duration: number,
       volume: number,
-      type: OscillatorType = 'sine'
+      type: OscillatorType = 'sine',
+      endFreq?: number
     ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now + startOffset);
+      if (typeof endFreq === 'number') {
+        osc.frequency.exponentialRampToValueAtTime(
+          Math.max(40, endFreq),
+          now + startOffset + duration
+        );
+      }
       gain.gain.setValueAtTime(0.0001, now + startOffset);
       gain.gain.exponentialRampToValueAtTime(volume, now + startOffset + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(masterGain);
       osc.start(now + startOffset);
-      osc.stop(now + startOffset + duration + 0.02);
+      osc.stop(now + startOffset + duration + 0.03);
+    };
+
+    const playFilteredNoise = (
+      startOffset: number,
+      duration: number,
+      volume: number,
+      filterType: BiquadFilterType,
+      freqStart: number,
+      freqEnd?: number,
+      q = 1.2
+    ) => {
+      const src = ctx.createBufferSource();
+      src.buffer = getNoiseBuffer(ctx);
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.Q.setValueAtTime(q, now + startOffset);
+      filter.frequency.setValueAtTime(freqStart, now + startOffset);
+      if (typeof freqEnd === 'number') {
+        filter.frequency.exponentialRampToValueAtTime(
+          Math.max(80, freqEnd),
+          now + startOffset + duration
+        );
+      }
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(volume, now + startOffset + Math.min(0.08, duration * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterGain);
+      src.start(now + startOffset);
+      src.stop(now + startOffset + duration + 0.03);
     };
 
     switch (kind) {
       case 'click':
-        playTone(460, 0, 0.06, 0.04, 'triangle');
+        playTone(460, 0, 0.06, 0.05, 'triangle');
         break;
-      case 'correct':
-        playTone(523.25, 0, 0.12, 0.08, 'triangle');
-        playTone(659.25, 0.09, 0.16, 0.08, 'triangle');
+      case 'tab':
+        playTone(540, 0, 0.045, 0.045, 'sine', 640);
+        playFilteredNoise(0, 0.025, 0.025, 'highpass', 2400);
         break;
+      case 'reset':
+        playFilteredNoise(0, 0.16, 0.045, 'bandpass', 600, 1900, 1.5);
+        playTone(360, 0.02, 0.12, 0.04, 'sine', 520);
+        break;
+      case 'share':
+        playTone(659.25, 0, 0.1, 0.05, 'sine');
+        playTone(880, 0.06, 0.14, 0.05, 'triangle');
+        playTone(1174.66, 0.12, 0.22, 0.06, 'sine');
+        break;
+      case 'duplicate':
+        playTone(230, 0, 0.075, 0.06, 'square');
+        playTone(210, 0.095, 0.09, 0.06, 'square');
+        break;
+      case 'bat_hit': {
+        // Crisp English willow "toc!" transient + rising celebratory harmonic
+        const boost = 1 + intensity * 0.28;
+        playFilteredNoise(0, 0.055, 0.14, 'bandpass', 1450, 620, 2.2);
+        playTone(195, 0, 0.075, 0.14, 'triangle', 92);
+        playTone(523.25 * boost, 0.045, 0.12, 0.08, 'triangle');
+        playTone(659.25 * boost, 0.115, 0.18, 0.085, 'triangle');
+        if (intensity >= 0.6) {
+          playTone(783.99 * boost, 0.18, 0.22, 0.075, 'sine');
+        }
+        break;
+      }
+      case 'correct': {
+        const pitch = 1 + intensity * 0.22;
+        playTone(523.25 * pitch, 0, 0.12, 0.085, 'triangle');
+        playTone(659.25 * pitch, 0.085, 0.17, 0.09, 'triangle');
+        break;
+      }
       case 'close':
-        playTone(440, 0, 0.12, 0.06, 'sine');
-        playTone(493.88, 0.09, 0.13, 0.06, 'sine');
+        playTone(440, 0, 0.12, 0.065, 'sine');
+        playTone(493.88, 0.09, 0.13, 0.065, 'sine');
         break;
       case 'wrong':
-        playTone(280, 0, 0.14, 0.07, 'triangle');
-        playTone(215, 0.11, 0.2, 0.07, 'triangle');
+        playFilteredNoise(0, 0.08, 0.07, 'lowpass', 480);
+        playTone(270, 0, 0.14, 0.08, 'triangle', 220);
+        playTone(205, 0.11, 0.22, 0.08, 'triangle', 165);
         break;
       case 'win':
-        playTone(523.25, 0, 0.12, 0.08, 'triangle');
-        playTone(659.25, 0.1, 0.12, 0.08, 'triangle');
-        playTone(783.99, 0.2, 0.16, 0.09, 'triangle');
-        playTone(1046.5, 0.32, 0.28, 0.09, 'sine');
+        playTone(523.25, 0, 0.12, 0.09, 'triangle');
+        playTone(659.25, 0.095, 0.12, 0.09, 'triangle');
+        playTone(783.99, 0.19, 0.16, 0.095, 'triangle');
+        playTone(1046.5, 0.3, 0.3, 0.1, 'sine');
+        playFilteredNoise(0.26, 0.45, 0.04, 'bandpass', 950, 1450, 0.8);
+        break;
+      case 'immaculate':
+        // 9/9 Immaculate Grid stadium roar + triumphant brassy chord
+        playFilteredNoise(0, 0.06, 0.16, 'bandpass', 1600, 700, 2.0);
+        playTone(200, 0, 0.08, 0.15, 'triangle', 95);
+        playTone(523.25, 0.06, 0.15, 0.09, 'triangle');
+        playTone(659.25, 0.15, 0.15, 0.095, 'triangle');
+        playTone(783.99, 0.24, 0.18, 0.1, 'triangle');
+        playTone(1046.5, 0.34, 0.45, 0.11, 'triangle');
+        playTone(1318.51, 0.4, 0.48, 0.085, 'sine');
+        playFilteredNoise(0.25, 0.95, 0.07, 'bandpass', 720, 1550, 0.7);
+        break;
+      case 'leaderboard_post':
+        // Stamp/upload confirm + rising anthem chord
+        playFilteredNoise(0, 0.045, 0.08, 'highpass', 1800);
+        playTone(440, 0.03, 0.09, 0.075, 'triangle');
+        playTone(554.37, 0.1, 0.11, 0.08, 'triangle');
+        playTone(659.25, 0.17, 0.13, 0.085, 'triangle');
+        playTone(880, 0.25, 0.34, 0.095, 'sine');
+        playFilteredNoise(0.22, 0.55, 0.045, 'bandpass', 900, 1700, 0.9);
+        break;
+      case 'podium':
+        // Sparkling Top-3 Global Rank fanfare
+        playTone(659.25, 0, 0.1, 0.085, 'triangle');
+        playTone(783.99, 0.08, 0.1, 0.085, 'triangle');
+        playTone(987.77, 0.16, 0.12, 0.09, 'triangle');
+        playTone(1318.51, 0.25, 0.36, 0.1, 'sine');
+        playTone(1567.98, 0.34, 0.42, 0.08, 'sine');
+        playFilteredNoise(0.2, 0.75, 0.055, 'bandpass', 1000, 2100, 0.8);
         break;
       case 'lose':
-        playTone(349.23, 0, 0.16, 0.07, 'triangle');
-        playTone(311.13, 0.14, 0.16, 0.07, 'triangle');
-        playTone(261.63, 0.28, 0.28, 0.07, 'sine');
+        playTone(349.23, 0, 0.16, 0.075, 'triangle');
+        playTone(311.13, 0.14, 0.16, 0.075, 'triangle');
+        playTone(261.63, 0.28, 0.3, 0.075, 'sine', 235);
         break;
     }
   } catch {

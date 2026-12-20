@@ -511,6 +511,36 @@ const STATIC_ROUTE_META: Record<string, { title: string; description: string }> 
     description:
       'Complete Test, ODI & T20I head-to-head dossiers against all 10 Test nations plus Women’s Tigresses rivalries, top performers, famous wins, and live fan polls.',
   },
+  '/partnerships': {
+    title: 'All-Time Partnerships & Iconic Stands Vault | Cricketer.bd',
+    description:
+      'Celebrate Bangladesh cricket’s greatest batting stands, iconic bowling duos, and Tigresses partnerships with contribution split bars, linked scorecards, live fan voting, and shareable PNG cards.',
+  },
+  '/honors': {
+    title: 'Centuries & Five-Wicket Hauls Registry | Cricketer.bd',
+    description:
+      'Explore Bangladesh cricket’s greatest Test double centuries, iconic hundreds, five-wicket hauls, and Tigresses milestones with dual live fan polls and shareable PNG cards.',
+  },
+  '/tigresses': {
+    title: 'Tigresses — Bangladesh Women’s Cricket Hub | Cricketer.bd',
+    description:
+      'The dedicated home of Bangladesh Women’s Cricket: complete Tigresses squad, W-ODI & W-T20I leaders, 2018 Asia Cup glory timeline, live fan polls, and shareable PNG tribute cards.',
+  },
+  '/thrillers': {
+    title: 'Hat-Tricks & Last-Over Thrillers Vault | Cricketer.bd',
+    description:
+      'Relive Bangladesh cricket’s most dramatic hat-tricks, final-over wins, and heroic defenses with ball-by-ball sequence strips, Drama Meters, dual live fan polls, and shareable PNG cards.',
+  },
+  '/jerseys': {
+    title: 'Iconic Jerseys & Kit Evolution Archive | Cricketer.bd',
+    description:
+      'Explore Bangladesh cricket’s iconic jerseys from 1997 to 2024 across World Cups, Test Whites, Tigresses, and U19 champions with custom SVG kits, front/back flips, live fan polls, and PNG cards.',
+  },
+  '/cabinet': {
+    title: 'Historic Series & Trophy Cabinet Vault | Cricketer.bd',
+    description:
+      'Walk through Bangladesh cricket’s museum trophy cabinet across 15 global titles, Banglawash sweeps, and landmark Test victories with custom illustrated trophies, dual live fan polls, and PNG share cards.',
+  },
 };
 
 // ---------------------------------------------------------------------------

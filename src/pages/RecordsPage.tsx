@@ -690,6 +690,17 @@ export default function RecordsPage() {
                     ? 'ওয়েলিংটনের ৩৫৯ থেকে সিলেটের ২৯২ ও কার্ডিফের ২২৪—বাংলাদেশের ম্যাচ জেতানো ও ইতিহাস গড়া সেরা জুটিগুলো।'
                     : 'From Wellington’s 359 to Sylhet’s 292 and Cardiff’s 224—the partnerships that defined Bangladesh cricket.'}
                 </p>
+                <Link
+                  to="/partnerships"
+                  className="inline-flex items-center gap-1.5 mt-2.5 text-xs font-extrabold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                >
+                  <span>
+                    {lang === 'bn'
+                      ? 'সম্পূর্ণ জুটি ও বোলিং যুগলবন্দি ভল্ট খুলুন (লাইভ ভোট ও PNG কার্ড)'
+                      : 'Open Full Partnerships & Bowling Duos Vault (Live Vote & PNG Cards)'}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </Link>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -807,6 +818,52 @@ export default function RecordsPage() {
                     ? 'দ্রুততম রেকর্ড, দলীয় স্কোর ও বোলিং কীর্তি'
                     : 'Fastest Records, Team Totals & Landmarks'}
                 </h2>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-2.5">
+                  <Link
+                    to="/honors"
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <span>
+                      {lang === 'bn'
+                        ? 'সেঞ্চুরি, ডাবল টন ও ৫ উইকেট হল অব ফেম খুলুন (লাইভ পোল ও PNG কার্ড)'
+                        : 'Open Centuries & Five-Wicket Hauls Vault (Live Polls & PNG Cards)'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    to="/thrillers"
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <span>
+                      {lang === 'bn'
+                        ? 'হ্যাটট্রিক ও শেষ ওভারের থ্রিলার ভল্ট (ড্রামা মিটার ও বল-বাই-বল)'
+                        : 'Open Hat-Tricks & Last-Over Thrillers Vault'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    to="/jerseys"
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-flag-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <span>
+                      {lang === 'bn'
+                        ? 'আইকনিক জার্সি ও কিট বিবর্তন আর্কাইভ'
+                        : 'Explore Iconic Jerseys & Kit Archive'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    to="/cabinet"
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <span>
+                      {lang === 'bn'
+                        ? 'ঐতিহাসিক সিরিজ ও ট্রফি ক্যাবিনেট ভল্ট'
+                        : 'Visit Trophy Cabinet & Series Vault'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 shrink-0">

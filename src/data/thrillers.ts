@@ -1,0 +1,522 @@
+export type ThrillerCategory = 'hat-tricks' | 'final-over-wins' | 'dramatic-defenses';
+export type ThrillerPollGroup = 'hat-trick' | 'thriller';
+export type ThrillerFormat = 'Test' | 'ODI' | 'T20I' | 'W-ODI' | 'W-T20I';
+
+export interface BallToken {
+  label: string;
+  kind: 'wicket' | 'boundary' | 'six' | 'dot' | 'run' | 'win';
+  captionEn: string;
+  captionBn: string;
+}
+
+export interface ThrillerEntry {
+  id: string;
+  category: ThrillerCategory;
+  pollGroup: ThrillerPollGroup;
+  format: ThrillerFormat;
+  dramaScore: number; // 1–100
+  badgeFigureEn: string;
+  badgeFigureBn: string;
+  titleEn: string;
+  titleBn: string;
+  heroNameEn: string;
+  heroNameBn: string;
+  heroPlayerId?: string;
+  opponentEn: string;
+  opponentBn: string;
+  venueEn: string;
+  venueBn: string;
+  yearEn: string;
+  yearBn: string;
+  stripTitleEn: string;
+  stripTitleBn: string;
+  sequence: BallToken[];
+  storyEn: string;
+  storyBn: string;
+  resultLineEn: string;
+  resultLineBn: string;
+  matchId?: string;
+}
+
+export const THRILLER_VAULT: ThrillerEntry[] = [
+  // ── International Hat-Tricks ──────────────────────────────────────────────
+  {
+    id: 'sohag-gazi-test-hattrick-2013',
+    category: 'hat-tricks',
+    pollGroup: 'hat-trick',
+    format: 'Test',
+    dramaScore: 98,
+    badgeFigureEn: '3 in 3 + 101*',
+    badgeFigureBn: 'হ্যাটট্রিক + ১০১*',
+    titleEn: 'Only Century & Hat-Trick in One Test Match',
+    titleBn: 'একই টেস্টে সেঞ্চুরি ও হ্যাটট্রিকের বিশ্বরেকর্ড',
+    heroNameEn: 'Sohag Gazi',
+    heroNameBn: 'সোহাগ গাজী',
+    heroPlayerId: 'sohag-gazi',
+    opponentEn: 'vs New Zealand',
+    opponentBn: 'বনাম নিউজিল্যান্ড',
+    venueEn: 'Zahur Ahmed Chowdhury Stadium, Chattogram',
+    venueBn: 'জহুর আহমেদ চৌধুরী স্টেডিয়াম, চট্টগ্রাম',
+    yearEn: '2013',
+    yearBn: '২০১৩',
+    stripTitleEn: 'THE HISTORIC HAT-TRICK BALLS',
+    stripTitleBn: 'ঐতিহাসিক হ্যাটট্রিকের ৩টি বল',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Corey Anderson lbw', captionBn: 'কোরে অ্যান্ডারসন এলবিডব্লিউ' },
+      { label: 'W', kind: 'wicket', captionEn: 'BJ Watling c Tamim', captionBn: 'বিজে ওয়াটলিং কট তামিম' },
+      { label: 'W', kind: 'wicket', captionEn: 'Doug Bracewell c Shakib', captionBn: 'ডগ ব্রেসওয়েল কট সাকিব' },
+    ],
+    storyEn:
+      'In a feat untouched in over 145 years of Test cricket, off-spinner Sohag Gazi struck an unbeaten 101 and then ripped through New Zealand with a dream Test hat-trick in the exact same game.',
+    storyBn:
+      '১৪৫ বছরের বেশি টেস্ট ইতিহাসে একমাত্র ক্রিকেটার হিসেবে একই ম্যাচে অপরাজিত ১০১ রান করার পাশাপাশি হ্যাটট্রিকসহ ৬ উইকেট নেন সোহাগ গাজী।',
+    resultLineEn: 'Test Drawn · Unmatched All-Round Feat',
+    resultLineBn: 'টেস্ট ড্র · ইতিহাসে অনন্য রেকর্ড',
+  },
+  {
+    id: 'rubel-hossain-odi-hattrick-2013',
+    category: 'hat-tricks',
+    pollGroup: 'hat-trick',
+    format: 'ODI',
+    dramaScore: 95,
+    badgeFigureEn: '6/26 · Hat-Trick',
+    badgeFigureBn: '৬/২৬ · হ্যাটট্রিক',
+    titleEn: 'Mirpur Hat-Trick That Sparked a Kiwi Whitewash',
+    titleBn: 'মিরপুরে হ্যাটট্রিকসহ ৬/২৬ — কিউই বধের সূচনা',
+    heroNameEn: 'Rubel Hossain',
+    heroNameBn: 'রুবেল হোসেন',
+    heroPlayerId: 'rubel-hossain',
+    opponentEn: 'vs New Zealand',
+    opponentBn: 'বনাম নিউজিল্যান্ড',
+    venueEn: 'Shere Bangla National Stadium, Mirpur',
+    venueBn: 'শেরে বাংলা জাতীয় স্টেডিয়াম, মিরপুর',
+    yearEn: '2013',
+    yearBn: '২০১৩',
+    stripTitleEn: 'THE 27TH OVER THUNDERBOLT',
+    stripTitleBn: '২৭তম ওভারের হ্যাটট্রিক ঝড়',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Corey Anderson b', captionBn: 'কোরে অ্যান্ডারসন বোল্ড' },
+      { label: 'W', kind: 'wicket', captionEn: 'Brendon McCullum c', captionBn: 'ব্রেন্ডন ম্যাককালাম কট' },
+      { label: 'W', kind: 'wicket', captionEn: 'Jimmy Neesham c', captionBn: 'জিমি নিশাম কট' },
+    ],
+    storyEn:
+      'Skidding reverse swing at full tilt, Rubel Hossain knocked over Anderson, McCullum, and Neesham in three straight deliveries on his way to joint-best BD ODI figures of 6/26.',
+    storyBn:
+      'গতি ও রিভার্স সুইংয়ে টানা তিন বলে অ্যান্ডারসন, ম্যাককালাম ও নিশামকে ফিরিয়ে ৬/২৬ নেন রুবেল — শুরু হয় নিউজিল্যান্ডের বিপক্ষে ৩-০ বাংলাওয়াশ।',
+    resultLineEn: 'Bangladesh Won by 43 Runs (D/L)',
+    resultLineBn: 'বাংলাদেশ জয়ী ৪৩ রানে (ডি/এল)',
+  },
+  {
+    id: 'taijul-islam-odi-hattrick-2014',
+    category: 'hat-tricks',
+    pollGroup: 'hat-trick',
+    format: 'ODI',
+    dramaScore: 93,
+    badgeFigureEn: 'Debut Hat-Trick',
+    badgeFigureBn: 'অভিষেকেই হ্যাটট্রিক',
+    titleEn: 'First Bowler to Take a Hat-Trick on ODI Debut',
+    titleBn: 'ওয়ানডে অভিষেকেই হ্যাটট্রিক করা বিশ্বের প্রথম বোলার',
+    heroNameEn: 'Taijul Islam',
+    heroNameBn: 'তাইজুল ইসলাম',
+    heroPlayerId: 'taijul-islam',
+    opponentEn: 'vs Zimbabwe',
+    opponentBn: 'বনাম জিম্বাবুয়ে',
+    venueEn: 'Shere Bangla National Stadium, Mirpur',
+    venueBn: 'শেরে বাংলা জাতীয় স্টেডিয়াম, মিরপুর',
+    yearEn: '2014',
+    yearBn: '২০১৪',
+    stripTitleEn: 'ACROSS TWO OVERS · DEBUT MAGIC',
+    stripTitleBn: 'দুই ওভার মিলিয়ে অভিষেক জাদু',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Tinashe Panyangara b', captionBn: 'পানইয়াঙ্গারা বোল্ড' },
+      { label: 'W', kind: 'wicket', captionEn: 'John Nyumbu lbw', captionBn: 'জন নিয়ুম্বু এলবিডব্লিউ' },
+      { label: 'W', kind: 'wicket', captionEn: 'Tendai Chatara b', captionBn: 'টেন্ডাই চাতারা বোল্ড' },
+    ],
+    storyEn:
+      'Spreading across the final ball of one over and the first two of his next, debutant Taijul Islam became the first player in world cricket history to claim a hat-trick on ODI debut.',
+    storyBn:
+      'এক ওভারের শেষ বল ও পরের ওভারের প্রথম দুই বলে তিন উইকেট নিয়ে বিশ্ব ক্রিকেটের প্রথম বোলার হিসেবে ওয়ানডে অভিষেকেই হ্যাটট্রিক করেন তাইজুল।',
+    resultLineEn: 'Bangladesh Won by 5 Wickets (5-0 Sweep)',
+    resultLineBn: 'বাংলাদেশ জয়ী ৫ উইকেটে (৫-০ হোয়াইটওয়াশ)',
+  },
+  {
+    id: 'shahadat-hossain-odi-hattrick-2006',
+    category: 'hat-tricks',
+    pollGroup: 'hat-trick',
+    format: 'ODI',
+    dramaScore: 86,
+    badgeFigureEn: '1st BD Hat-Trick',
+    badgeFigureBn: 'প্রথম হ্যাটট্রিক',
+    titleEn: 'Bangladesh’s Very First International Hat-Trick',
+    titleBn: 'বাংলাদেশের ইতিহাসের প্রথম আন্তর্জাতিক হ্যাটট্রিক',
+    heroNameEn: 'Shahadat Hossain',
+    heroNameBn: 'শাহাদাত হোসেন',
+    heroPlayerId: 'shahadat-hossain',
+    opponentEn: 'vs Zimbabwe',
+    opponentBn: 'বনাম জিম্বাবুয়ে',
+    venueEn: 'Harare Sports Club, Harare',
+    venueBn: 'হারারে স্পোর্টস ক্লাব, হারারে',
+    yearEn: '2006',
+    yearBn: '২০০৬',
+    stripTitleEn: 'THE PIONEER THREE-IN-THREE',
+    stripTitleBn: 'অগ্রদূত শাহাদাতের ৩ বলে ৩ উইকেট',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Tafadzwa Mufambisi c', captionBn: 'মুফাম্বিসি কট' },
+      { label: 'W', kind: 'wicket', captionEn: 'Elton Chigumbura lbw', captionBn: 'চিগুম্বুরা এলবিডব্লিউ' },
+      { label: 'W', kind: 'wicket', captionEn: 'Tawanda Mupariwa b', captionBn: 'মুপারিওয়া বোল্ড' },
+    ],
+    storyEn:
+      'Charging in at Harare Sports Club, pacer Shahadat Hossain carved his name into national folklore by claiming Bangladesh’s maiden international hat-trick across three scorching balls.',
+    storyBn:
+      'হারারেতে আগুনে পেস বোলিংয়ে টানা তিন বলে তিন উইকেট নিয়ে বাংলাদেশের ইতিহাসে প্রথম আন্তর্জাতিক হ্যাটট্রিকের গৌরব অর্জন করেন শাহাদাত হোসেন।',
+    resultLineEn: 'Historic First · Harare 2006',
+    resultLineBn: 'ঐতিহাসিক মাইলফলক · হারারে ২০০৬',
+  },
+  {
+    id: 'taskin-ahmed-odi-hattrick-2017',
+    category: 'hat-tricks',
+    pollGroup: 'hat-trick',
+    format: 'ODI',
+    dramaScore: 89,
+    badgeFigureEn: '50th Over Hat-Trick',
+    badgeFigureBn: '৫০তম ওভারে হ্যাটট্রিক',
+    titleEn: 'Dambulla Death-Over Hat-Trick vs Sri Lanka',
+    titleBn: 'ডাম্বুলায় ৫০তম ওভারে তাসকিনের হ্যাটট্রিক',
+    heroNameEn: 'Taskin Ahmed',
+    heroNameBn: 'তাসকিন আহমেদ',
+    heroPlayerId: 'taskin-ahmed',
+    opponentEn: 'vs Sri Lanka',
+    opponentBn: 'বনাম শ্রীলঙ্কা',
+    venueEn: 'Rangiri Dambulla Stadium, Dambulla',
+    venueBn: 'ডাম্বুলা আন্তর্জাতিক স্টেডিয়াম, শ্রীলঙ্কা',
+    yearEn: '2017',
+    yearBn: '২০১৭',
+    stripTitleEn: 'FINAL THREE BALLS OF THE INNINGS',
+    stripTitleBn: 'ইনিংসের শেষ ৩ বল',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Asela Gunaratne c', captionBn: 'আসেলা গুনারত্নে কট' },
+      { label: 'W', kind: 'wicket', captionEn: 'Suranga Lakmal c', captionBn: 'সুরঙ্গা লাকমল কট' },
+      { label: 'W', kind: 'wicket', captionEn: 'Nuwan Pradeep b', captionBn: 'নুয়ান প্রদীপ বোল্ড' },
+    ],
+    storyEn:
+      'Closing out the 50th over with ruthless yorkers and hard-length cutters in Dambulla, Taskin Ahmed wrapped up Sri Lanka’s innings with three consecutive scalps.',
+    storyBn:
+      'ডাম্বুলায় ইনিংসের ৫০তম ওভারে নিখুঁত ইয়র্কার ও কাটারে টানা তিন বলে গুনারত্নে, লাকমল ও প্রদীপকে আউট করে হ্যাটট্রিক পূর্ণ করেন তাসকিন।',
+    resultLineEn: 'Sri Lanka Bowled Out for 311',
+    resultLineBn: 'শ্রীলঙ্কা ৩১১ রানে অলআউট',
+  },
+  {
+    id: 'abdur-razzak-odi-hattrick-2010',
+    category: 'hat-tricks',
+    pollGroup: 'hat-trick',
+    format: 'ODI',
+    dramaScore: 84,
+    badgeFigureEn: '1st Spinner Hat-Trick',
+    badgeFigureBn: 'প্রথম স্পিনার হ্যাটট্রিক',
+    titleEn: 'First Bangladeshi Spinner With an ODI Hat-Trick',
+    titleBn: 'প্রথম বাংলাদেশি স্পিনার হিসেবে ওয়ানডে হ্যাটট্রিক',
+    heroNameEn: 'Abdur Razzak',
+    heroNameBn: 'আব্দুর রাজ্জাক',
+    heroPlayerId: 'abdur-razzak',
+    opponentEn: 'vs Zimbabwe',
+    opponentBn: 'বনাম জিম্বাবুয়ে',
+    venueEn: 'Shere Bangla National Stadium, Mirpur',
+    venueBn: 'শেরে বাংলা জাতীয় স্টেডিয়াম, মিরপুর',
+    yearEn: '2010',
+    yearBn: '২০১০',
+    stripTitleEn: 'LEFT-ARM SPIN TRIPLE STRIKE',
+    stripTitleBn: 'বাঁহাতি স্পিনে টানা ৩ আঘাত',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Prosper Utseya c', captionBn: 'উটসেয়া কট' },
+      { label: 'W', kind: 'wicket', captionEn: 'Ray Price b', captionBn: 'রে প্রাইস বোল্ড' },
+      { label: 'W', kind: 'wicket', captionEn: 'Christopher Mpofu lbw', captionBn: 'এমপোফু এলবিডব্লিউ' },
+    ],
+    storyEn:
+      'With trademark darting left-arm spin under Mirpur’s lights, Abdur Razzak became the first Bangladesh spinner to claim an ODI hat-trick, sparking wild home celebrations.',
+    storyBn:
+      'মিরপুরে নিখুঁত বাঁহাতি স্পিনে টানা তিন উইকেট নিয়ে বাংলাদেশের প্রথম স্পিনার হিসেবে ওয়ানডে হ্যাটট্রিকের রেকর্ড গড়েন আব্দুর রাজ্জাক।',
+    resultLineEn: 'Bangladesh Won by 6 Wickets',
+    resultLineBn: 'বাংলাদেশ জয়ী ৬ উইকেটে',
+  },
+  {
+    id: 'rumana-ahmed-womens-hattrick-2016',
+    category: 'hat-tricks',
+    pollGroup: 'hat-trick',
+    format: 'W-ODI',
+    dramaScore: 91,
+    badgeFigureEn: '1st Women’s Hat-Trick',
+    badgeFigureBn: 'নারী দলের প্রথম হ্যাটট্রিক',
+    titleEn: 'Bangladesh Women’s First-Ever ODI Hat-Trick',
+    titleBn: 'বাংলাদেশ নারী দলের ইতিহাসের প্রথম ওয়ানডে হ্যাটট্রিক',
+    heroNameEn: 'Rumana Ahmed',
+    heroNameBn: 'রুমানা আহমেদ',
+    heroPlayerId: 'rumana-ahmed',
+    opponentEn: 'vs Ireland',
+    opponentBn: 'বনাম আয়ারল্যান্ড',
+    venueEn: 'Shaw’s Bridge Lower Ground, Belfast',
+    venueBn: 'শ’স ব্রিজ গ্রাউন্ড, বেলফাস্ট',
+    yearEn: '2016',
+    yearBn: '২০১৬',
+    stripTitleEn: 'LEG-SPIN HISTORY IN BELFAST',
+    stripTitleBn: 'বেলফাস্টে লেগ-স্পিনের ইতিহাস',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Kim Garth lbw', captionBn: 'কিম গার্থ এলবিডব্লিউ' },
+      { label: 'W', kind: 'wicket', captionEn: 'Elena Tice b', captionBn: 'এলেনা টাইস বোল্ড' },
+      { label: 'W', kind: 'wicket', captionEn: 'Mary Waldron lbw', captionBn: 'মেরি ওয়ালড্রন এলবিডব্লিউ' },
+    ],
+    storyEn:
+      'Spinning the ball sharply in chilly Belfast, leg-spinner Rumana Ahmed dismissed three Irish batters in three straight balls to claim the Tigresses’ first-ever international hat-trick.',
+    storyBn:
+      'বেলফাস্টে দুর্দান্ত লেগ-স্পিনে টানা তিন বলে আয়ারল্যান্ডের তিন ব্যাটারকে ফিরিয়ে বাংলাদেশ নারী দলের ইতিহাসে প্রথম হ্যাটট্রিকের মালিক হন রুমানা।',
+    resultLineEn: 'Bangladesh Women Won by 10 Runs',
+    resultLineBn: 'বাংলাদেশ নারী দল জয়ী ১০ রানে',
+  },
+
+  // ── Final-Over Wins ───────────────────────────────────────────────────────
+  {
+    id: 'womens-asia-cup-final-2018',
+    category: 'final-over-wins',
+    pollGroup: 'thriller',
+    format: 'W-T20I',
+    dramaScore: 100,
+    badgeFigureEn: 'Won Off Final Ball',
+    badgeFigureBn: 'শেষ বলে শিরোপা জয়',
+    titleEn: '2 Needed Off 1 Ball — Asia Cup Trophy Thriller',
+    titleBn: 'শেষ বলে ২ রান — এশিয়া কাপের রুদ্ধশ্বাস ফাইনাল',
+    heroNameEn: 'Jahanara Alam & Rumana Ahmed',
+    heroNameBn: 'জাহানারা আলম ও রুমানা আহমেদ',
+    heroPlayerId: 'jahanara-alam',
+    opponentEn: 'vs India',
+    opponentBn: 'বনাম ভারত',
+    venueEn: 'Kinrara Academy Oval, Kuala Lumpur',
+    venueBn: 'কিনরারা একাডেমি ওভাল, কুয়ালালামপুর',
+    yearEn: '2018',
+    yearBn: '২০১৮',
+    stripTitleEn: '20TH OVER · TARGET 9 TO WIN',
+    stripTitleBn: '২০তম ওভার · জয়ের লক্ষ্য ৯ রান',
+    sequence: [
+      { label: '1', kind: 'run', captionEn: '8 off 5 needed', captionBn: '৫ বলে দরকার ৮' },
+      { label: '1', kind: 'run', captionEn: '7 off 4 needed', captionBn: '৪ বলে দরকার ৭' },
+      { label: '2', kind: 'run', captionEn: '5 off 3 needed', captionBn: '৩ বলে দরকার ৫' },
+      { label: '2', kind: 'run', captionEn: '3 off 2 needed', captionBn: '২ বলে দরকার ৩' },
+      { label: 'W', kind: 'wicket', captionEn: 'Rumana run out · 2 off 1', captionBn: 'রুমানা রানআউট · ১ বলে ২' },
+      { label: '2★', kind: 'win', captionEn: 'Jahanara dives in — CHAMPIONS!', captionBn: 'জাহানারার ডাইভ — চ্যাম্পিয়ন!' },
+    ],
+    storyEn:
+      'Needing 9 off Harmanpreet Kaur’s final over to topple six-time champions India, Rumana and Jahanara ran hard between the wickets — diving across on the very last delivery to win Bangladesh’s first senior trophy.',
+    storyBn:
+      'শেষ ওভারে ৯ রানের সমীকরণ ও শেষ বলে ২ রান দরকার — জাহানারার দুরন্ত ডাইভে ছয়বারের চ্যাম্পিয়ন ভারতকে হারিয়ে প্রথম সিনিয়র শিরোপা জেতে বাংলাদেশ।',
+    resultLineEn: 'Champions by 3 Wickets (Last Ball)',
+    resultLineBn: 'শেষ বলে ৩ উইকেটে জিতে চ্যাম্পিয়ন',
+    matchId: '2018-womens-asia-cup-final',
+  },
+  {
+    id: 'mahmudullah-nidahas-2018',
+    category: 'final-over-wins',
+    pollGroup: 'thriller',
+    format: 'T20I',
+    dramaScore: 99,
+    badgeFigureEn: '12 Off Final Over',
+    badgeFigureBn: 'শেষ ওভারে ১২ রান',
+    titleEn: 'Colombo Miracle — Mahmudullah’s Iconic Winning Six',
+    titleBn: 'কলম্বো রূপকথা — মাহমুদউল্লাহর অবিস্মরণীয় জয়ের ছক্কা',
+    heroNameEn: 'Mahmudullah Riyad',
+    heroNameBn: 'মাহমুদউল্লাহ রিয়াদ',
+    heroPlayerId: 'mahmudullah-riyad',
+    opponentEn: 'vs Sri Lanka',
+    opponentBn: 'বনাম শ্রীলঙ্কা',
+    venueEn: 'R. Premadasa Stadium, Colombo',
+    venueBn: 'আর. প্রেমাদাসা স্টেডিয়াম, কলম্বো',
+    yearEn: '2018',
+    yearBn: '২০১৮',
+    stripTitleEn: '20TH OVER · ISURU UDANA VS MAHMUDULLAH',
+    stripTitleBn: '২০তম ওভার · উদানা বনাম মাহমুদউল্লাহ',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Mustafizur run out · 12 off 5', captionBn: 'মোস্তাফিজ রানআউট · ৫ বলে ১২' },
+      { label: '4', kind: 'boundary', captionEn: 'Sliced four · 8 off 4', captionBn: 'বাউন্ডারি চার · ৪ বলে ৮' },
+      { label: '2', kind: 'run', captionEn: 'Driven two · 6 off 3', captionBn: 'দৌড়ে ২ রান · ৩ বলে ৬' },
+      { label: '6★', kind: 'six', captionEn: 'Monstrous six over square leg!', captionBn: 'স্কয়ার লেগে বিশাল জয়সূচক ছক্কা!' },
+    ],
+    storyEn:
+      'Amid heated drama and a borderline no-ball protest, ice-cold Mahmudullah smacked 4, 2, and a towering six off Isuru Udana to silence Colombo and propel Bangladesh into the Nidahas Trophy final.',
+    storyBn:
+      'তীব্র উত্তেজনার মাঝে ঠান্ডা মাথায় উদানার বলে ৪, ২ ও বিশাল ছক্কা হাঁকিয়ে ১ বল বাকি থাকতেই বাংলাদেশকে নিদাহাস ট্রফির ফাইনালে তোলেন মাহমুদউল্লাহ।',
+    resultLineEn: 'Bangladesh Won by 2 Wickets (1 Ball Left)',
+    resultLineBn: '১ বল বাকি থাকতে ২ উইকেটে জয়',
+  },
+  {
+    id: 'mirpur-1st-odi-india-2022',
+    category: 'final-over-wins',
+    pollGroup: 'thriller',
+    format: 'ODI',
+    dramaScore: 97,
+    badgeFigureEn: '51* Last-Wicket Stand',
+    badgeFigureBn: 'শেষ উইকেটে ৫১* জুটি',
+    titleEn: 'Mirpur Heist — Mehidy & Fizz’s Unbroken Last Stand',
+    titleBn: 'মিরপুর মিরাকল — মিরাজ-মোস্তাফিজের শেষ উইকেটের জয়',
+    heroNameEn: 'Mehidy Hasan Miraz',
+    heroNameBn: 'মেহেদী হাসান মিরাজ',
+    heroPlayerId: 'mehidy-hasan-miraz',
+    opponentEn: 'vs India',
+    opponentBn: 'বনাম ভারত',
+    venueEn: 'Shere Bangla National Stadium, Mirpur',
+    venueBn: 'শেরে বাংলা জাতীয় স্টেডিয়াম, মিরপুর',
+    yearEn: '2022',
+    yearBn: '২০২২',
+    stripTitleEn: 'THE UNBROKEN 10TH-WICKET SURGE',
+    stripTitleBn: 'অবিশ্বাস্য ১০ম উইকেট জুটি',
+    sequence: [
+      { label: '136/9', kind: 'wicket', captionEn: '51 needed · last pair', captionBn: '৫১ রান দরকার · শেষ জুটি' },
+      { label: '4', kind: 'boundary', captionEn: 'Mehidy flicks Siraj', captionBn: 'সিরাজকে মিরাজের চার' },
+      { label: '6', kind: 'six', captionEn: 'Stunning pull for six', captionBn: 'দুর্দান্ত পুল শটে ছক্কা' },
+      { label: '4', kind: 'boundary', captionEn: 'Fizz drills Washington', captionBn: 'মোস্তাফিজের দুরন্ত চার' },
+      { label: '4★', kind: 'win', captionEn: 'Mirpur erupts — 1-wicket win!', captionBn: 'মিরপুরের গর্জন — ১ উইকেটে জয়!' },
+    ],
+    storyEn:
+      'Dead and buried at 136/9 chasing 187, Mehidy Hasan Miraz refused to blink — adding a fearless unbroken 51 with Mustafizur Rahman to steal one of ODI cricket’s wildest 1-wicket victories.',
+    storyBn:
+      '১৮৭ রানের লক্ষ্যে ১৩৬ রানে ৯ উইকেট হারানোর পর মোস্তাফিজকে নিয়ে অপরাজিত ৫১ রানের অবিশ্বাস্য জুটিতে ভারতকে ১ উইকেটে হারিয়ে দেন মেহেদী মিরাজ।',
+    resultLineEn: 'Bangladesh Won by 1 Wicket',
+    resultLineBn: 'বাংলাদেশ জয়ী ১ উইকেটে',
+  },
+  {
+    id: 'cardiff-ashraful-2005',
+    category: 'final-over-wins',
+    pollGroup: 'thriller',
+    format: 'ODI',
+    dramaScore: 96,
+    badgeFigureEn: 'Upset of the Century',
+    badgeFigureBn: 'শতাব্দীর সেরা অঘটন',
+    titleEn: 'Cardiff Miracle — Defeating World Champions Australia',
+    titleBn: 'কার্ডিফ রূপকথা — বিশ্বচ্যাম্পিয়ন অস্ট্রেলিয়া বধ',
+    heroNameEn: 'Mohammad Ashraful',
+    heroNameBn: 'মোহাম্মদ আশরাফুল',
+    heroPlayerId: 'mohammad-ashraful',
+    opponentEn: 'vs Australia',
+    opponentBn: 'বনাম অস্ট্রেলিয়া',
+    venueEn: 'Sophia Gardens, Cardiff',
+    venueBn: 'সোফিয়া গার্ডেন্স, কার্ডিফ',
+    yearEn: '2005',
+    yearBn: '২০০৫',
+    stripTitleEn: 'THE FINAL OVER VS JASON GILLESPIE',
+    stripTitleBn: 'শেষ ওভারে গিলেস্পি বনাম আফতাব',
+    sequence: [
+      { label: '0', kind: 'dot', captionEn: '7 off 6 needed', captionBn: '৬ বলে দরকার ৭' },
+      { label: '6', kind: 'six', captionEn: 'Aftab upper-cuts for six!', captionBn: 'আফতাবের অবিশ্বাস্য ছক্কা!' },
+      { label: '1★', kind: 'win', captionEn: 'History made with 4 balls left', captionBn: '৪ বল বাকি থাকতেই ইতিহাস!' },
+    ],
+    storyEn:
+      'Powered by 20-year-old Ashraful’s scintillating 100 and Aftab Ahmed’s audacious final-over six off Jason Gillespie, Bangladesh chased 250 to stun the mighty world champions.',
+    storyBn:
+      'মাত্র ২০ বছর বয়সী আশরাফুলের ১০০ ও শেষ ওভারে গিলেস্পির বলে আফতাবের দুর্দান্ত ছক্কায় বিশ্বচ্যাম্পিয়ন অস্ট্রেলিয়াকে হারিয়ে দেয় বাংলাদেশ।',
+    resultLineEn: 'Bangladesh Won by 5 Wickets (4 Balls Left)',
+    resultLineBn: '৪ বল বাকি থাকতে ৫ উইকেটে জয়',
+    matchId: '2005-cardiff-australia',
+  },
+
+  // ── Dramatic Defenses ─────────────────────────────────────────────────────
+  {
+    id: 'adelaide-rubel-2015',
+    category: 'dramatic-defenses',
+    pollGroup: 'thriller',
+    format: 'ODI',
+    dramaScore: 99,
+    badgeFigureEn: '15-Run WC Classic',
+    badgeFigureBn: 'বিশ্বকাপে ১৫ রানের জয়',
+    titleEn: 'Adelaide Thunder — Rubel Knocks Out England',
+    titleBn: 'অ্যাডিলেড গর্জন — রুবেলের পেসে ইংল্যান্ড বিদায়',
+    heroNameEn: 'Rubel Hossain',
+    heroNameBn: 'রুবেল হোসেন',
+    heroPlayerId: 'rubel-hossain',
+    opponentEn: 'vs England',
+    opponentBn: 'বনাম ইংল্যান্ড',
+    venueEn: 'Adelaide Oval, Adelaide',
+    venueBn: 'অ্যাডিলেড ওভাল, অ্যাডিলেড',
+    yearEn: '2015',
+    yearBn: '২০১৫',
+    stripTitleEn: 'THE 49TH OVER THAT SHOOK ADELAIDE',
+    stripTitleBn: '৪৯তম ওভারে রুবেলের জোড়া আঘাত',
+    sequence: [
+      { label: 'W', kind: 'wicket', captionEn: 'Stuart Broad b yorker!', captionBn: 'স্টুয়ার্ট ব্রড বোল্ড ইয়র্কারে!' },
+      { label: '0', kind: 'dot', captionEn: 'Anderson survives 1st ball', captionBn: 'অ্যান্ডারসনের ডিফেন্স' },
+      { label: 'W★', kind: 'win', captionEn: 'Anderson’s off-stump flying!', captionBn: 'অ্যান্ডারসনের স্টাম্প উড়ে গেল!' },
+    ],
+    storyEn:
+      'England needed 16 from 12 balls when Rubel Hossain delivered two searing off-stump yorkers to flatten Broad and Anderson — launching Bangladesh into their first-ever World Cup quarterfinal.',
+    storyBn:
+      '১২ বলে ১৬ রানের সমীকরণে ৪৯তম ওভারে ব্রড ও অ্যান্ডারসনের স্টাম্প ভেঙে বাংলাদেশকে প্রথমবার বিশ্বকাপের কোয়ার্টার ফাইনালে তোলেন রুবেল হোসেন।',
+    resultLineEn: 'Bangladesh Won by 15 Runs · QF Clinched',
+    resultLineBn: '১৫ রানে জয় · কোয়ার্টার ফাইনাল নিশ্চিত',
+    matchId: '2015-wc-england-adelaide',
+  },
+  {
+    id: 'hamilton-womens-wc-2022',
+    category: 'dramatic-defenses',
+    pollGroup: 'thriller',
+    format: 'W-ODI',
+    dramaScore: 94,
+    badgeFigureEn: '9-Run WC Defense',
+    badgeFigureBn: 'বিশ্বকাপে ৯ রানের জয়',
+    titleEn: 'Hamilton Nerve-Biter — Maiden Women’s WC Win',
+    titleBn: 'হ্যামিল্টন থ্রিলার — নারী বিশ্বকাপে প্রথম জয়',
+    heroNameEn: 'Fahima Khatun',
+    heroNameBn: 'ফাহিমা খাতুন',
+    heroPlayerId: 'fahima-khatun',
+    opponentEn: 'vs Pakistan',
+    opponentBn: 'বনাম পাকিস্তান',
+    venueEn: 'Seddon Park, Hamilton',
+    venueBn: 'সেডন পার্ক, হ্যামিল্টন',
+    yearEn: '2022',
+    yearBn: '২০২২',
+    stripTitleEn: 'THE DECISIVE COLLAPSE DEFENDING 234',
+    stripTitleBn: '২৩৪ রানের পুঁজি রক্ষার লড়াই',
+    sequence: [
+      { label: '183/2', kind: 'dot', captionEn: 'Pakistan cruising at 183/2', captionBn: 'পাকিস্তান ১৮৩/২-এ স্বস্তিতে' },
+      { label: 'W', kind: 'wicket', captionEn: 'Fahima breaks the stand', captionBn: 'জুটি ভাঙলেন ফাহিমা' },
+      { label: 'W', kind: 'wicket', captionEn: '5 wickets fall for 15 runs', captionBn: '১৫ রানে ৫ উইকেটের পতন' },
+      { label: '225/9★', kind: 'win', captionEn: 'Tigresses seal 9-run win!', captionBn: 'বাঘিনীদের ৯ রানের ঐতিহাসিক জয়!' },
+    ],
+    storyEn:
+      'Staring down defeat with Pakistan cruising at 183/2, leg-spinner Fahima Khatun ignited an astonishing 5-for-15 collapse to defend 234 and clinch Bangladesh’s first-ever Women’s World Cup victory.',
+    storyBn:
+      '১৮৩/২ থেকে মাত্র ১৫ রানে ৫ উইকেট তুলে নিয়ে ২৩৪ রান রক্ষা করে বাংলাদেশ নারী দলকে ওয়ানডে বিশ্বকাপের প্রথম জয় এনে দেন ফাহিমা খাতুন।',
+    resultLineEn: 'Tigresses Won by 9 Runs',
+    resultLineBn: 'বাঘিনীরা জয়ী ৯ রানে',
+    matchId: '2022-womens-wc-pakistan-hamilton',
+  },
+  {
+    id: 'mirpur-test-england-2016',
+    category: 'dramatic-defenses',
+    pollGroup: 'thriller',
+    format: 'Test',
+    dramaScore: 96,
+    badgeFigureEn: '10 Wkts in 1 Session',
+    badgeFigureBn: 'এক সেশনে ১০ উইকেট',
+    titleEn: 'Ten English Wickets in One Mirpur Session',
+    titleBn: 'মিরপুরে এক সেশনে ইংল্যান্ডের ১০ উইকেট পতন',
+    heroNameEn: 'Mehidy Hasan Miraz & Shakib',
+    heroNameBn: 'মেহেদী হাসান মিরাজ ও সাকিব',
+    heroPlayerId: 'mehidy-hasan-miraz',
+    opponentEn: 'vs England',
+    opponentBn: 'বনাম ইংল্যান্ড',
+    venueEn: 'Shere Bangla National Stadium, Mirpur',
+    venueBn: 'শেরে বাংলা জাতীয় স্টেডিয়াম, মিরপুর',
+    yearEn: '2016',
+    yearBn: '২০১৬',
+    stripTitleEn: 'DAY 3 FINAL SESSION · 64 RUNS, 10 WKTS',
+    stripTitleBn: '৩য় দিনের শেষ সেশন · ৬৪ রানে ১০ উইকেট',
+    sequence: [
+      { label: '100/0', kind: 'dot', captionEn: 'England cruising at tea', captionBn: 'চা-বিরতিতে ১০০/০' },
+      { label: 'W', kind: 'wicket', captionEn: 'Mehidy gets Duckett', captionBn: 'ডাকেটকে ফেরালেন মিরাজ' },
+      { label: 'W', kind: 'wicket', captionEn: 'Shakib removes Stokes', captionBn: 'স্টোকসকে বোল্ড করলেন সাকিব' },
+      { label: '164★', kind: 'win', captionEn: 'First Test win vs England!', captionBn: 'ইংল্যান্ডের বিপক্ষে প্রথম টেস্ট জয়!' },
+    ],
+    storyEn:
+      'From 100 for 0 at tea in pursuit of 273, England imploded to 164 all out in a single electric evening session as Mehidy (6/77) and Shakib (4/49) delivered Bangladesh’s signature Test upset.',
+    storyBn:
+      '২৭৩ রানের লক্ষ্যে বিনা উইকেটে ১০০ থেকে এক সেশনেই ১৬৪ রানে অলআউট ইংল্যান্ড। মিরাজ (৬/৭৭) ও সাকিবের (৪/৪৯) জাদুতে ঐতিহাসিক টেস্ট জয়।',
+    resultLineEn: 'Bangladesh Won by 108 Runs',
+    resultLineBn: 'বাংলাদেশ জয়ী ১০৮ রানে',
+    matchId: '2016-mirpur-test-england',
+  },
+];

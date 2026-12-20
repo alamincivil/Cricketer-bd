@@ -9,7 +9,9 @@ import {
   CheckCircle2,
   Copy,
   Flame,
+  ImageDown,
   RotateCcw,
+  Send,
   Trophy,
   XCircle,
 } from 'lucide-react';
@@ -37,9 +39,12 @@ import {
   saveDuelBestMap,
 } from '../utils/cricketMiniGames';
 import PlayerAvatar from './PlayerAvatar';
+import { ArcadeScoreReport } from './TigersGridGame';
 
 interface StatDuelGameProps {
   soundEnabled: boolean;
+  onPostScore?: (report: ArcadeScoreReport) => void;
+  onShareCard?: (report: ArcadeScoreReport) => void;
 }
 
 type DuelPhase = 'PLAYING' | 'REVEAL_WIN' | 'GAME_OVER';
@@ -50,7 +55,11 @@ interface DuelHistoryEntry {
   won: boolean;
 }
 
-export default function StatDuelGame({ soundEnabled }: StatDuelGameProps) {
+export default function StatDuelGame({
+  soundEnabled,
+  onPostScore,
+  onShareCard,
+}: StatDuelGameProps) {
   const { players } = useData();
   const { lang, t } = useLanguage();
 
@@ -158,7 +167,8 @@ export default function StatDuelGame({ soundEnabled }: StatDuelGameProps) {
       if (isCorrect) {
         const nextStreak = streak + 1;
         setStreak(nextStreak);
-        playGameSound('correct', soundEnabled);
+        const streakIntensity = Math.min(1, (nextStreak - 1) / 8);
+        playGameSound('bat_hit', soundEnabled, { intensity: streakIntensity });
 
         if (nextStreak > currentBest) {
           setIsNewBest(true);
@@ -488,6 +498,42 @@ export default function StatDuelGame({ soundEnabled }: StatDuelGameProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {streak > 0 && onPostScore && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPostScore({
+                          game: 'duel',
+                          score: Math.min(200, streak),
+                          detailLabel: `${category.toUpperCase()} · ${format}`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl bg-flag-gold-400 hover:bg-amber-300 text-gray-950 text-xs font-black transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Send className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {lang === 'bn' ? 'লিডারবোর্ডে পোস্ট' : 'Post Score'}
+                      </span>
+                    </button>
+                  )}
+
+                  {streak > 0 && onShareCard && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onShareCard({
+                          game: 'duel',
+                          score: Math.min(200, streak),
+                          detailLabel: `${category.toUpperCase()} · ${format}`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-black dark:hover:bg-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <ImageDown className="w-4 h-4" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'PNG কার্ড' : 'PNG Card'}</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => void handleCopyScore()}

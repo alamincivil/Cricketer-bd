@@ -1,152 +1,262 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, MessageSquare, Brain, MapPin, TrendingUp } from 'lucide-react';
+import {
+  ArrowUp,
+  ChevronDown,
+  MessageSquare,
+  Search,
+  Trophy,
+} from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatNumber } from '../i18n/translations';
+import { TROPHY_ENTRIES } from '../data/trophyCabinet';
 import CorrectionModal from './CorrectionModal';
 import ThemeToggle from './ThemeToggle';
+import LanguageToggle from './LanguageToggle';
+import PWAInstallButton from './PWAInstallButton';
+
+interface FooterLinkItem {
+  label: string;
+  to: string;
+}
+
+interface FooterGroup {
+  id: 'encyclopedia' | 'vaults' | 'play';
+  title: string;
+  links: FooterLinkItem[];
+  twoColsOnDesktop?: boolean;
+}
 
 export default function Footer() {
-  const { players, milestones } = useData();
+  const { players, eras } = useData();
   const { lang, t } = useLanguage();
   const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
   const currentYear = new Date().getFullYear();
   const copyrightYear =
     lang === 'bn' ? currentYear.toLocaleString('bn-BD', { useGrouping: false }) : currentYear;
 
+  const districtsCount = useMemo(
+    () =>
+      new Set(
+        players
+          .map((p) => (typeof p.district === 'string' ? p.district.trim() : ''))
+          .filter(Boolean)
+      ).size,
+    [players]
+  );
+
+  const firstEraPath = eras[0]?.slug ? `/era/${eras[0].slug}` : '/era/pioneers';
+
+  const groups: FooterGroup[] = useMemo(
+    () => [
+      {
+        id: 'encyclopedia',
+        title: t.footer.encyclopediaHeading,
+        links: [
+          { label: t.nav.home, to: '/' },
+          { label: t.nav.players, to: '/players' },
+          { label: t.nav.captains, to: '/captains' },
+          { label: t.nav.leaders, to: '/leaders' },
+          { label: t.nav.compare, to: '/compare' },
+          { label: t.nav.districts, to: '/districts' },
+          { label: t.nav.tigresses, to: '/tigresses' },
+          { label: t.footer.browseEras, to: firstEraPath },
+        ],
+      },
+      {
+        id: 'vaults',
+        title: t.footer.vaultsHeading,
+        twoColsOnDesktop: true,
+        links: [
+          { label: t.nav.cabinet, to: '/cabinet' },
+          { label: t.nav.jerseys, to: '/jerseys' },
+          { label: t.nav.thrillers, to: '/thrillers' },
+          { label: t.nav.honors, to: '/honors' },
+          { label: t.nav.partnerships, to: '/partnerships' },
+          { label: t.nav.rivalries, to: '/rivalries' },
+          { label: t.nav.records, to: '/records' },
+          { label: t.nav.caps, to: '/caps' },
+          { label: t.nav.matches, to: '/matches' },
+          { label: t.nav.milestones, to: '/milestones' },
+          { label: t.nav.tournaments, to: '/tournaments' },
+          { label: t.nav.domestic, to: '/domestic' },
+          { label: t.nav.venues, to: '/venues' },
+        ],
+      },
+      {
+        id: 'play',
+        title: t.footer.playHeading,
+        links: [
+          { label: t.nav.fixtures, to: '/fixtures' },
+          { label: t.nav.debates, to: '/debates' },
+          { label: t.nav.daily, to: '/daily' },
+          { label: t.nav.games, to: '/games' },
+          { label: t.nav.quiz, to: '/quiz' },
+          { label: t.nav.fanZone, to: '/fanzone' },
+          { label: t.nav.passport, to: '/passport' },
+          { label: t.nav.about, to: '/about' },
+        ],
+      },
+    ],
+    [t, firstEraPath]
+  );
+
+  const toggleGroup = (id: string) => {
+    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   return (
-    <footer className="bg-gray-900 dark:bg-slate-950 dark:border-t dark:border-slate-800/80 text-gray-300">
+    <footer className="bg-[#061813] dark:bg-slate-950 border-t-2 border-flag-500/80 dark:border-emerald-700/60 text-slate-200 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Main Footer Section */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8 py-12">
-          {/* COLUMN 1 — Brand */}
-          <div className="lg:col-span-2">
-            <div className="flex items-center space-x-2 mb-4">
-              <div className="bg-flag-red-500 p-1.5 rounded-full">
-                <Trophy className="w-5 h-5 text-flag-gold-400" />
-              </div>
-              <span className="text-xl font-bold text-white">Cricketer.bd</span>
+        {/* Main Curated Grid */}
+        <div className="py-10 md:py-12 grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10">
+          {/* Brand, Live Stats & Quick Actions */}
+          <div className="md:col-span-12 lg:col-span-4 space-y-5">
+            <div>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-2.5 group rounded-lg"
+              >
+                <span className="bg-flag-red-500 p-1.5 rounded-full group-hover:scale-105 transition-transform shrink-0">
+                  <Trophy className="w-5 h-5 text-flag-gold-400" aria-hidden="true" />
+                </span>
+                <span className="text-xl font-bold tracking-tight text-white">
+                  Cricketer.bd
+                </span>
+              </Link>
+              <p className="mt-3 text-sm leading-relaxed text-slate-300 max-w-sm">
+                {t.footer.tagline}
+              </p>
             </div>
-            <p className="text-sm leading-relaxed max-w-md">{t.footer.tagline}</p>
-            <div className="flex flex-wrap gap-2 mt-4">
-              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400 tabular-nums">
+
+            {/* Live Archive Breadth Stats */}
+            <div className="flex flex-wrap gap-2">
+              <span className="bg-white/8 border border-white/12 px-3 py-1 rounded-full text-xs font-bold text-slate-100 tabular-nums">
                 {formatNumber(players.length, lang)} {t.common.players}
               </span>
-              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400 tabular-nums">
-                {formatNumber(milestones.length, lang)} {t.milestonesPage.milestonesLabel}
+              <span className="bg-white/8 border border-white/12 px-3 py-1 rounded-full text-xs font-bold text-slate-100 tabular-nums">
+                {formatNumber(districtsCount, lang)} {t.footer.districtsStat}
               </span>
-              <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-gray-400 tabular-nums">
-                {formatNumber(3, lang)} {t.common.formats}
+              <span className="bg-white/8 border border-white/12 px-3 py-1 rounded-full text-xs font-bold text-amber-300 tabular-nums">
+                {formatNumber(TROPHY_ENTRIES.length, lang)} {t.footer.trophiesStat}
               </span>
             </div>
-          </div>
 
-          {/* COLUMN 2 — Explore */}
-          <div className="lg:col-span-1">
-            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">{t.footer.explore}</h3>
-            <ul className="space-y-2 text-sm">
-              <li><Link to="/" className="hover:text-flag-gold-400 transition-colors">{t.nav.home}</Link></li>
-              <li><Link to="/players" className="hover:text-flag-gold-400 transition-colors">{t.nav.players}</Link></li>
-              <li><Link to="/captains" className="hover:text-flag-gold-400 transition-colors">{t.nav.captains}</Link></li>
-              <li><Link to="/leaders" className="hover:text-flag-gold-400 transition-colors">{t.nav.leaders}</Link></li>
-              <li><Link to="/rivalries" className="hover:text-flag-gold-400 transition-colors">{t.nav.rivalries}</Link></li>
-              <li><Link to="/records" className="hover:text-flag-gold-400 transition-colors">{t.nav.records}</Link></li>
-              <li><Link to="/caps" className="hover:text-flag-gold-400 transition-colors">{t.nav.caps}</Link></li>
-              <li><Link to="/milestones" className="hover:text-flag-gold-400 transition-colors">{t.nav.milestones}</Link></li>
-              <li><Link to="/districts" className="hover:text-flag-gold-400 transition-colors">{t.nav.districts}</Link></li>
-            </ul>
-          </div>
-
-          {/* COLUMN 3 — Features */}
-          <div className="lg:col-span-1">
-            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">{t.footer.features}</h3>
-            <ul className="space-y-2 text-sm">
-              <li><Link to="/compare" className="hover:text-flag-gold-400 transition-colors">{t.footer.comparePlayers}</Link></li>
-              <li><Link to="/fixtures" className="hover:text-flag-gold-400 transition-colors">{t.nav.fixtures}</Link></li>
-              <li><Link to="/debates" className="hover:text-flag-gold-400 transition-colors">{t.nav.debates}</Link></li>
-              <li><Link to="/daily" className="hover:text-flag-gold-400 transition-colors">{t.nav.daily}</Link></li>
-              <li><Link to="/games" className="hover:text-flag-gold-400 transition-colors">{t.footer.miniGames}</Link></li>
-              <li><Link to="/quiz" className="hover:text-flag-gold-400 transition-colors">{t.footer.cricketQuiz}</Link></li>
-              <li><Link to="/fanzone" className="hover:text-flag-gold-400 transition-colors">{t.nav.fanZone}</Link></li>
-              <li><Link to="/passport" className="hover:text-flag-gold-400 transition-colors">{t.nav.passport}</Link></li>
-              <li><Link to="/era/pioneers" className="hover:text-flag-gold-400 transition-colors">{t.footer.eraStories}</Link></li>
-              <li><Link to="/matches" className="hover:text-flag-gold-400 transition-colors">{t.footer.matchesVault}</Link></li>
-              <li><Link to="/tournaments" className="hover:text-flag-gold-400 transition-colors">{t.footer.tournamentsHub}</Link></li>
-              <li><Link to="/domestic" className="hover:text-flag-gold-400 transition-colors">{t.footer.domesticHub}</Link></li>
-              <li><Link to="/venues" className="hover:text-flag-gold-400 transition-colors">{t.footer.venuesGuide}</Link></li>
-              <li><Link to="/about" className="hover:text-flag-gold-400 transition-colors">{t.footer.aboutUs}</Link></li>
-            </ul>
-          </div>
-
-          {/* COLUMN 4 — Community */}
-          <div className="lg:col-span-1">
-            <h3 className="text-white font-semibold mb-4 uppercase tracking-wider text-sm">{t.footer.community}</h3>
-            <div className="flex flex-col space-y-3 text-sm">
-              <Link to="/leaders" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors">
-                <TrendingUp className="w-4 h-4" />
-                <span>{t.footer.allTimeLeaders}</span>
-              </Link>
-              <Link to="/districts" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors">
-                <MapPin className="w-4 h-4" />
-                <span>{t.footer.districtPride}</span>
-              </Link>
-              <Link to="/quiz" className="flex items-center gap-2 hover:text-flag-gold-400 transition-colors">
-                <Brain className="w-4 h-4" />
-                <span>{t.footer.triviaChallenge}</span>
-              </Link>
-            </div>
+            {/* Quick Search Entry Point */}
             <button
               type="button"
-              onClick={() => setCorrectionOpen(true)}
-              className="flex items-center gap-2 mt-6 text-xs text-gray-400 hover:text-flag-gold-400 transition-colors cursor-pointer"
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent('cricketerbd:open-command-palette'))
+              }
+              className="w-full max-w-sm flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white/8 hover:bg-white/12 border border-white/15 text-slate-200 transition-colors cursor-pointer text-left min-h-[44px]"
             >
-              <MessageSquare className="w-3.5 h-3.5" />
-              {t.footer.suggestCorrection}
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Search className="w-4 h-4 text-flag-gold-400 shrink-0" aria-hidden="true" />
+                <span className="text-xs sm:text-sm font-medium truncate">
+                  {t.footer.quickSearchCta}
+                </span>
+              </span>
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-black/30 border border-white/15 font-mono text-[10px] font-bold text-slate-300 shrink-0">
+                ⌘K
+              </kbd>
             </button>
+
+            {/* Feedback & Install Row */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCorrectionOpen(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/6 hover:bg-white/12 border border-white/15 text-xs font-bold text-slate-200 hover:text-flag-gold-300 transition-colors cursor-pointer"
+              >
+                <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.footer.suggestCorrection}</span>
+              </button>
+              <PWAInstallButton variant="header" />
+            </div>
+          </div>
+
+          {/* Curated Link Columns (Accordions on mobile, open grid on md+) */}
+          <div className="md:col-span-12 lg:col-span-8 grid grid-cols-1 md:grid-cols-12 md:gap-8 divide-y divide-white/10 md:divide-y-0 border-t border-white/10 md:border-t-0">
+            {groups.map((group) => {
+              const isOpen = Boolean(openGroups[group.id]);
+              const colSpanClass = group.twoColsOnDesktop
+                ? 'md:col-span-6'
+                : 'md:col-span-3';
+
+              return (
+                <div key={group.id} className={colSpanClass}>
+                  {/* Mobile Accordion Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.id)}
+                    aria-expanded={isOpen}
+                    aria-controls={`footer-group-${group.id}`}
+                    className="md:hidden w-full flex items-center justify-between min-h-[48px] py-3 text-left text-xs font-black uppercase tracking-widest text-white cursor-pointer"
+                  >
+                    <span>{group.title}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-flag-gold-400 transition-transform duration-150 ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {/* Desktop/Tablet Static Heading */}
+                  <h3 className="hidden md:block text-white font-bold mb-4 uppercase tracking-wider text-xs">
+                    {group.title}
+                  </h3>
+
+                  {/* Links Grid */}
+                  <ul
+                    id={`footer-group-${group.id}`}
+                    className={`${
+                      isOpen ? 'grid' : 'hidden'
+                    } md:grid grid-cols-2 ${
+                      group.twoColsOnDesktop ? 'md:grid-cols-2' : 'md:grid-cols-1'
+                    } gap-x-4 gap-y-1 md:gap-y-2 pb-4 md:pb-0 text-sm`}
+                  >
+                    {group.links.map((link) => (
+                      <li key={link.to}>
+                        <Link
+                          to={link.to}
+                          className="inline-flex items-center min-h-[40px] md:min-h-0 py-1 md:py-0.5 text-slate-300 hover:text-flag-gold-300 transition-colors"
+                        >
+                          {link.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* MIDDLE NAV BAR */}
-        <div className="border-t border-gray-800 pt-8 pb-4">
-          <div className="flex flex-wrap justify-center gap-6 text-xs text-gray-500">
-            <Link to="/players" className="hover:text-gray-300 transition-colors">{t.nav.players}</Link>
-            <Link to="/compare" className="hover:text-gray-300 transition-colors">{t.nav.compare}</Link>
-            <Link to="/fixtures" className="hover:text-gray-300 transition-colors">{t.nav.fixtures}</Link>
-            <Link to="/debates" className="hover:text-gray-300 transition-colors">{t.nav.debates}</Link>
-            <Link to="/daily" className="hover:text-gray-300 transition-colors">{t.nav.daily}</Link>
-            <Link to="/games" className="hover:text-gray-300 transition-colors">{t.nav.games}</Link>
-            <Link to="/quiz" className="hover:text-gray-300 transition-colors">{t.nav.quiz}</Link>
-            <Link to="/fanzone" className="hover:text-gray-300 transition-colors">{t.nav.fanZone}</Link>
-            <Link to="/passport" className="hover:text-gray-300 transition-colors">{t.nav.passport}</Link>
-            <Link to="/matches" className="hover:text-gray-300 transition-colors">{t.nav.matches}</Link>
-            <Link to="/milestones" className="hover:text-gray-300 transition-colors">{t.nav.milestones}</Link>
-            <Link to="/tournaments" className="hover:text-gray-300 transition-colors">{t.nav.tournaments}</Link>
-            <Link to="/domestic" className="hover:text-gray-300 transition-colors">{t.nav.domestic}</Link>
-            <Link to="/venues" className="hover:text-gray-300 transition-colors">{t.nav.venues}</Link>
-            <Link to="/captains" className="hover:text-gray-300 transition-colors">{t.nav.captains}</Link>
-            <Link to="/leaders" className="hover:text-gray-300 transition-colors">{t.nav.leaders}</Link>
-            <Link to="/rivalries" className="hover:text-gray-300 transition-colors">{t.nav.rivalries}</Link>
-            <Link to="/records" className="hover:text-gray-300 transition-colors">{t.nav.records}</Link>
-            <Link to="/caps" className="hover:text-gray-300 transition-colors">{t.nav.caps}</Link>
-            <Link to="/about" className="hover:text-gray-300 transition-colors">{t.nav.about}</Link>
-            <Link to="/admin" className="hover:text-gray-300 transition-colors">{t.footer.admin}</Link>
+        {/* Bottom Utility & Trust Bar */}
+        <div className="border-t border-white/10 py-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1 text-center lg:text-left">
+            <p className="text-xs font-medium text-slate-300">
+              © {copyrightYear} Cricketer.bd. {t.footer.rights}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              {t.footer.disclaimer}
+            </p>
           </div>
-        </div>
 
-        {/* COPYRIGHT BAR */}
-        <div className="border-t border-gray-800 py-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-gray-400">
-          <p>© {copyrightYear} Cricketer.bd. {t.footer.rights}</p>
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            <ThemeToggle variant="segmented" />
-            <span className="hidden sm:inline">{t.footer.encyclopedia}</span>
-            <span className="hidden sm:inline" aria-hidden="true">•</span>
+          <div className="flex flex-wrap items-center justify-center lg:justify-end gap-3">
+            <ThemeToggle variant="segmented" surface="dark" />
+            <LanguageToggle variant="header" />
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="text-gray-300 hover:text-flag-gold-400 transition-colors font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-bold text-slate-100 hover:text-flag-gold-300 transition-colors cursor-pointer whitespace-nowrap"
             >
-              {t.a11y.backToTop} ↑
+              <span>{t.a11y.backToTop}</span>
+              <ArrowUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>

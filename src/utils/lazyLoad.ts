@@ -70,6 +70,12 @@ export const QuizPage = lazyWithRetry(() => import('../pages/QuizPage'));
 export const FanZonePage = lazyWithRetry(() => import('../pages/FanZonePage'));
 export const PassportPage = lazyWithRetry(() => import('../pages/PassportPage'));
 export const RivalriesPage = lazyWithRetry(() => import('../pages/RivalriesPage'));
+export const PartnershipsPage = lazyWithRetry(() => import('../pages/PartnershipsPage'));
+export const HonorsPage = lazyWithRetry(() => import('../pages/HonorsPage'));
+export const TigressesPage = lazyWithRetry(() => import('../pages/TigressesPage'));
+export const ThrillersPage = lazyWithRetry(() => import('../pages/ThrillersPage'));
+export const JerseysPage = lazyWithRetry(() => import('../pages/JerseysPage'));
+export const TrophyCabinetPage = lazyWithRetry(() => import('../pages/TrophyCabinetPage'));
 export const NotFoundPage = lazyWithRetry(() => import('../pages/NotFoundPage'));
 
 export const AdminLoginPage = lazyWithRetry(() => import('../pages/admin/AdminLoginPage'));
@@ -81,6 +87,8 @@ export const AdminPortraitsPage = lazyWithRetry(() => import('../pages/admin/Adm
 export const AdminCaptainsPage = lazyWithRetry(() => import('../pages/admin/AdminCaptainsPage'));
 export const AdminMilestonesPage = lazyWithRetry(() => import('../pages/admin/AdminMilestonesPage'));
 export const AdminTournamentsPage = lazyWithRetry(() => import('../pages/admin/AdminTournamentsPage'));
+export const AdminFixturesPage = lazyWithRetry(() => import('../pages/admin/AdminFixturesPage'));
+export const AdminCommunityPage = lazyWithRetry(() => import('../pages/admin/AdminCommunityPage'));
 export const AdminErasPage = lazyWithRetry(() => import('../pages/admin/AdminErasPage'));
 export const AdminQuizPage = lazyWithRetry(() => import('../pages/admin/AdminQuizPage'));
 export const AdminCorrectionsPage = lazyWithRetry(() => import('../pages/admin/AdminCorrectionsPage'));

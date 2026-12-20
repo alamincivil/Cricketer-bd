@@ -281,6 +281,8 @@ export default function AdminDashboardPage() {
             {[
               { title: 'Manage Players', desc: 'Add profiles & update stats', to: '/admin/players' },
               { title: 'Portrait Health', desc: 'Audit hosts, CORS & repair photos', to: '/admin/portraits' },
+              { title: 'Fixtures Manager', desc: 'Schedule matches & predictor stars', to: '/admin/fixtures' },
+              { title: 'Community & Polls', desc: 'Moderate 10 polls & leaderboards', to: '/admin/community' },
               { title: 'Manage Captains', desc: 'Update format tenures', to: '/admin/captains' },
               { title: 'Feedback Inbox', desc: 'Review community corrections', to: '/admin/corrections' },
             ].map((card) => (

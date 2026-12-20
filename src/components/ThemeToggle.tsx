@@ -6,9 +6,14 @@ import { useLanguage } from '../contexts/LanguageContext';
 interface ThemeToggleProps {
   variant?: 'header' | 'segmented';
   compact?: boolean;
+  surface?: 'auto' | 'dark';
 }
 
-export default function ThemeToggle({ variant = 'header', compact = false }: ThemeToggleProps) {
+export default function ThemeToggle({
+  variant = 'header',
+  compact = false,
+  surface = 'auto',
+}: ThemeToggleProps) {
   const { theme, isDark, setTheme, toggleTheme } = useTheme();
   const { t } = useLanguage();
 
@@ -19,11 +24,17 @@ export default function ThemeToggle({ variant = 'header', compact = false }: The
       { key: 'system', label: t.theme.system, icon: Monitor },
     ];
 
+    const isDarkSurface = surface === 'dark';
+
     return (
       <div
         role="group"
         aria-label={t.theme.selectorLabel}
-        className="inline-flex items-center p-1 rounded-xl bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-700"
+        className={`inline-flex items-center p-1 rounded-xl border ${
+          isDarkSurface
+            ? 'bg-white/8 border-white/15'
+            : 'bg-gray-100 dark:bg-slate-800 border-gray-200 dark:border-slate-700'
+        }`}
       >
         {options.map((opt) => {
           const active = theme === opt.key;
@@ -34,9 +45,13 @@ export default function ThemeToggle({ variant = 'header', compact = false }: The
               onClick={() => setTheme(opt.key)}
               aria-pressed={active}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-xs'
-                  : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100'
+                isDarkSurface
+                  ? active
+                    ? 'bg-flag-gold-400 text-gray-950 shadow-xs'
+                    : 'text-slate-300 hover:text-white'
+                  : active
+                    ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-xs'
+                    : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100'
               }`}
             >
               <opt.icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

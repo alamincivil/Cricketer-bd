@@ -37,6 +37,12 @@ import {
   FanZonePage,
   PassportPage,
   RivalriesPage,
+  PartnershipsPage,
+  HonorsPage,
+  TigressesPage,
+  ThrillersPage,
+  JerseysPage,
+  TrophyCabinetPage,
   NotFoundPage,
   AdminLoginPage,
   AdminLayout,
@@ -47,6 +53,8 @@ import {
   AdminCaptainsPage,
   AdminMilestonesPage,
   AdminTournamentsPage,
+  AdminFixturesPage,
+  AdminCommunityPage,
   AdminErasPage,
   AdminQuizPage,
   AdminCorrectionsPage,
@@ -102,6 +110,12 @@ export default function App() {
                     <Route path="passport" element={<PassportPage />} />
                     <Route path="rivalries" element={<RivalriesPage />} />
                     <Route path="rivalries/:rivalId" element={<RivalriesPage />} />
+                    <Route path="partnerships" element={<PartnershipsPage />} />
+                    <Route path="honors" element={<HonorsPage />} />
+                    <Route path="tigresses" element={<TigressesPage />} />
+                    <Route path="thrillers" element={<ThrillersPage />} />
+                    <Route path="jerseys" element={<JerseysPage />} />
+                    <Route path="cabinet" element={<TrophyCabinetPage />} />
                     <Route path="about" element={<AboutPage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
@@ -116,6 +130,8 @@ export default function App() {
                     <Route path="captains" element={<AdminCaptainsPage />} />
                     <Route path="milestones" element={<AdminMilestonesPage />} />
                     <Route path="tournaments" element={<AdminTournamentsPage />} />
+                    <Route path="fixtures" element={<AdminFixturesPage />} />
+                    <Route path="community" element={<AdminCommunityPage />} />
                     <Route path="eras" element={<AdminErasPage />} />
                     <Route path="quiz" element={<AdminQuizPage />} />
                     <Route path="corrections" element={<AdminCorrectionsPage />} />

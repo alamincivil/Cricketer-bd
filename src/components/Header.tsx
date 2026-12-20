@@ -22,6 +22,11 @@ import {
   Scale,
   BadgeCheck,
   Swords,
+  Handshake,
+  Sparkles,
+  Crown,
+  Zap,
+  Shirt,
 } from 'lucide-react';
 import { useFavorites } from '../hooks/useFavorites';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -81,8 +86,18 @@ export default function Header() {
       }
     };
 
+    const handleOpenEvent = () => {
+      setIsMenuOpen(false);
+      setIsMoreOpen(false);
+      setIsSearchOpen(true);
+    };
+
     window.addEventListener('keydown', handleGlobalShortcut);
-    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+    window.addEventListener('cricketerbd:open-command-palette', handleOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalShortcut);
+      window.removeEventListener('cricketerbd:open-command-palette', handleOpenEvent);
+    };
   }, [isSearchOpen]);
 
   useEffect(() => {
@@ -109,6 +124,15 @@ export default function Header() {
     };
   }, [isMenuOpen, isMoreOpen]);
 
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isMenuOpen]);
+
   const primaryDesktopLinks = [
     { name: t.nav.players, path: '/players' },
     { name: t.nav.captains, path: '/captains' },
@@ -131,6 +155,11 @@ export default function Header() {
       title: t.nav.exploreHistoryGroup,
       links: [
         { name: t.nav.rivalries, path: '/rivalries', icon: Swords },
+        { name: t.nav.partnerships, path: '/partnerships', icon: Handshake },
+        { name: t.nav.honors, path: '/honors', icon: Sparkles },
+        { name: t.nav.thrillers, path: '/thrillers', icon: Zap },
+        { name: t.nav.jerseys, path: '/jerseys', icon: Shirt },
+        { name: t.nav.cabinet, path: '/cabinet', icon: Trophy },
         { name: t.nav.records, path: '/records', icon: BookMarked },
         { name: t.nav.caps, path: '/caps', icon: Award },
         { name: t.nav.matches, path: '/matches', icon: ScrollText },
@@ -141,6 +170,7 @@ export default function Header() {
     {
       title: t.nav.exploreHubsGroup,
       links: [
+        { name: t.nav.tigresses, path: '/tigresses', icon: Crown },
         { name: t.nav.domestic, path: '/domestic', icon: Trophy },
         { name: t.nav.venues, path: '/venues', icon: Building2 },
         { name: t.nav.districts, path: '/districts', icon: Map },
@@ -168,6 +198,12 @@ export default function Header() {
     { name: t.nav.captains, path: '/captains' },
     { name: t.nav.leaders, path: '/leaders' },
     { name: t.nav.rivalries, path: '/rivalries' },
+    { name: t.nav.partnerships, path: '/partnerships' },
+    { name: t.nav.honors, path: '/honors' },
+    { name: t.nav.tigresses, path: '/tigresses' },
+    { name: t.nav.thrillers, path: '/thrillers' },
+    { name: t.nav.jerseys, path: '/jerseys' },
+    { name: t.nav.cabinet, path: '/cabinet' },
     { name: t.nav.records, path: '/records' },
     { name: t.nav.caps, path: '/caps' },
     { name: t.nav.matches, path: '/matches' },
@@ -196,18 +232,19 @@ export default function Header() {
   const isFanZoneActive = isActive('/fanzone');
 
   return (
-    <header className="bg-flag-500 dark:bg-[#043628] dark:border-b dark:border-emerald-950/80 text-white shadow-lg sticky top-0 z-50 transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16 items-center gap-6">
-          {/* Zone 1: Brand */}
-          <div className="flex items-center shrink-0">
-            <Link to="/" className="flex items-center space-x-2 group rounded-lg px-1">
-              <div className="bg-flag-red-500 p-1.5 rounded-full group-hover:scale-110 transition-transform">
-                <Trophy className="w-6 h-6 text-flag-gold-400" aria-hidden="true" />
-              </div>
-              <span className="text-xl font-bold tracking-tight whitespace-nowrap">Cricketer.bd</span>
-            </Link>
-          </div>
+    <>
+      <header className="bg-flag-500 dark:bg-[#043628] dark:border-b dark:border-emerald-950/80 text-white shadow-lg sticky top-0 z-50 transition-colors">
+        <div className="max-w-7xl mx-auto px-3 min-[360px]:px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-between h-16 items-center gap-2 lg:gap-6">
+            {/* Zone 1: Brand */}
+            <div className="flex items-center min-w-0 shrink-0">
+              <Link to="/" className="flex items-center space-x-2 group rounded-lg px-0.5 sm:px-1 min-w-0">
+                <div className="bg-flag-red-500 p-1.5 rounded-full group-hover:scale-110 transition-transform shrink-0">
+                  <Trophy className="w-5 h-5 sm:w-6 sm:h-6 text-flag-gold-400" aria-hidden="true" />
+                </div>
+                <span className="text-base min-[360px]:text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap">Cricketer.bd</span>
+              </Link>
+            </div>
 
           {/* Zone 2: Desktop Navigation (concise 5-item bar to prevent lg: crowding) */}
           <nav
@@ -339,7 +376,7 @@ export default function Header() {
             <LanguageToggle variant="header" />
           </div>
 
-          {/* Mobile / Tablet Quick Actions */}
+          {/* Mobile / Tablet Quick Actions (kept compact so brand + menu button always fit at 320–375px) */}
           <div className="lg:hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
@@ -348,23 +385,28 @@ export default function Header() {
                 setIsSearchOpen(true);
               }}
               aria-label={t.quickSearch.openAria}
-              className="inline-flex items-center justify-center p-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/20 text-white transition-colors cursor-pointer shrink-0"
             >
               <Search className="w-4 h-4" aria-hidden="true" />
             </button>
-            <ThemeToggle variant="header" compact />
-            <PWAInstallButton variant="header" compact />
-            <LanguageToggle variant="header" compact />
             <Link
               to="/fanzone"
               onClick={() => setIsMenuOpen(false)}
-              className="flex items-center space-x-1.5 bg-white/10 px-2.5 py-1.5 rounded-full border border-white/20 text-xs font-bold tabular-nums"
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 rounded-full border text-xs font-bold tabular-nums transition-colors shrink-0 ${
+                isFanZoneActive
+                  ? 'bg-flag-gold-400 text-gray-950 border-flag-gold-300'
+                  : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+              }`}
               aria-label={t.nav.openFanZone}
             >
               <Heart
                 aria-hidden="true"
-                className={`w-4 h-4 ${
-                  favoriteIds.length > 0 ? 'fill-flag-red-500 text-flag-red-500' : 'text-white'
+                className={`w-4 h-4 shrink-0 ${
+                  favoriteIds.length > 0
+                    ? 'fill-flag-red-500 text-flag-red-500'
+                    : isFanZoneActive
+                      ? 'text-gray-950'
+                      : 'text-white'
                 }`}
               />
               <span>{formatNumber(favoriteIds.length, lang)}</span>
@@ -375,27 +417,36 @@ export default function Header() {
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               aria-expanded={isMenuOpen}
               aria-controls="mobile-primary-nav"
-              className="inline-flex items-center justify-center p-2 rounded-md hover:bg-flag-600"
+              className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/25 text-white transition-colors cursor-pointer shrink-0"
               aria-label={isMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
             >
               {isMenuOpen ? (
-                <X className="w-6 h-6" aria-hidden="true" />
+                <X className="w-5 h-5" aria-hidden="true" />
               ) : (
-                <Menu className="w-6 h-6" aria-hidden="true" />
+                <Menu className="w-5 h-5" aria-hidden="true" />
               )}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Mobile Navigation */}
+      {/* Mobile Navigation Drawer */}
       {isMenuOpen && (
         <nav
           id="mobile-primary-nav"
           aria-label={t.a11y.mobileNavLabel}
-          className="lg:hidden bg-flag-600 dark:bg-slate-900 border-t border-flag-500 dark:border-slate-800"
+          className="lg:hidden bg-flag-600 dark:bg-slate-900 border-t border-flag-500 dark:border-slate-800 max-h-[calc(100dvh-4rem-env(safe-area-inset-top))] overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
-          <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
+          <div className="px-3 pt-3 pb-2 space-y-1">
+            {/* Utility Controls moved out of top bar so 375px header stays clean */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 mb-2 rounded-xl bg-flag-700/70 dark:bg-slate-800/80 border border-white/15">
+              <div className="flex items-center gap-2">
+                <LanguageToggle variant="header" />
+                <ThemeToggle variant="header" compact />
+              </div>
+              <PWAInstallButton variant="header" />
+            </div>
+
             {mobileNavLinks.map((link) => {
               const active = isActive(link.path);
               return (
@@ -404,10 +455,10 @@ export default function Header() {
                   to={link.path}
                   onClick={() => setIsMenuOpen(false)}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center justify-between px-3 py-2 rounded-md text-base font-medium ${
+                  className={`flex items-center justify-between min-h-[44px] px-3 py-2.5 rounded-lg text-base font-medium transition-colors ${
                     active
                       ? 'bg-flag-500 text-flag-gold-400'
-                      : 'text-white hover:bg-flag-500'
+                      : 'text-white hover:bg-flag-500 active:bg-flag-700'
                   }`}
                 >
                   <span>{link.name}</span>
@@ -426,5 +477,14 @@ export default function Header() {
 
       <CommandPalette isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </header>
+
+    {isMenuOpen && (
+      <div
+        role="presentation"
+        onClick={() => setIsMenuOpen(false)}
+        className="fixed inset-0 top-[calc(4rem+env(safe-area-inset-top))] z-40 bg-black/45 backdrop-blur-[1px] lg:hidden"
+      />
+    )}
+    </>
   );
 }

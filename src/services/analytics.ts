@@ -54,6 +54,12 @@ const VALID_PAGE_KEYS = new Set([
   'fanzone',
   'passport',
   'rivalries',
+  'partnerships',
+  'honors',
+  'tigresses',
+  'thrillers',
+  'jerseys',
+  'cabinet',
   'about',
 ]);
 
@@ -90,6 +96,12 @@ export function mapPathToPageKey(pathname: string): string | null {
   if (pathname === '/fanzone') return 'fanzone';
   if (pathname === '/passport') return 'passport';
   if (pathname === '/rivalries' || pathname.startsWith('/rivalries/')) return 'rivalries';
+  if (pathname === '/partnerships' || pathname.startsWith('/partnerships/')) return 'partnerships';
+  if (pathname === '/honors' || pathname.startsWith('/honors/')) return 'honors';
+  if (pathname === '/tigresses' || pathname.startsWith('/tigresses/')) return 'tigresses';
+  if (pathname === '/thrillers' || pathname.startsWith('/thrillers/')) return 'thrillers';
+  if (pathname === '/jerseys' || pathname.startsWith('/jerseys/')) return 'jerseys';
+  if (pathname === '/cabinet' || pathname.startsWith('/cabinet/')) return 'cabinet';
   if (pathname === '/about') return 'about';
   return null;
 }

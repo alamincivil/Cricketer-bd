@@ -16,6 +16,7 @@ import {
   MessageCircle,
   RotateCcw,
   Search,
+  Send,
   Trophy,
   X,
 } from 'lucide-react';
@@ -56,6 +57,7 @@ import {
   recordDailyCommunityCompletion,
 } from '../services/dailyChallengeStats';
 import { DailyStreakCardPayload } from '../utils/statCardCanvas';
+import { ArcadeScoreReport } from './TigersGridGame';
 
 interface GuessTheTigerGameProps {
   soundEnabled: boolean;
@@ -63,6 +65,8 @@ interface GuessTheTigerGameProps {
   communityStats?: DailyCommunityStats | null;
   onDailyStoreChange?: (store: GuessTigerStore) => void;
   onDailyCommunityStatsUpdate?: (stats: DailyCommunityStats) => void;
+  onPostScore?: (report: ArcadeScoreReport) => void;
+  onShareCard?: (report: ArcadeScoreReport) => void;
 }
 
 type PuzzleMode = 'daily' | 'endless';
@@ -109,6 +113,8 @@ export default function GuessTheTigerGame({
   communityStats,
   onDailyStoreChange,
   onDailyCommunityStatsUpdate,
+  onPostScore,
+  onShareCard,
 }: GuessTheTigerGameProps) {
   const { players } = useData();
   const { lang, t } = useLanguage();
@@ -913,6 +919,48 @@ export default function GuessTheTigerGame({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {activeStatus === 'won' && onPostScore && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPostScore({
+                          game: 'guess',
+                          score: Math.min(
+                            1000,
+                            Math.max(250, (MAX_GUESS_ATTEMPTS - evaluations.length + 1) * 165)
+                          ),
+                          detailLabel: `${mode === 'daily' ? 'Daily' : 'Endless'} · ${evaluations.length}/${MAX_GUESS_ATTEMPTS}`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-flag-gold-400 hover:bg-amber-300 text-gray-950 text-xs font-black transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {lang === 'bn' ? 'লিডারবোর্ডে পোস্ট' : 'Post Score'}
+                      </span>
+                    </button>
+                  )}
+
+                  {activeStatus === 'won' && onShareCard && mode === 'endless' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onShareCard({
+                          game: 'guess',
+                          score: Math.min(
+                            1000,
+                            Math.max(250, (MAX_GUESS_ATTEMPTS - evaluations.length + 1) * 165)
+                          ),
+                          detailLabel: `Solved in ${evaluations.length}/${MAX_GUESS_ATTEMPTS}`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-black dark:hover:bg-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'PNG কার্ড' : 'PNG Card'}</span>
+                    </button>
+                  )}
+
                   <a
                     href={`https://api.whatsapp.com/send?text=${encodeURIComponent(shareGridText)}`}
                     target="_blank"
