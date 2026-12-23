@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Menu,
@@ -34,12 +34,14 @@ import { formatNumber } from '../i18n/translations';
 import LanguageToggle from './LanguageToggle';
 import ThemeToggle from './ThemeToggle';
 import PWAInstallButton from './PWAInstallButton';
-import CommandPalette from './CommandPalette';
+
+const CommandPalette = lazy(() => import('./CommandPalette'));
 
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [hasLoadedSearch, setHasLoadedSearch] = useState(false);
   const location = useLocation();
   const { favoriteIds } = useFavorites();
   const { lang, t } = useLanguage();
@@ -53,11 +55,16 @@ export default function Header() {
   }, [location.pathname]);
 
   useEffect(() => {
+    if (isSearchOpen) setHasLoadedSearch(true);
+  }, [isSearchOpen]);
+
+  useEffect(() => {
     const handleGlobalShortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setIsMenuOpen(false);
         setIsMoreOpen(false);
+        setHasLoadedSearch(true);
         setIsSearchOpen((prev) => !prev);
         return;
       }
@@ -82,6 +89,7 @@ export default function Header() {
         event.preventDefault();
         setIsMenuOpen(false);
         setIsMoreOpen(false);
+        setHasLoadedSearch(true);
         setIsSearchOpen(true);
       }
     };
@@ -89,6 +97,7 @@ export default function Header() {
     const handleOpenEvent = () => {
       setIsMenuOpen(false);
       setIsMoreOpen(false);
+      setHasLoadedSearch(true);
       setIsSearchOpen(true);
     };
 
@@ -235,7 +244,7 @@ export default function Header() {
     <>
       <header className="bg-flag-500 dark:bg-[#043628] dark:border-b dark:border-emerald-950/80 text-white shadow-lg sticky top-0 z-50 transition-colors">
         <div className="max-w-7xl mx-auto px-3 min-[360px]:px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16 items-center gap-2 lg:gap-6">
+          <div className="flex justify-between h-14 lg:h-16 items-center gap-2 lg:gap-6">
             {/* Zone 1: Brand */}
             <div className="flex items-center min-w-0 shrink-0">
               <Link to="/" className="flex items-center space-x-2 group rounded-lg px-0.5 sm:px-1 min-w-0">
@@ -435,7 +444,7 @@ export default function Header() {
         <nav
           id="mobile-primary-nav"
           aria-label={t.a11y.mobileNavLabel}
-          className="lg:hidden bg-flag-600 dark:bg-slate-900 border-t border-flag-500 dark:border-slate-800 max-h-[calc(100dvh-4rem-env(safe-area-inset-top))] overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]"
+          className="lg:hidden bg-flag-600 dark:bg-slate-900 border-t border-flag-500 dark:border-slate-800 max-h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] overflow-y-auto overscroll-contain pb-[max(5rem,calc(env(safe-area-inset-bottom)+4.25rem))]"
         >
           <div className="px-3 pt-3 pb-2 space-y-1">
             {/* Utility Controls moved out of top bar so 375px header stays clean */}
@@ -475,14 +484,18 @@ export default function Header() {
         </nav>
       )}
 
-      <CommandPalette isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+      {hasLoadedSearch && (
+        <Suspense fallback={null}>
+          <CommandPalette isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+        </Suspense>
+      )}
     </header>
 
     {isMenuOpen && (
       <div
         role="presentation"
         onClick={() => setIsMenuOpen(false)}
-        className="fixed inset-0 top-[calc(4rem+env(safe-area-inset-top))] z-40 bg-black/45 backdrop-blur-[1px] lg:hidden"
+        className="fixed inset-0 top-[calc(3.5rem+env(safe-area-inset-top))] lg:top-[calc(4rem+env(safe-area-inset-top))] z-40 bg-black/45 backdrop-blur-[1px] lg:hidden"
       />
     )}
     </>

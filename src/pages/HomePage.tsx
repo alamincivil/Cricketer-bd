@@ -203,7 +203,7 @@ export default function HomePage() {
                   {t.home.viewLiveScore}
                 </button>
                 <Link
-                  to="/fixtures"
+                  to="/fixtures#live"
                   className="inline-flex items-center gap-1 text-xs font-bold text-emerald-100/90 hover:text-white whitespace-nowrap"
                 >
                   <span>{t.home.matchdayLabel}</span>

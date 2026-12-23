@@ -40,9 +40,19 @@ import {
 } from '../utils/cricketMiniGames';
 import PlayerAvatar from './PlayerAvatar';
 import { ArcadeScoreReport } from './TigersGridGame';
+import FriendChallengeActions from './FriendChallengeActions';
+import { useFanSync } from '../contexts/FanSyncContext';
+import { recordDailyMissionComplete } from '../utils/dailyStreakLoop';
+import { FriendChallengePayload } from '../utils/challengeLinks';
 
 interface StatDuelGameProps {
   soundEnabled: boolean;
+  incomingChallenge?: FriendChallengePayload | null;
+  onChallengeComplete?: (result: {
+    score: number;
+    won?: boolean;
+    rematchPayload?: FriendChallengePayload;
+  }) => void;
   onPostScore?: (report: ArcadeScoreReport) => void;
   onShareCard?: (report: ArcadeScoreReport) => void;
 }
@@ -57,14 +67,28 @@ interface DuelHistoryEntry {
 
 export default function StatDuelGame({
   soundEnabled,
+  incomingChallenge,
+  onChallengeComplete,
   onPostScore,
   onShareCard,
 }: StatDuelGameProps) {
   const { players } = useData();
   const { lang, t } = useLanguage();
+  const { passport } = useFanSync();
 
-  const [category, setCategory] = useState<StatDuelCategory>('all');
-  const [format, setFormat] = useState<StatDuelFormat>('All');
+  const fanSenderName =
+    passport.fanName && passport.fanName !== 'Tiger Fan'
+      ? passport.fanName
+      : lang === 'bn'
+        ? 'টাইগার ফ্যান'
+        : 'Tiger Fan';
+
+  const [category, setCategory] = useState<StatDuelCategory>(
+    incomingChallenge?.cat ?? 'all'
+  );
+  const [format, setFormat] = useState<StatDuelFormat>(
+    incomingChallenge?.fmt ?? 'All'
+  );
   const [phase, setPhase] = useState<DuelPhase>('PLAYING');
   const [streak, setStreak] = useState(0);
   const [isNewBest, setIsNewBest] = useState(false);
@@ -121,6 +145,13 @@ export default function StatDuelGame({
     [players, clearAutoTimer]
   );
 
+  // Sync incoming challenge category/format when a challenge link opens
+  useEffect(() => {
+    if (!incomingChallenge) return;
+    if (incomingChallenge.cat) setCategory(incomingChallenge.cat);
+    if (incomingChallenge.fmt) setFormat(incomingChallenge.fmt);
+  }, [incomingChallenge]);
+
   // Initialize first pair when players load or settings change
   useEffect(() => {
     startFreshRun(category, format);
@@ -170,6 +201,10 @@ export default function StatDuelGame({
         const streakIntensity = Math.min(1, (nextStreak - 1) / 8);
         playGameSound('bat_hit', soundEnabled, { intensity: streakIntensity });
 
+        if (nextStreak >= 3) {
+          recordDailyMissionComplete('duel');
+        }
+
         if (nextStreak > currentBest) {
           setIsNewBest(true);
           setBestMap((prev) => {
@@ -187,6 +222,19 @@ export default function StatDuelGame({
       } else {
         playGameSound('wrong', soundEnabled);
         setPhase('GAME_OVER');
+        if (incomingChallenge && onChallengeComplete) {
+          onChallengeComplete({
+            score: streak,
+            rematchPayload: {
+              v: 1,
+              game: 'duel',
+              from: fanSenderName,
+              score: streak,
+              cat: category,
+              fmt: format,
+            },
+          });
+        }
       }
     },
     [
@@ -198,6 +246,11 @@ export default function StatDuelGame({
       bestKey,
       recentIds,
       advanceToNextDuel,
+      incomingChallenge,
+      onChallengeComplete,
+      fanSenderName,
+      category,
+      format,
     ]
   );
 
@@ -534,10 +587,25 @@ export default function StatDuelGame({
                     </button>
                   )}
 
+                  {streak > 0 && (
+                    <FriendChallengeActions
+                      payload={{
+                        v: 1,
+                        game: 'duel',
+                        from: fanSenderName,
+                        score: streak,
+                        cat: category,
+                        fmt: format,
+                      }}
+                      compact
+                      onShare={() => playGameSound('share', soundEnabled)}
+                    />
+                  )}
+
                   <button
                     type="button"
                     onClick={() => void handleCopyScore()}
-                    className={`inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 min-h-[44px] px-4 py-3 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       copiedScore
                         ? 'bg-emerald-600 border-emerald-600 text-white'
                         : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-200 hover:border-flag-500 dark:hover:border-emerald-400'

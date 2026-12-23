@@ -376,16 +376,22 @@ export function formatFixtureDateTime(
   }
 }
 
-function buildIcsEventLines(fixture: BangladeshFixture, lang: 'en' | 'bn'): string[] {
+function formatIcsUtc(d: Date): string {
+  return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function escapeIcsText(str: string): string {
+  return str.replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\n/g, '\\n');
+}
+
+function buildIcsEventLines(
+  fixture: BangladeshFixture,
+  lang: 'en' | 'bn',
+  alarmMinutesBefore?: number
+): string[] {
   const start = new Date(fixture.startTimeIso);
   const durationHours = fixture.format === 'Test' ? 7 : fixture.format === 'ODI' ? 8 : 4;
   const end = new Date(start.getTime() + durationHours * 60 * 60 * 1000);
-
-  const fmtIcs = (d: Date) =>
-    d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-
-  const escapeIcs = (str: string) =>
-    str.replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\n/g, '\\n');
 
   const summary =
     lang === 'bn'
@@ -394,56 +400,132 @@ function buildIcsEventLines(fixture: BangladeshFixture, lang: 'en' | 'bn'): stri
   const location = lang === 'bn' ? fixture.venueBn : fixture.venueEn;
   const description =
     lang === 'bn'
-      ? `Cricketer.bd ম্যাচ সেন্টার ফিক্সচার রিমাইন্ডার (${fixture.seriesBn})`
-      : `Cricketer.bd Match Center Fixture Reminder (${fixture.seriesEn})`;
+      ? `Cricketer.bd ম্যাচডে লাইভ হাব রিমাইন্ডার (${fixture.seriesBn})`
+      : `Cricketer.bd Matchday Live Hub Reminder (${fixture.seriesEn})`;
 
-  return [
+  const lines = [
     'BEGIN:VEVENT',
     `UID:${fixture.id}@cricketer.bd`,
-    `DTSTAMP:${fmtIcs(new Date())}`,
-    `DTSTART:${fmtIcs(start)}`,
-    `DTEND:${fmtIcs(end)}`,
-    `SUMMARY:${escapeIcs(summary)}`,
-    `LOCATION:${escapeIcs(location)}`,
-    `DESCRIPTION:${escapeIcs(description)}`,
-    'END:VEVENT',
+    `DTSTAMP:${formatIcsUtc(new Date())}`,
+    `DTSTART:${formatIcsUtc(start)}`,
+    `DTEND:${formatIcsUtc(end)}`,
+    `SUMMARY:${escapeIcsText(summary)}`,
+    `LOCATION:${escapeIcsText(location)}`,
+    `DESCRIPTION:${escapeIcsText(description)}`,
   ];
+
+  if (alarmMinutesBefore && alarmMinutesBefore > 0) {
+    lines.push(
+      'BEGIN:VALARM',
+      `TRIGGER:-PT${Math.round(alarmMinutesBefore)}M`,
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${escapeIcsText(summary)}`,
+      'END:VALARM'
+    );
+  }
+
+  lines.push('END:VEVENT');
+  return lines;
 }
 
 /**
  * Generates an RFC 5545 .ics calendar file string for an upcoming Bangladesh fixture.
  */
-export function buildFixtureIcsContent(fixture: BangladeshFixture, lang: 'en' | 'bn'): string {
+export function buildFixtureIcsContent(
+  fixture: BangladeshFixture,
+  lang: 'en' | 'bn',
+  alarmMinutesBefore = 30
+): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Cricketer.bd//Match Center//EN',
     'CALSCALE:GREGORIAN',
-    ...buildIcsEventLines(fixture, lang),
+    ...buildIcsEventLines(fixture, lang, alarmMinutesBefore),
     'END:VCALENDAR',
     '',
   ].join('\r\n');
 }
 
 /**
- * Generates an RFC 5545 .ics calendar file containing all matches in a Bangladesh series.
+ * Generates an RFC 5545 .ics calendar file containing all matches in a Bangladesh series or watchlist.
  */
 export function buildSeriesIcsContent(
   fixtures: BangladeshFixture[],
   seriesName: string,
-  lang: 'en' | 'bn'
+  lang: 'en' | 'bn',
+  alarmMinutesBefore: number | ((fixtureId: string) => number) = 30
 ): string {
-  const escapeIcs = (str: string) =>
-    str.replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\n/g, '\\n');
-  const events = fixtures.flatMap((f) => buildIcsEventLines(f, lang));
+  const events = fixtures.flatMap((f) => {
+    const lead =
+      typeof alarmMinutesBefore === 'function' ? alarmMinutesBefore(f.id) : alarmMinutesBefore;
+    return buildIcsEventLines(f, lang, lead);
+  });
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Cricketer.bd//Series Calendar//EN',
-    `X-WR-CALNAME:${escapeIcs(seriesName)}`,
+    `X-WR-CALNAME:${escapeIcsText(seriesName)}`,
     'CALSCALE:GREGORIAN',
     ...events,
     'END:VCALENDAR',
     '',
   ].join('\r\n');
+}
+
+/**
+ * Builds a one-click Google Calendar event link for mobile & desktop fans.
+ */
+export function buildGoogleCalendarUrl(
+  fixture: BangladeshFixture,
+  lang: 'en' | 'bn'
+): string {
+  const start = new Date(fixture.startTimeIso);
+  if (Number.isNaN(start.getTime())) return 'https://calendar.google.com/calendar/';
+  const durationHours = fixture.format === 'Test' ? 7 : fixture.format === 'ODI' ? 8 : 4;
+  const end = new Date(start.getTime() + durationHours * 60 * 60 * 1000);
+
+  const title =
+    lang === 'bn'
+      ? `${fixture.matchLabelBn} | Cricketer.bd`
+      : `${fixture.matchLabelEn} | Cricketer.bd`;
+  const details =
+    lang === 'bn'
+      ? `${fixture.seriesBn}\n${fixture.pitchNoteBn || ''}\nhttps://cricketer.bd/fixtures#upcoming`
+      : `${fixture.seriesEn}\n${fixture.pitchNoteEn || ''}\nhttps://cricketer.bd/fixtures#upcoming`;
+  const location = lang === 'bn' ? fixture.venueBn : fixture.venueEn;
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: `${formatIcsUtc(start)}/${formatIcsUtc(end)}`,
+    details: details.trim(),
+    location,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+/**
+ * Builds a compact bilingual match reminder string suitable for WhatsApp or clipboard sharing.
+ */
+export function buildFixtureShareText(
+  fixture: BangladeshFixture,
+  lang: 'en' | 'bn',
+  tzMode: FixtureTimezoneMode
+): string {
+  const kickoff = formatFixtureDateTime(fixture.startTimeIso, lang, tzMode, fixture.confirmedTime);
+  const title = lang === 'bn' ? fixture.matchLabelBn : fixture.matchLabelEn;
+  const series = lang === 'bn' ? fixture.seriesBn : fixture.seriesEn;
+  const venue = lang === 'bn' ? fixture.venueBn : fixture.venueEn;
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://cricketer.bd';
+  const url = `${origin}/fixtures#fixture-${fixture.id}`;
+
+  if (lang === 'bn') {
+    return `${title}\n${series}\nসময়: ${kickoff}\nভেন্যু: ${venue}\nলাইভ ও প্রেডিক্টর: ${url}`;
+  }
+  return `${title}\n${series}\nKickoff: ${kickoff}\nVenue: ${venue}\nLive & Predictor: ${url}`;
+}
+
+export function buildWhatsAppShareUrl(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

@@ -16,7 +16,6 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import { formatNumber, getLocalizedPlayerName } from '../i18n/translations';
 import {
-  CRICKET_DEBATES,
   CricketDebate,
   DEBATE_CATEGORY_META,
   DebateCategory,
@@ -48,7 +47,7 @@ const CATEGORY_ORDER: DebateCategory[] = [
 
 export default function DebatesPage() {
   const { lang } = useLanguage();
-  const { players } = useData();
+  const { players, debates } = useData();
   const { track } = useTrackEvent();
   const location = useLocation();
 
@@ -98,25 +97,25 @@ export default function DebatesPage() {
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
-      all: CRICKET_DEBATES.length,
+      all: debates.length,
       'era-battles': 0,
       'player-duels': 0,
       'greatest-wins': 0,
       tigresses: 0,
     };
-    CRICKET_DEBATES.forEach((d) => {
+    debates.forEach((d) => {
       counts[d.category] += 1;
     });
     return counts;
-  }, []);
+  }, [debates]);
 
   const filteredDebates = useMemo(() => {
-    return CRICKET_DEBATES.filter((debate) => {
+    return debates.filter((debate) => {
       if (category !== 'all' && debate.category !== category) return false;
       if (unvotedOnly && localVotes[debate.id]) return false;
       return true;
     });
-  }, [category, unvotedOnly, localVotes]);
+  }, [debates, category, unvotedOnly, localVotes]);
 
   const totalCommunityBallots = useMemo(() => {
     return Object.values(tallies).reduce(
@@ -126,8 +125,8 @@ export default function DebatesPage() {
   }, [tallies]);
 
   const settledByUserCount = useMemo(() => {
-    return CRICKET_DEBATES.filter((d) => Boolean(localVotes[d.id])).length;
-  }, [localVotes]);
+    return debates.filter((d) => Boolean(localVotes[d.id])).length;
+  }, [debates, localVotes]);
 
   const getDebatePercentages = (debateId: string) => {
     const tally = tallies[debateId] || createEmptyDebateTally(debateId);
@@ -477,7 +476,7 @@ export default function DebatesPage() {
                 {lang === 'bn' ? 'মোট বিতর্ক' : 'Classic Debates'}
               </div>
               <div className="text-xl sm:text-3xl font-black text-white tabular-nums mt-1">
-                {formatNumber(CRICKET_DEBATES.length, lang)}
+                {formatNumber(debates.length, lang)}
               </div>
             </div>
 
@@ -495,7 +494,7 @@ export default function DebatesPage() {
                 {lang === 'bn' ? 'আপনার রায়' : 'Your Verdicts'}
               </div>
               <div className="text-xl sm:text-3xl font-black text-white tabular-nums mt-1">
-                {formatNumber(settledByUserCount, lang)} / {formatNumber(CRICKET_DEBATES.length, lang)}
+                {formatNumber(settledByUserCount, lang)} / {formatNumber(debates.length, lang)}
               </div>
             </div>
           </div>
@@ -596,7 +595,7 @@ export default function DebatesPage() {
             const meta = DEBATE_CATEGORY_META[debate.category];
             const isWomenDebate =
               debate.sideA.division === 'women' && debate.sideB.division === 'women';
-            const debateIndex = CRICKET_DEBATES.findIndex((d) => d.id === debate.id) + 1;
+            const debateIndex = debates.findIndex((d) => d.id === debate.id) + 1;
             const userVote = localVotes[debate.id];
 
             return (

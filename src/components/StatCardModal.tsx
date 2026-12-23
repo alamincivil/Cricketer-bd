@@ -72,12 +72,14 @@ interface ComparisonStatCardModalProps extends BaseModalProps {
   mode: 'comparison';
   playerA: Player;
   playerB: Player;
+  playerC?: Player | null;
   format: ComparisonCardFormat;
   availableFormats?: ComparisonCardFormat[];
   onFormatChange?: (format: ComparisonCardFormat) => void;
   statsA: ComparisonCardStatsInput | null;
   statsB: ComparisonCardStatsInput | null;
-  scorecard: { scoreA: number; scoreB: number; ties: number } | null;
+  statsC?: ComparisonCardStatsInput | null;
+  scorecard: { scoreA: number; scoreB: number; scoreC?: number; ties: number } | null;
 }
 
 interface DreamXiStatCardModalProps extends BaseModalProps {
@@ -210,6 +212,9 @@ export default function StatCardModal(props: StatCardModalProps) {
       if (mode === 'dream-xi') {
         return prev === 'landscape' ? 'landscape' : 'poster';
       }
+      if (mode === 'comparison') {
+        return prev === 'square' || prev === 'story' ? prev : 'landscape';
+      }
       return prev === 'square' ? 'square' : 'landscape';
     });
   }, [mode]);
@@ -284,12 +289,19 @@ export default function StatCardModal(props: StatCardModalProps) {
               ? await generateComparisonStatCardPng({
                   playerA: props.playerA,
                   playerB: props.playerB,
+                  playerC: props.playerC ?? null,
                   statsA: props.statsA,
                   statsB: props.statsB,
+                  statsC: props.statsC ?? null,
                   scorecard: props.scorecard,
                   format: props.format,
                   lang,
-                  aspect: aspect === 'square' ? 'square' : 'landscape',
+                  aspect:
+                    aspect === 'square'
+                      ? 'square'
+                      : aspect === 'story'
+                        ? 'story'
+                        : 'landscape',
                 })
               : mode === 'match'
                 ? await generateMatchMemoryCardPng({
@@ -420,9 +432,11 @@ export default function StatCardModal(props: StatCardModalProps) {
     dreamXiRenderSig,
     mode === 'player' ? props.player : mode === 'comparison' ? props.playerA : null,
     mode === 'comparison' ? props.playerB : null,
+    mode === 'comparison' ? props.playerC : null,
     mode === 'comparison' ? props.format : null,
     mode === 'comparison' ? props.statsA : null,
     mode === 'comparison' ? props.statsB : null,
+    mode === 'comparison' ? props.statsC : null,
     mode === 'comparison' ? props.scorecard : null,
     mode === 'match' ? props.match.id : null,
     mode === 'match' ? props.playerOfMatch?.id : null,
@@ -470,7 +484,7 @@ export default function StatCardModal(props: StatCardModalProps) {
     mode === 'player'
       ? `cricketerbd-${props.player.id}-${playerScope.toLowerCase()}-${aspect}.png`
       : mode === 'comparison'
-        ? `cricketerbd-${props.playerA.id}-vs-${props.playerB.id}-${props.format.toLowerCase()}-${aspect}.png`
+        ? `cricketerbd-${props.playerA.id}-vs-${props.playerB.id}${props.playerC ? `-vs-${props.playerC.id}` : ''}-${props.format.toLowerCase()}-${aspect}.png`
         : mode === 'match'
           ? `cricketerbd-match-${props.match.id}-${aspect}.png`
           : mode === 'record'
@@ -510,8 +524,8 @@ export default function StatCardModal(props: StatCardModalProps) {
         : `${props.player.knownAs} — Bangladesh Cricket Stat Card`
       : mode === 'comparison'
         ? lang === 'bn'
-          ? `${translateCaptainName(props.playerA.knownAs, 'bn', props.playerA.id)} বনাম ${translateCaptainName(props.playerB.knownAs, 'bn', props.playerB.id)}`
-          : `${props.playerA.knownAs} vs ${props.playerB.knownAs} Head-to-Head`
+          ? `${translateCaptainName(props.playerA.knownAs, 'bn', props.playerA.id)} বনাম ${translateCaptainName(props.playerB.knownAs, 'bn', props.playerB.id)}${props.playerC ? ` বনাম ${translateCaptainName(props.playerC.knownAs, 'bn', props.playerC.id)}` : ''}`
+          : `${props.playerA.knownAs} vs ${props.playerB.knownAs}${props.playerC ? ` vs ${props.playerC.knownAs}` : ''} Head-to-Head`
         : mode === 'match'
           ? lang === 'bn'
             ? `${props.match.titleBn} — ${props.match.resultBn}`
@@ -583,7 +597,7 @@ export default function StatCardModal(props: StatCardModalProps) {
         ? mode === 'player'
           ? `${window.location.origin}/players/${props.player.id}`
           : mode === 'comparison'
-            ? `${window.location.origin}/compare?a=${props.playerA.id}&b=${props.playerB.id}&f=${props.format}`
+            ? `${window.location.origin}/compare?a=${props.playerA.id}&b=${props.playerB.id}${props.playerC ? `&c=${props.playerC.id}` : ''}&f=${props.format}`
             : mode === 'match'
               ? `${window.location.origin}/matches/${props.match.id}`
               : mode === 'record'
@@ -672,7 +686,7 @@ export default function StatCardModal(props: StatCardModalProps) {
     mode === 'player'
       ? `player_${props.player.id}_${playerScope}_${aspect}`
       : mode === 'comparison'
-        ? `cmp_${props.playerA.id}_${props.playerB.id}_${props.format}_${aspect}`
+        ? `cmp_${props.playerA.id}_${props.playerB.id}${props.playerC ? `_${props.playerC.id}` : ''}_${props.format}_${aspect}`
         : mode === 'match'
           ? `match_${props.match.id}_${aspect}`
           : mode === 'record'
@@ -921,6 +935,20 @@ export default function StatCardModal(props: StatCardModalProps) {
                 >
                   {t.statCard.aspectSquare}
                 </button>
+                {mode === 'comparison' && (
+                  <button
+                    type="button"
+                    onClick={() => setAspect('story')}
+                    aria-pressed={aspect === 'story'}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                      aspect === 'story'
+                        ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'পোর্ট্রেট (৪:৫)' : 'Portrait (4:5)'}
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -992,7 +1020,7 @@ export default function StatCardModal(props: StatCardModalProps) {
                 className={`rounded-2xl shadow-2xl border border-white/10 object-contain transition-opacity ${
                   rendering ? 'opacity-60' : 'opacity-100'
                 } ${
-                  aspect === 'poster'
+                  aspect === 'poster' || aspect === 'story'
                     ? 'max-h-[460px] w-auto'
                     : aspect === 'square'
                       ? 'max-h-[420px] w-auto'

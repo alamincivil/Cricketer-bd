@@ -32,6 +32,10 @@ import {
   recordTigersGridFinish,
 } from '../utils/tigersGrid';
 import PlayerAvatar from './PlayerAvatar';
+import FriendChallengeActions from './FriendChallengeActions';
+import { useFanSync } from '../contexts/FanSyncContext';
+import { recordDailyMissionComplete } from '../utils/dailyStreakLoop';
+import { FriendChallengePayload } from '../utils/challengeLinks';
 
 export interface ArcadeScoreReport {
   game: 'grid' | 'duel' | 'guess';
@@ -44,6 +48,12 @@ export interface ArcadeScoreReport {
 
 interface TigersGridGameProps {
   soundEnabled: boolean;
+  incomingChallenge?: FriendChallengePayload | null;
+  onChallengeComplete?: (result: {
+    score: number;
+    won?: boolean;
+    rematchPayload?: FriendChallengePayload;
+  }) => void;
   onFinish?: (report: ArcadeScoreReport) => void;
   onShareCard?: (report: ArcadeScoreReport) => void;
 }
@@ -58,14 +68,29 @@ const EMPTY_CELL: CellState = { player: null, points: 0, status: 'empty' };
 
 export default function TigersGridGame({
   soundEnabled,
+  incomingChallenge,
+  onChallengeComplete,
   onFinish,
   onShareCard,
 }: TigersGridGameProps) {
   const { players } = useData();
   const { lang } = useLanguage();
+  const { passport } = useFanSync();
+
+  const challengerName =
+    passport.fanName && passport.fanName !== 'Tiger Fan'
+      ? passport.fanName
+      : lang === 'bn'
+        ? 'টাইগার ফ্যান'
+        : 'Tiger Fan';
 
   const dailyBoard = useMemo(() => getDailyGridBoard(), []);
-  const [activeBoardId, setActiveBoardId] = useState<string>(dailyBoard.id);
+  const initialBoardId =
+    incomingChallenge?.boardId &&
+    TIGERS_GRID_BOARDS.some((b) => b.id === incomingChallenge.boardId)
+      ? incomingChallenge.boardId
+      : dailyBoard.id;
+  const [activeBoardId, setActiveBoardId] = useState<string>(initialBoardId);
   const [cells, setCells] = useState<CellState[]>(() =>
     Array.from({ length: 9 }, () => ({ ...EMPTY_CELL }))
   );
@@ -125,10 +150,21 @@ export default function TigersGridGame({
 
   const isGameOver = finished || guessesLeft <= 0 || correctCount === 9;
 
+  // Switch board cleanly if a friend challenge link specifies one
+  useEffect(() => {
+    if (
+      incomingChallenge?.boardId &&
+      TIGERS_GRID_BOARDS.some((b) => b.id === incomingChallenge.boardId)
+    ) {
+      setActiveBoardId(incomingChallenge.boardId);
+    }
+  }, [incomingChallenge?.boardId]);
+
   // Persist stats and play conclusion fanfare when game concludes
   useEffect(() => {
     if (!finished && (guessesLeft <= 0 || correctCount === 9)) {
       setFinished(true);
+      recordDailyMissionComplete('grid_or_quiz');
       if (correctCount === 9) {
         playGameSound('immaculate', soundEnabled);
       } else if (correctCount > 0) {
@@ -143,8 +179,31 @@ export default function TigersGridGame({
         });
         setStats(nextStats);
       }
+      if (incomingChallenge && onChallengeComplete) {
+        onChallengeComplete({
+          score: currentTotalScore,
+          rematchPayload: {
+            v: 1,
+            game: 'grid',
+            from: challengerName,
+            score: currentTotalScore,
+            cells: correctCount,
+            boardId: activeBoard.id,
+          },
+        });
+      }
     }
-  }, [finished, guessesLeft, correctCount, currentTotalScore, soundEnabled]);
+  }, [
+    finished,
+    guessesLeft,
+    correctCount,
+    currentTotalScore,
+    soundEnabled,
+    incomingChallenge,
+    onChallengeComplete,
+    challengerName,
+    activeBoard.id,
+  ]);
 
   const buildReport = (): ArcadeScoreReport => ({
     game: 'grid',
@@ -572,10 +631,26 @@ export default function TigersGridGame({
                 </button>
               )}
 
+              {correctCount > 0 && (
+                <FriendChallengeActions
+                  variant="on-dark"
+                  compact
+                  payload={{
+                    v: 1,
+                    game: 'grid',
+                    from: challengerName,
+                    score: currentTotalScore,
+                    cells: correctCount,
+                    boardId: activeBoard.id,
+                  }}
+                  onShare={() => playGameSound('share', soundEnabled)}
+                />
+              )}
+
               <button
                 type="button"
                 onClick={() => handleReset(activeBoard.id)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-flag-700 hover:bg-flag-50 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-xl bg-white text-flag-700 hover:bg-flag-50 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{lang === 'bn' ? 'আবার খেলুন' : 'Play Again'}</span>

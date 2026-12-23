@@ -111,6 +111,45 @@ export default defineConfig(() => {
         },
       }),
     ],
+    build: {
+      target: 'es2020',
+      cssCodeSplit: true,
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (
+                id.includes('/react/') ||
+                id.includes('/react-dom/') ||
+                id.includes('/react-router') ||
+                id.includes('/scheduler/')
+              ) {
+                return 'react-vendor';
+              }
+              if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+                return 'firebase-vendor';
+              }
+              if (id.includes('/recharts/') || id.includes('/d3-')) {
+                return 'charts-vendor';
+              }
+              if (id.includes('/motion/') || id.includes('/framer-motion/')) {
+                return 'motion-vendor';
+              }
+              if (id.includes('/lucide-react/')) {
+                return 'icons-vendor';
+              }
+              if (id.includes('/fuse.js/')) {
+                return 'search-vendor';
+              }
+            }
+            if (id.includes('/src/data/players.json')) {
+              return 'data-players';
+            }
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -55,6 +55,7 @@ import {
   AdminTournamentsPage,
   AdminFixturesPage,
   AdminCommunityPage,
+  AdminVaultPage,
   AdminErasPage,
   AdminQuizPage,
   AdminCorrectionsPage,
@@ -132,6 +133,7 @@ export default function App() {
                     <Route path="tournaments" element={<AdminTournamentsPage />} />
                     <Route path="fixtures" element={<AdminFixturesPage />} />
                     <Route path="community" element={<AdminCommunityPage />} />
+                    <Route path="vault" element={<AdminVaultPage />} />
                     <Route path="eras" element={<AdminErasPage />} />
                     <Route path="quiz" element={<AdminQuizPage />} />
                     <Route path="corrections" element={<AdminCorrectionsPage />} />

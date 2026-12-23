@@ -45,18 +45,134 @@ service cloud.firestore {
       );
     }
 
+    function hasRoleDefaultPerm(role, perm) {
+      return role == 'super_admin'
+        || (role == 'captain' && perm in [
+          'view_analytics', 'manage_players', 'manage_history', 'manage_fixtures',
+          'manage_vault', 'manage_quiz', 'moderate_community', 'review_corrections',
+          'view_audit_logs'
+        ])
+        || (role == 'editor' && perm in [
+          'view_analytics', 'manage_players', 'manage_history', 'manage_fixtures',
+          'manage_vault', 'manage_quiz'
+        ])
+        || (role == 'moderator' && perm in [
+          'view_analytics', 'moderate_community', 'review_corrections', 'view_audit_logs'
+        ]);
+    }
+
+    function hasPerm(perm) {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && (
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin' ||
+          (
+            'permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions is list
+              ? (perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions)
+              : hasRoleDefaultPerm(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role, perm)
+          )
+        )
+      );
+    }
+
+    function isValidAdminPermissions(perms) {
+      return perms is list
+        && perms.size() <= 11
+        && perms.hasOnly([
+          'view_analytics', 'manage_players', 'manage_history', 'manage_fixtures',
+          'manage_vault', 'manage_quiz', 'moderate_community', 'review_corrections',
+          'manage_data_tools', 'view_audit_logs', 'manage_rbac'
+        ]);
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap)
     // -------------------------------------------------------------------------
     function isValidAdmin(data) {
       return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'permissions', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
-        && data.role in ['super_admin', 'editor']
+        && data.role in ['super_admin', 'captain', 'editor', 'moderator']
+        && (!('permissions' in data) || isValidAdminPermissions(data.permissions))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'actorUid', 'actorEmail', 'action', 'resourceType', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'actorUid', 'actorEmail', 'actorName', 'actorRole',
+          'action', 'resourceType', 'resourceId', 'resourceLabel',
+          'summary', 'details',
+          'ipAddress', 'geoLocation', 'geoCountryCode', 'geoIsp',
+          'deviceFingerprint', 'deviceLabel', 'deviceType', 'deviceTimezone',
+          'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string
+        && data.actorEmail.size() >= 3
+        && data.actorEmail.size() <= 200
+        && data.actorEmail == request.auth.token.email
+        && (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 120))
+        && (!('actorRole' in data) || data.actorRole in ['super_admin', 'editor', 'captain', 'moderator'])
+        && data.action in ['create', 'update', 'delete', 'moderate', 'pin', 'unpin', 'sync', 'grant_admin', 'revoke_admin']
+        && data.resourceType in ['player', 'captain', 'era', 'milestone', 'tournament', 'fixture', 'trophy', 'match', 'debate', 'quiz', 'correction', 'community', 'admin', 'system']
+        && (!('resourceId' in data) || (data.resourceId is string && data.resourceId.size() <= 128))
+        && (!('resourceLabel' in data) || (data.resourceLabel is string && data.resourceLabel.size() <= 180))
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 400
+        && (!('details' in data) || (data.details is string && data.details.size() <= 1000))
+        && (!('ipAddress' in data) || (data.ipAddress is string && data.ipAddress.size() >= 1 && data.ipAddress.size() <= 64))
+        && (!('geoLocation' in data) || (data.geoLocation is string && data.geoLocation.size() <= 140))
+        && (!('geoCountryCode' in data) || (data.geoCountryCode is string && data.geoCountryCode.size() <= 4 && data.geoCountryCode.matches('^[A-Z]{0,4}$')))
+        && (!('geoIsp' in data) || (data.geoIsp is string && data.geoIsp.size() <= 120))
+        && (!('deviceFingerprint' in data) || (data.deviceFingerprint is string && data.deviceFingerprint.size() >= 4 && data.deviceFingerprint.size() <= 40 && data.deviceFingerprint.matches('^fp-[a-z0-9]+$')))
+        && (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 120))
+        && (!('deviceType' in data) || data.deviceType in ['desktop', 'mobile', 'tablet', 'unknown'])
+        && (!('deviceTimezone' in data) || (data.deviceTimezone is string && data.deviceTimezone.size() <= 64))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSecurityAlertDelivery(data) {
+      return data.keys().hasAll([
+          'id', 'trigger', 'severity', 'channelName', 'channelType',
+          'ok', 'latencyMs', 'actorEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'trigger', 'severity', 'channelName', 'channelType',
+          'ok', 'statusCode', 'latencyMs', 'error', 'isTest',
+          'actorEmail', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.trigger in [
+          'rbac_grant_revoke',
+          'rbac_permission_override',
+          'ip_whitelist_change',
+          'ip_whitelist_block',
+          'bulk_sync_overwrite',
+          'content_delete',
+          'community_moderate',
+          'security_alert_change'
+        ]
+        && data.severity in ['critical', 'high', 'medium']
+        && data.channelName is string && data.channelName.size() >= 1 && data.channelName.size() <= 100
+        && data.channelType in ['slack', 'discord', 'generic', 'email']
+        && data.ok is bool
+        && (!('statusCode' in data) || (data.statusCode is int && data.statusCode >= 100 && data.statusCode <= 599))
+        && data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 60000
+        && (!('error' in data) || (data.error is string && data.error.size() <= 240))
+        && (!('isTest' in data) || data.isTest is bool)
+        && data.actorEmail is string
+        && data.actorEmail.size() >= 3
+        && data.actorEmail.size() <= 200
+        && data.actorEmail == request.auth.token.email
+        && data.createdAt is timestamp;
     }
 
     function isValidTrophy(data) {
@@ -452,6 +568,55 @@ service cloud.firestore {
       return data.keys().hasAll(['version', 'updatedAt'])
         && data.keys().hasOnly(['version', 'updatedBy', 'updatedAt'])
         && data.version is int && data.version >= 1
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 200))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRbacPolicy(data) {
+      return data.keys().hasAll(['captain', 'editor', 'moderator', 'updatedAt'])
+        && data.keys().hasOnly(['captain', 'editor', 'moderator', 'updatedBy', 'updatedAt'])
+        && isValidAdminPermissions(data.captain)
+        && isValidAdminPermissions(data.editor)
+        && isValidAdminPermissions(data.moderator)
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 200))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIpWhitelistPolicy(data) {
+      return data.keys().hasAll(['enabled', 'allowLocalhost', 'enforceForRoles', 'entries', 'updatedAt'])
+        && data.keys().hasOnly(['enabled', 'allowLocalhost', 'enforceForRoles', 'entries', 'updatedBy', 'updatedAt'])
+        && data.enabled is bool
+        && data.allowLocalhost is bool
+        && data.enforceForRoles is list
+        && data.enforceForRoles.size() <= 3
+        && data.enforceForRoles.hasOnly(['captain', 'editor', 'moderator'])
+        && data.entries is list
+        && data.entries.size() <= 50
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 200))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityAlertsPolicy(data) {
+      return data.keys().hasAll(['enabled', 'emailEnabled', 'emailRecipients', 'triggers', 'webhooks', 'updatedAt'])
+        && data.keys().hasOnly(['enabled', 'emailEnabled', 'emailRecipients', 'triggers', 'webhooks', 'updatedBy', 'updatedAt'])
+        && data.enabled is bool
+        && data.emailEnabled is bool
+        && data.emailRecipients is list
+        && data.emailRecipients.size() <= 10
+        && data.triggers is list
+        && data.triggers.size() <= 10
+        && data.triggers.hasOnly([
+          'rbac_grant_revoke',
+          'rbac_permission_override',
+          'ip_whitelist_change',
+          'ip_whitelist_block',
+          'bulk_sync_overwrite',
+          'content_delete',
+          'community_moderate',
+          'security_alert_change'
+        ])
+        && data.webhooks is list
+        && data.webhooks.size() <= 10
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 200))
         && data.updatedAt is timestamp;
     }
@@ -1104,52 +1269,94 @@ service cloud.firestore {
       allow get: if docId == 'connection';
     }
 
-    // Catalog cache version sentinel
+    // Catalog cache version sentinel, RBAC role preset matrix, IP whitelist policy, & security alerts config
     match /meta/{docId} {
-      allow get: if docId == 'catalog';
-      allow create: if isAdmin()
-        && docId == 'catalog'
-        && isValidCatalogMeta(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && docId == 'catalog'
-        && isValidCatalogMeta(incoming())
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['version', 'updatedBy', 'updatedAt']);
-      allow delete: if isAdmin() && docId == 'catalog';
+      allow get: if docId == 'catalog'
+        || ((docId == 'rbac' || docId == 'ipWhitelist') && isAdmin())
+        || (docId == 'securityAlerts' && hasPerm('manage_rbac'));
+      allow create: if (
+          docId == 'catalog'
+          && isAdmin()
+          && isValidCatalogMeta(incoming())
+          && incoming().updatedAt == request.time
+        ) || (
+          docId == 'rbac'
+          && hasPerm('manage_rbac')
+          && isValidRbacPolicy(incoming())
+          && incoming().updatedAt == request.time
+        ) || (
+          docId == 'ipWhitelist'
+          && hasPerm('manage_rbac')
+          && isValidIpWhitelistPolicy(incoming())
+          && incoming().updatedAt == request.time
+        ) || (
+          docId == 'securityAlerts'
+          && hasPerm('manage_rbac')
+          && isValidSecurityAlertsPolicy(incoming())
+          && incoming().updatedAt == request.time
+        );
+      allow update: if (
+          docId == 'catalog'
+          && isAdmin()
+          && isValidCatalogMeta(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['version', 'updatedBy', 'updatedAt'])
+        ) || (
+          docId == 'rbac'
+          && hasPerm('manage_rbac')
+          && isValidRbacPolicy(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['captain', 'editor', 'moderator', 'updatedBy', 'updatedAt'])
+        ) || (
+          docId == 'ipWhitelist'
+          && hasPerm('manage_rbac')
+          && isValidIpWhitelistPolicy(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'allowLocalhost', 'enforceForRoles', 'entries', 'updatedBy', 'updatedAt'])
+        ) || (
+          docId == 'securityAlerts'
+          && hasPerm('manage_rbac')
+          && isValidSecurityAlertsPolicy(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'emailEnabled', 'emailRecipients', 'triggers', 'webhooks', 'updatedBy', 'updatedAt'])
+        );
+      allow delete: if (docId == 'catalog' && isAdmin()) || ((docId == 'rbac' || docId == 'ipWhitelist' || docId == 'securityAlerts') && hasPerm('manage_rbac'));
     }
 
     // Admins RBAC collection
     match /admins/{userId} {
-      allow get: if isAdmin() || (isVerifiedUser() && request.auth.uid == userId);
-      allow list: if isAdmin();
-      allow create: if isAdmin()
+      allow get: if hasPerm('manage_rbac') || (isVerifiedUser() && request.auth.uid == userId);
+      allow list: if hasPerm('manage_rbac');
+      allow create: if hasPerm('manage_rbac')
         && isValidId(userId)
         && isValidAdmin(incoming())
         && incoming().uid == userId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasPerm('manage_rbac')
         && isValidId(userId)
         && isValidAdmin(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(userId);
+        && (isBootstrappedAdmin() || existing().email != 'alamin.civil01966@gmail.com')
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'permissions', 'updatedAt']);
+      allow delete: if hasPerm('manage_rbac')
+        && isValidId(userId)
+        && (isBootstrappedAdmin() || existing().email != 'alamin.civil01966@gmail.com');
     }
 
     // Players collection
     match /players/{playerId} {
       allow get: if isValidId(playerId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if (hasPerm('manage_players') || hasPerm('manage_data_tools'))
         && isValidId(playerId)
         && isValidPlayer(incoming())
         && incoming().id == playerId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('manage_players') || hasPerm('manage_data_tools'))
         && isValidId(playerId)
         && isValidPlayer(incoming())
         && incoming().id == existing().id
@@ -1161,19 +1368,19 @@ service cloud.firestore {
           'achievementsEn', 'achievementsBn', 'awards', 'sourceUrls', 'imageUrl',
           'featured', 'status', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(playerId);
+      allow delete: if (hasPerm('manage_players') || hasPerm('manage_data_tools')) && isValidId(playerId);
     }
 
     // Captains collection
     match /captains/{captainDocId} {
       allow get: if isValidId(captainDocId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(captainDocId)
         && isValidCaptain(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(captainDocId)
         && isValidCaptain(incoming())
         && incoming().id == existing().id
@@ -1183,20 +1390,20 @@ service cloud.firestore {
           'name', 'format', 'tenure', 'matches', 'won', 'lost', 'drawn',
           'winPercentage', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(captainDocId);
+      allow delete: if (hasPerm('manage_history') || hasPerm('manage_data_tools')) && isValidId(captainDocId);
     }
 
     // Eras collection
     match /eras/{eraSlug} {
       allow get: if isValidId(eraSlug);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(eraSlug)
         && isValidEra(incoming())
         && incoming().slug == eraSlug
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(eraSlug)
         && isValidEra(incoming())
         && incoming().slug == existing().slug
@@ -1205,20 +1412,20 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'decade', 'storyEn', 'storyBn', 'eraTags', 'highlightPlayer', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(eraSlug);
+      allow delete: if (hasPerm('manage_history') || hasPerm('manage_data_tools')) && isValidId(eraSlug);
     }
 
     // Milestones collection
     match /milestones/{milestoneId} {
       allow get: if isValidId(milestoneId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(milestoneId)
         && isValidMilestone(incoming())
         && incoming().id == milestoneId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(milestoneId)
         && isValidMilestone(incoming())
         && incoming().id == existing().id
@@ -1227,20 +1434,20 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'date', 'title', 'titleBn', 'description', 'descriptionBn', 'players', 'era', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(milestoneId);
+      allow delete: if (hasPerm('manage_history') || hasPerm('manage_data_tools')) && isValidId(milestoneId);
     }
 
     // Tournaments & Historic Series Campaigns collection
     match /tournaments/{tournamentId} {
       allow get: if isValidId(tournamentId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(tournamentId)
         && isValidTournament(incoming())
         && incoming().id == tournamentId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('manage_history') || hasPerm('manage_data_tools'))
         && isValidId(tournamentId)
         && isValidTournament(incoming())
         && incoming().id == existing().id
@@ -1253,20 +1460,20 @@ service cloud.firestore {
           'summaryEn', 'summaryBn', 'signatureMomentsEn', 'signatureMomentsBn',
           'standoutPlayerIds', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(tournamentId);
+      allow delete: if (hasPerm('manage_history') || hasPerm('manage_data_tools')) && isValidId(tournamentId);
     }
 
     // Quiz Questions collection
     match /quizQuestions/{questionId} {
       allow get: if isValidId(questionId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if (hasPerm('manage_quiz') || hasPerm('manage_data_tools'))
         && isValidId(questionId)
         && isValidQuizQuestion(incoming())
         && incoming().id == questionId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('manage_quiz') || hasPerm('manage_data_tools'))
         && isValidId(questionId)
         && isValidQuizQuestion(incoming())
         && incoming().id == existing().id
@@ -1276,13 +1483,13 @@ service cloud.firestore {
           'question', 'questionBn', 'options', 'optionsBn', 'answer',
           'category', 'explanationEn', 'explanationBn', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(questionId);
+      allow delete: if (hasPerm('manage_quiz') || hasPerm('manage_data_tools')) && isValidId(questionId);
     }
 
-    // Daily Aggregated Analytics (Private reads to Admin; strictly bounded increments)
+    // Daily Aggregated Analytics (Private reads to authorized admins; strictly bounded increments)
     match /analyticsDaily/{dateId} {
-      allow get: if isAdmin() && isValidDateId(dateId);
-      allow list: if isAdmin();
+      allow get: if hasPerm('view_analytics') && isValidDateId(dateId);
+      allow list: if hasPerm('view_analytics');
       allow create: if isValidDateId(dateId)
         && isValidAnalyticsDailyCreate(incoming())
         && incoming().date == dateId
@@ -1299,19 +1506,19 @@ service cloud.firestore {
           'mapClicks', 'districtClicks', 'dreamXiShares', 'statCardDownloads',
           'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidDateId(dateId);
+      allow delete: if hasPerm('view_analytics') && isValidDateId(dateId);
     }
 
-    // Community Corrections & Contributor Inbox (Public create-only; Admin read/moderate/delete)
+    // Community Corrections & Contributor Inbox (Public create-only; Reviewer/Moderator read/moderate/delete)
     match /corrections/{correctionId} {
-      allow get: if isAdmin() && isValidId(correctionId);
-      allow list: if isAdmin();
+      allow get: if (hasPerm('review_corrections') || hasPerm('moderate_community')) && isValidId(correctionId);
+      allow list: if hasPerm('review_corrections') || hasPerm('moderate_community');
       allow create: if isValidId(correctionId)
         && isValidCorrectionCreate(incoming())
         && incoming().id == correctionId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('review_corrections') || hasPerm('moderate_community'))
         && isValidId(correctionId)
         && isValidCorrectionUpdate(incoming())
         && incoming().id == existing().id
@@ -1320,7 +1527,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'adminNote', 'reviewedBy', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(correctionId);
+      allow delete: if (hasPerm('review_corrections') || hasPerm('moderate_community')) && isValidId(correctionId);
     }
 
     // Private Fan Sync Profiles (Strictly Owner-Only; no list access)
@@ -1363,7 +1570,7 @@ service cloud.firestore {
         && isValidId(entryId)
         && isValidQuizLeaderboardEntry(incoming())
         && (
-          isAdmin() || (
+          hasPerm('moderate_community') || (
             existing().uid == request.auth.uid
             && incoming().uid == existing().uid
             && incoming().id == existing().id
@@ -1378,10 +1585,10 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(entryId)
-        && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+        && (hasPerm('moderate_community') || (isVerifiedUser() && existing().uid == request.auth.uid));
     }
 
-    // Community Unbreakable Record Poll Tallies (Public read; strictly +1 bounded increments; Admin delete)
+    // Community Unbreakable Record Poll Tallies (Public read; strictly +1 bounded increments; Moderator delete)
     match /recordVotes/{recordId} {
       allow get: if isValidRecordVoteId(recordId);
       allow list: if true;
@@ -1396,10 +1603,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
-      allow delete: if isAdmin() && isValidRecordVoteId(recordId);
+      allow delete: if hasPerm('moderate_community') && isValidRecordVoteId(recordId);
     }
 
-    // Daily Mystery Tiger Community Aggregate Stats (Public read; strictly +1 single-outcome increments; Admin delete)
+    // Daily Mystery Tiger Community Aggregate Stats (Public read; strictly +1 single-outcome increments; Moderator delete)
     match /dailyChallengeStats/{dateKey} {
       allow get: if isValidDateId(dateKey);
       allow list: if true;
@@ -1417,10 +1624,10 @@ service cloud.firestore {
           'totalPlays', 'totalSolves', 'totalAttemptsOnSolves',
           'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'fails', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidDateId(dateKey);
+      allow delete: if hasPerm('moderate_community') && isValidDateId(dateKey);
     }
 
-    // Matchday Predictor Live Fan Polls (Public read; strictly +1 single-slot increments; Admin delete)
+    // Matchday Predictor Live Fan Polls (Public read; strictly +1 single-slot increments; Moderator delete)
     match /matchdayPredictions/{fixtureId} {
       allow get: if isValidFixtureId(fixtureId);
       allow list: if true;
@@ -1438,10 +1645,10 @@ service cloud.firestore {
           'banVotes', 'oppVotes', 'drawVotes',
           'star1Votes', 'star2Votes', 'star3Votes', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidFixtureId(fixtureId);
+      allow delete: if hasPerm('moderate_community') && isValidFixtureId(fixtureId);
     }
 
-    // All-Time Debate Arena Live Fan Votes (Public read; strictly +1 single-side increments; Admin delete)
+    // All-Time Debate Arena Live Fan Votes (Public read; strictly +1 single-side increments; Moderator delete)
     match /debateVotes/{debateId} {
       allow get: if isValidDebateId(debateId);
       allow list: if true;
@@ -1458,10 +1665,10 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'sideAVotes', 'sideBVotes', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidDebateId(debateId);
+      allow delete: if hasPerm('moderate_community') && isValidDebateId(debateId);
     }
 
-    // Bangladesh Rivalry Hub Live Fan Polls (Public read; strictly +1 single-counter increments; Admin delete)
+    // Bangladesh Rivalry Hub Live Fan Polls (Public read; strictly +1 single-counter increments; Moderator delete)
     match /rivalryVotes/{rivalryId} {
       allow get: if isValidRivalryId(rivalryId);
       allow list: if true;
@@ -1478,10 +1685,10 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'greatestVotes', 'confidentVotes', 'cautiousVotes', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidRivalryId(rivalryId);
+      allow delete: if hasPerm('moderate_community') && isValidRivalryId(rivalryId);
     }
 
-    // All-Time Partnerships Vault Live Fan Votes (Public read; strictly +1 bounded increments; Admin delete)
+    // All-Time Partnerships Vault Live Fan Votes (Public read; strictly +1 bounded increments; Moderator delete)
     match /partnershipVotes/{partnershipId} {
       allow get: if isValidPartnershipId(partnershipId);
       allow list: if true;
@@ -1496,10 +1703,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
-      allow delete: if isAdmin() && isValidPartnershipId(partnershipId);
+      allow delete: if hasPerm('moderate_community') && isValidPartnershipId(partnershipId);
     }
 
-    // Global Arcade Leaderboard (Public read; strictly bounded create-only; immutable; Admin delete)
+    // Global Arcade Leaderboard (Public read; strictly bounded create-only; immutable; Moderator delete)
     match /arcadeScores/{entryId} {
       allow get: if isValidArcadeEntryId(entryId);
       allow list: if true;
@@ -1509,10 +1716,10 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if false;
-      allow delete: if isAdmin() && isValidArcadeEntryId(entryId);
+      allow delete: if hasPerm('moderate_community') && isValidArcadeEntryId(entryId);
     }
 
-    // Centuries & Five-Wicket Hauls Registry Live Fan Votes (Public read; strictly +1 bounded increments; Admin delete)
+    // Centuries & Five-Wicket Hauls Registry Live Fan Votes (Public read; strictly +1 bounded increments; Moderator delete)
     match /honorVotes/{honorId} {
       allow get: if isValidHonorId(honorId);
       allow list: if true;
@@ -1527,10 +1734,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
-      allow delete: if isAdmin() && isValidHonorId(honorId);
+      allow delete: if hasPerm('moderate_community') && isValidHonorId(honorId);
     }
 
-    // Tigresses Women's Cricket Hub Live Fan Votes (Public read; strictly +1 bounded increments; Admin delete)
+    // Tigresses Women's Cricket Hub Live Fan Votes (Public read; strictly +1 bounded increments; Moderator delete)
     match /tigressVotes/{nomineeId} {
       allow get: if isValidTigressVoteId(nomineeId);
       allow list: if true;
@@ -1545,10 +1752,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
-      allow delete: if isAdmin() && isValidTigressVoteId(nomineeId);
+      allow delete: if hasPerm('moderate_community') && isValidTigressVoteId(nomineeId);
     }
 
-    // Hat-Tricks & Last-Over Thrillers Vault Live Fan Votes (Public read; strictly +1 bounded increments; Admin delete)
+    // Hat-Tricks & Last-Over Thrillers Vault Live Fan Votes (Public read; strictly +1 bounded increments; Moderator delete)
     match /thrillerVotes/{thrillerId} {
       allow get: if isValidThrillerId(thrillerId);
       allow list: if true;
@@ -1563,10 +1770,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
-      allow delete: if isAdmin() && isValidThrillerId(thrillerId);
+      allow delete: if hasPerm('moderate_community') && isValidThrillerId(thrillerId);
     }
 
-    // Iconic Jerseys & Kit Evolution Archive Live Fan Votes (Public read; strictly +1 bounded increments; Admin delete)
+    // Iconic Jerseys & Kit Evolution Archive Live Fan Votes (Public read; strictly +1 bounded increments; Moderator delete)
     match /jerseyVotes/{jerseyId} {
       allow get: if isValidJerseyId(jerseyId);
       allow list: if true;
@@ -1581,10 +1788,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
-      allow delete: if isAdmin() && isValidJerseyId(jerseyId);
+      allow delete: if hasPerm('moderate_community') && isValidJerseyId(jerseyId);
     }
 
-    // Historic Series & Trophy Cabinet Vault Live Fan Votes (Public read; strictly +1 bounded increments; Admin delete)
+    // Historic Series & Trophy Cabinet Vault Live Fan Votes (Public read; strictly +1 bounded increments; Moderator delete)
     match /trophyVotes/{trophyId} {
       allow get: if isValidTrophyId(trophyId);
       allow list: if true;
@@ -1599,20 +1806,20 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
-      allow delete: if isAdmin() && isValidTrophyId(trophyId);
+      allow delete: if hasPerm('moderate_community') && isValidTrophyId(trophyId);
     }
 
-    // Upcoming Bangladesh International Fixtures (Public read; strictly Admin create/update/delete)
+    // Upcoming Bangladesh International Fixtures (Public read; strictly fixtures-authorized create/update/delete)
     match /fixtures/{fixtureId} {
       allow get: if isValidFixtureId(fixtureId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if hasPerm('manage_fixtures')
         && isValidFixtureId(fixtureId)
         && isValidFixture(incoming())
         && incoming().id == fixtureId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasPerm('manage_fixtures')
         && isValidFixtureId(fixtureId)
         && isValidFixture(incoming())
         && incoming().id == existing().id
@@ -1625,20 +1832,20 @@ service cloud.firestore {
           'venueLink', 'pitchNoteEn', 'pitchNoteBn', 'h2hSummaryEn', 'h2hSummaryBn',
           'spotlightPlayerIds', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidFixtureId(fixtureId);
+      allow delete: if hasPerm('manage_fixtures') && isValidFixtureId(fixtureId);
     }
 
-    // Trophy Cabinet & Banglawash Sweeps Vault (Public read; strictly Admin create/update/delete)
+    // Trophy Cabinet & Banglawash Sweeps Vault (Public read; strictly vault-authorized create/update/delete)
     match /trophies/{trophyId} {
       allow get: if isValidTrophyId(trophyId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if hasPerm('manage_vault')
         && isValidTrophyId(trophyId)
         && isValidTrophy(incoming())
         && incoming().id == trophyId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasPerm('manage_vault')
         && isValidTrophyId(trophyId)
         && isValidTrophy(incoming())
         && incoming().id == existing().id
@@ -1652,20 +1859,20 @@ service cloud.firestore {
           'summaryEn', 'summaryBn', 'highlightEn', 'highlightBn',
           'matchId', 'matchLabelEn', 'matchLabelBn', 'featured', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidTrophyId(trophyId);
+      allow delete: if hasPerm('manage_vault') && isValidTrophyId(trophyId);
     }
 
-    // Historic Match Scorecards Vault (Public read; strictly Admin create/update/delete)
+    // Historic Match Scorecards Vault (Public read; strictly vault-authorized create/update/delete)
     match /historicMatches/{matchId} {
       allow get: if isValidHistoricMatchId(matchId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if hasPerm('manage_vault')
         && isValidHistoricMatchId(matchId)
         && isValidHistoricMatch(incoming())
         && incoming().id == matchId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasPerm('manage_vault')
         && isValidHistoricMatchId(matchId)
         && isValidHistoricMatch(incoming())
         && incoming().id == existing().id
@@ -1681,20 +1888,20 @@ service cloud.firestore {
           'turningPointEn', 'turningPointBn', 'legacyEn', 'legacyBn',
           'innings', 'linkedPlayerIds', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidHistoricMatchId(matchId);
+      allow delete: if hasPerm('manage_vault') && isValidHistoricMatchId(matchId);
     }
 
-    // Debate Arena Prompts Vault (Public read; strictly Admin create/update/delete)
+    // Debate Arena Prompts Vault (Public read; strictly vault-authorized create/update/delete)
     match /debates/{debateId} {
       allow get: if isValidDebateId(debateId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if (hasPerm('manage_vault') || hasPerm('moderate_community'))
         && isValidDebateId(debateId)
         && isValidDebate(incoming())
         && incoming().id == debateId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasPerm('manage_vault') || hasPerm('moderate_community'))
         && isValidDebateId(debateId)
         && isValidDebate(incoming())
         && incoming().id == existing().id
@@ -1704,7 +1911,33 @@ service cloud.firestore {
           'category', 'titleEn', 'titleBn', 'questionEn', 'questionBn',
           'featured', 'sideA', 'sideB', 'exploreLink', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidDebateId(debateId);
+      allow delete: if (hasPerm('manage_vault') || hasPerm('moderate_community')) && isValidDebateId(debateId);
+    }
+
+    // Immutable Admin Activity Audit Logs (Auditor read; any verified admin create-only; updates and deletes strictly denied)
+    match /adminAuditLogs/{logId} {
+      allow get: if hasPerm('view_audit_logs') && isValidId(logId);
+      allow list: if hasPerm('view_audit_logs');
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Immutable Security Alert Delivery Logs (Security admin read; verified admin create-only; updates and deletes strictly denied)
+    match /securityAlertDeliveries/{deliveryId} {
+      allow get: if hasPerm('manage_rbac') && isValidId(deliveryId);
+      allow list: if hasPerm('manage_rbac');
+      allow create: if isAdmin()
+        && isValidId(deliveryId)
+        && isValidSecurityAlertDelivery(incoming())
+        && incoming().id == deliveryId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }

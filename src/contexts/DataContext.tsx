@@ -14,12 +14,24 @@ import {
   BangladeshFixture,
   UPCOMING_BANGLADESH_FIXTURES,
 } from '../data/fixturesSchedule';
+import { TROPHY_ENTRIES, TrophyEntry } from '../data/trophyCabinet';
+import { HISTORIC_MATCHES, HistoricMatch } from '../data/historicMatches';
+import { CRICKET_DEBATES, CricketDebate } from '../data/debateArena';
 import playersJson from '../data/players.json';
 import captainsJson from '../data/captains.json';
 import erasJson from '../data/eras.json';
 import milestonesJson from '../data/milestones.json';
 
 const CACHE_STORAGE_KEY = 'cricketer_bd_catalog_v1';
+
+function mergeById<T extends { id: string }>(defaults: T[], overrides?: T[]): T[] {
+  if (!Array.isArray(overrides) || overrides.length === 0) return defaults;
+  const overrideMap = new Map(overrides.map((item) => [item.id, item]));
+  const merged = defaults.map((item) => overrideMap.get(item.id) ?? item);
+  const defaultIds = new Set(defaults.map((item) => item.id));
+  const extras = overrides.filter((item) => !defaultIds.has(item.id));
+  return [...extras, ...merged];
+}
 
 interface CachedCatalog {
   version: number;
@@ -30,6 +42,9 @@ interface CachedCatalog {
   milestones: MilestoneRecord[];
   tournaments?: TournamentCampaign[];
   fixtures?: BangladeshFixture[];
+  trophies?: TrophyEntry[];
+  historicMatches?: HistoricMatch[];
+  debates?: CricketDebate[];
   quizQuestions: QuizQuestionItem[];
 }
 
@@ -43,6 +58,12 @@ interface DataContextValue {
   tournamentsLiveCount: number;
   fixtures: BangladeshFixture[];
   fixturesLiveCount: number;
+  trophies: TrophyEntry[];
+  trophyLiveIds: string[];
+  historicMatches: HistoricMatch[];
+  historicMatchLiveIds: string[];
+  debates: CricketDebate[];
+  debateLiveIds: string[];
   quizQuestions: QuizQuestionItem[];
   loading: boolean;
   dataSource: 'static-fallback' | 'firestore-live' | 'firestore-cache';
@@ -106,6 +127,24 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [fixturesLiveCount, setFixturesLiveCount] = useState<number>(
     initialCache?.fixtures?.length ?? 0
   );
+  const [trophies, setTrophies] = useState<TrophyEntry[]>(() =>
+    mergeById(TROPHY_ENTRIES, initialCache?.trophies)
+  );
+  const [trophyLiveIds, setTrophyLiveIds] = useState<string[]>(
+    () => (initialCache?.trophies || []).map((t) => t.id)
+  );
+  const [historicMatches, setHistoricMatches] = useState<HistoricMatch[]>(() =>
+    mergeById(HISTORIC_MATCHES, initialCache?.historicMatches)
+  );
+  const [historicMatchLiveIds, setHistoricMatchLiveIds] = useState<string[]>(
+    () => (initialCache?.historicMatches || []).map((m) => m.id)
+  );
+  const [debates, setDebates] = useState<CricketDebate[]>(() =>
+    mergeById(CRICKET_DEBATES, initialCache?.debates)
+  );
+  const [debateLiveIds, setDebateLiveIds] = useState<string[]>(
+    () => (initialCache?.debates || []).map((d) => d.id)
+  );
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionItem[]>(
     initialCache?.quizQuestions?.length ? initialCache.quizQuestions : DEFAULT_QUIZ_QUESTIONS
   );
@@ -131,6 +170,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         milestones: MilestoneRecord[];
         tournaments?: TournamentCampaign[];
         fixtures?: BangladeshFixture[];
+        trophies?: TrophyEntry[];
+        historicMatches?: HistoricMatch[];
+        debates?: CricketDebate[];
         quizQuestions: QuizQuestionItem[];
       },
       source: 'static-fallback' | 'firestore-live' | 'firestore-cache',
@@ -152,6 +194,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                 new Date(a.startTimeIso).getTime() - new Date(b.startTimeIso).getTime()
             )
           : UPCOMING_BANGLADESH_FIXTURES;
+      const rawTrophies = Array.isArray(next.trophies) ? next.trophies : [];
+      const rawMatches = Array.isArray(next.historicMatches) ? next.historicMatches : [];
+      const rawDebates = Array.isArray(next.debates) ? next.debates : [];
       const qList = next.quizQuestions.length > 0 ? next.quizQuestions : DEFAULT_QUIZ_QUESTIONS;
 
       setPlayersCache(publishedPList);
@@ -164,6 +209,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setTournamentsLiveCount(rawTList.length);
       setFixtures(fList);
       setFixturesLiveCount(rawFList.length);
+      setTrophies(mergeById(TROPHY_ENTRIES, rawTrophies));
+      setTrophyLiveIds(rawTrophies.map((t) => t.id));
+      setHistoricMatches(mergeById(HISTORIC_MATCHES, rawMatches));
+      setHistoricMatchLiveIds(rawMatches.map((m) => m.id));
+      setDebates(mergeById(CRICKET_DEBATES, rawDebates));
+      setDebateLiveIds(rawDebates.map((d) => d.id));
       setQuizQuestions(qList);
       setDataSource(next.players.length > 0 ? source : 'static-fallback');
       setCatalogVersion(version);
@@ -202,6 +253,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               milestones: fallbackMilestones,
               tournaments: [],
               fixtures: [],
+              trophies: [],
+              historicMatches: [],
+              debates: [],
               quizQuestions: DEFAULT_QUIZ_QUESTIONS,
             },
             'static-fallback',
@@ -270,6 +324,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         tournamentsLiveCount,
         fixtures,
         fixturesLiveCount,
+        trophies,
+        trophyLiveIds,
+        historicMatches,
+        historicMatchLiveIds,
+        debates,
+        debateLiveIds,
         quizQuestions,
         loading,
         dataSource,

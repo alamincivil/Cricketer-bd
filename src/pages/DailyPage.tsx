@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   BarChart3,
@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import SEOHead from '../components/SEOHead';
 import GuessTheTigerGame from '../components/GuessTheTigerGame';
+import DailyStreakLoopCard from '../components/DailyStreakLoopCard';
+import FriendChallengeBanner from '../components/FriendChallengeBanner';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatDecimal, formatNumber } from '../i18n/translations';
 import {
@@ -36,14 +38,32 @@ import {
   DailyCommunityStats,
   fetchDailyCommunityStats,
 } from '../services/dailyChallengeStats';
+import {
+  FriendChallengePayload,
+  decodeChallengePayload,
+} from '../utils/challengeLinks';
+import { useFanSync } from '../contexts/FanSyncContext';
 
 export default function DailyPage() {
   const { lang } = useLanguage();
+  const { passport } = useFanSync();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getGameSoundEnabled());
   const [store, setStore] = useState<GuessTigerStore>(() => loadGuessTigerStore());
   const [communityStats, setCommunityStats] = useState<DailyCommunityStats | null>(null);
   const [loadingCommunity, setLoadingCommunity] = useState(true);
   const [countdown, setCountdown] = useState(() => getNextDailyCountdown());
+
+  const incomingChallenge = useMemo(() => {
+    const decoded = decodeChallengePayload(searchParams.get('ch'));
+    return decoded && decoded.game === 'daily' ? decoded : null;
+  }, [searchParams]);
+
+  const handleDismissChallenge = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('ch');
+    setSearchParams(next, { replace: true });
+  };
 
   const todayKey = useMemo(() => getLocalDateKey(), []);
   const puzzleNumber = useMemo(() => getDailyPuzzleNumber(todayKey), [todayKey]);
@@ -247,7 +267,36 @@ export default function DailyPage() {
       </section>
 
       {/* Main Content */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-10">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-8">
+        {incomingChallenge && (
+          <FriendChallengeBanner
+            challenge={incomingChallenge}
+            playerResult={
+              todayStatus !== 'playing'
+                ? { score: todayAttempts, won: todayStatus === 'won' }
+                : null
+            }
+            rematchPayload={
+              todayStatus !== 'playing'
+                ? ({
+                    v: 1,
+                    game: 'daily',
+                    from:
+                      passport.fanName && passport.fanName !== 'Tiger Fan'
+                        ? passport.fanName
+                        : lang === 'bn'
+                          ? 'টাইগার ফ্যান'
+                          : 'Tiger Fan',
+                    score: todayAttempts,
+                    won: todayStatus === 'won',
+                    puzzle: puzzleNumber,
+                  } as FriendChallengePayload)
+                : null
+            }
+            onDismiss={handleDismissChallenge}
+          />
+        )}
+
         {/* Core Daily Mystery Tiger Wordle Grid */}
         <GuessTheTigerGame
           soundEnabled={soundEnabled}
@@ -256,6 +305,9 @@ export default function DailyPage() {
           onDailyStoreChange={setStore}
           onDailyCommunityStatsUpdate={setCommunityStats}
         />
+
+        {/* Unified 3-Mission Daily Streak Loop & Streak Shield */}
+        <DailyStreakLoopCard />
 
         {/* Streak Calendar + Live Firestore Community Stats */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

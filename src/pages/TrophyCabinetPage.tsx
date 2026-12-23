@@ -23,10 +23,6 @@ import SEOHead from '../components/SEOHead';
 import TrophySvg from '../components/TrophySvg';
 import StatCardModal from '../components/StatCardModal';
 import {
-  BANGLAWASH_NOMINEES,
-  GREATEST_TROPHY_NOMINEES,
-  TROPHY_BY_ID,
-  TROPHY_ENTRIES,
   TrophyCategory,
   TrophyEntry,
   TrophyPollGroup,
@@ -75,9 +71,18 @@ const SHELF_ORDER: TrophyCategory[] = ['global-titles', 'banglawash', 'test-wins
 
 export default function TrophyCabinetPage() {
   const { lang } = useLanguage();
-  const { players } = useData();
+  const { players, trophies } = useData();
   const location = useLocation();
 
+  const trophyById = useMemo(() => new Map(trophies.map((t) => [t.id, t])), [trophies]);
+  const greatestTrophyNominees = useMemo(
+    () => trophies.filter((t) => t.pollGroup === 'trophy'),
+    [trophies]
+  );
+  const banglawashNominees = useMemo(
+    () => trophies.filter((t) => t.pollGroup === 'banglawash'),
+    [trophies]
+  );
   const playerIdsSet = useMemo(() => new Set(players.map((p) => p.id)), [players]);
 
   const [category, setCategory] = useState<'all' | TrophyCategory>('all');
@@ -112,8 +117,8 @@ export default function TrophyCabinetPage() {
   // Scroll to deep-linked #trophy-id if present
   useEffect(() => {
     const hash = location.hash.replace('#', '');
-    if (hash && TROPHY_BY_ID.has(hash)) {
-      const target = TROPHY_BY_ID.get(hash);
+    if (hash && trophyById.has(hash)) {
+      const target = trophyById.get(hash);
       if (target) setCategory('all');
       const timer = window.setTimeout(() => {
         const el = document.getElementById(hash);
@@ -122,7 +127,7 @@ export default function TrophyCabinetPage() {
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [location.hash]);
+  }, [location.hash, trophyById]);
 
   // Body scroll lock & Escape handler for inspect modal
   useEffect(() => {
@@ -142,9 +147,9 @@ export default function TrophyCabinetPage() {
   const spotlightTrophies = useMemo(
     () =>
       ['1997-icc-trophy', '2020-u19-world-cup', '2018-womens-asia-cup']
-        .map((id) => TROPHY_BY_ID.get(id))
+        .map((id) => trophyById.get(id))
         .filter((item): item is TrophyEntry => Boolean(item)),
-    []
+    [trophyById]
   );
 
   const totalVotes = useMemo(
@@ -154,16 +159,16 @@ export default function TrophyCabinetPage() {
 
   const categoryCounts = useMemo(() => {
     const counts: Record<'all' | TrophyCategory, number> = {
-      all: TROPHY_ENTRIES.length,
+      all: trophies.length,
       'global-titles': 0,
       banglawash: 0,
       'test-wins': 0,
     };
-    for (const item of TROPHY_ENTRIES) {
+    for (const item of trophies) {
       counts[item.category]++;
     }
     return counts;
-  }, []);
+  }, [trophies]);
 
   const shelvesToRender = useMemo(() => {
     if (category === 'all') return SHELF_ORDER;
@@ -399,7 +404,7 @@ export default function TrophyCabinetPage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
                 {[
                   {
-                    value: formatNumber(TROPHY_ENTRIES.length, lang),
+                    value: formatNumber(trophies.length, lang),
                     labelEn: 'Displayed Honors',
                     labelBn: 'মোট ট্রফি ও সিরিজ',
                   },
@@ -497,7 +502,7 @@ export default function TrophyCabinetPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {renderPollCard(
               'trophy',
-              GREATEST_TROPHY_NOMINEES,
+              greatestTrophyNominees,
               'Greatest Trophy & Historic Win',
               'সর্বকালের সেরা ট্রফি ও ঐতিহাসিক জয়',
               'Which landmark silverware or historic victory stands tallest?',
@@ -508,7 +513,7 @@ export default function TrophyCabinetPage() {
             )}
             {renderPollCard(
               'banglawash',
-              BANGLAWASH_NOMINEES,
+              banglawashNominees,
               'Greatest Banglawash & Series Sweep',
               'সেরা বাংলাওয়াশ ও সিরিজ জয়',
               'Pick the bilateral sweep or series victory that made fans proudest.',
@@ -552,7 +557,7 @@ export default function TrophyCabinetPage() {
           <div className="space-y-14">
             {shelvesToRender.map((shelfKey) => {
               const meta = SHELF_META[shelfKey];
-              const shelfItems = TROPHY_ENTRIES.filter((t) => t.category === shelfKey);
+              const shelfItems = trophies.filter((t) => t.category === shelfKey);
 
               return (
                 <div key={shelfKey} className="space-y-5">

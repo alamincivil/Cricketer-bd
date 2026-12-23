@@ -89,7 +89,32 @@ export const AdminMilestonesPage = lazyWithRetry(() => import('../pages/admin/Ad
 export const AdminTournamentsPage = lazyWithRetry(() => import('../pages/admin/AdminTournamentsPage'));
 export const AdminFixturesPage = lazyWithRetry(() => import('../pages/admin/AdminFixturesPage'));
 export const AdminCommunityPage = lazyWithRetry(() => import('../pages/admin/AdminCommunityPage'));
+export const AdminVaultPage = lazyWithRetry(() => import('../pages/admin/AdminVaultPage'));
 export const AdminErasPage = lazyWithRetry(() => import('../pages/admin/AdminErasPage'));
 export const AdminQuizPage = lazyWithRetry(() => import('../pages/admin/AdminQuizPage'));
 export const AdminCorrectionsPage = lazyWithRetry(() => import('../pages/admin/AdminCorrectionsPage'));
 export const AdminSettingsPage = lazyWithRetry(() => import('../pages/admin/AdminSettingsPage'));
+
+const PREFETCHERS: Record<string, () => Promise<unknown>> = {
+  '/': () => import('../pages/HomePage'),
+  '/players': () => import('../pages/PlayersPage'),
+  '/fixtures': () => import('../pages/FixturesPage'),
+  '/games': () => import('../pages/GamesPage'),
+  '/daily': () => import('../pages/DailyPage'),
+  '/quiz': () => import('../pages/QuizPage'),
+  '/fanzone': () => import('../pages/FanZonePage'),
+  '/compare': () => import('../pages/ComparisonPage'),
+};
+
+const prefetchedPaths = new Set<string>();
+
+export function prefetchRoute(path: string): void {
+  const basePath = path.split('#')[0].split('?')[0] || '/';
+  if (prefetchedPaths.has(basePath)) return;
+  const loader = PREFETCHERS[basePath];
+  if (!loader) return;
+  prefetchedPaths.add(basePath);
+  void loader().catch(() => {
+    prefetchedPaths.delete(basePath);
+  });
+}

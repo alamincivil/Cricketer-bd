@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   MessageSquare,
   RefreshCw,
@@ -69,10 +69,20 @@ function formatCreatedAt(ts?: CorrectionRecord['createdAt']): string {
 }
 
 export default function AdminCorrectionsPage() {
+  const [searchParams] = useSearchParams();
+  const initialStatusParam = searchParams.get('status');
+  const validInitialStatus: 'all' | CorrectionStatus =
+    initialStatusParam === 'pending' ||
+    initialStatusParam === 'reviewed' ||
+    initialStatusParam === 'resolved' ||
+    initialStatusParam === 'dismissed'
+      ? initialStatusParam
+      : 'all';
+
   const [items, setItems] = useState<CorrectionRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | CorrectionStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | CorrectionStatus>(validInitialStatus);
   const [search, setSearch] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);

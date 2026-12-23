@@ -7,6 +7,7 @@ import {
   query,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { logAdminAction } from './auditLog';
 import { TROPHY_BY_ID } from '../data/trophyCabinet';
 import { JERSEY_BY_ID } from '../data/jerseys';
 import { THRILLER_VAULT } from '../data/thrillers';
@@ -412,6 +413,13 @@ export async function deleteCommunityDocument(
   const path = `${collectionName}/${docId}`;
   try {
     await deleteDoc(doc(db, collectionName, docId));
+    void logAdminAction({
+      action: 'moderate',
+      resourceType: 'community',
+      resourceId: docId,
+      resourceLabel: collectionName,
+      summary: `Moderated/deleted entry "${docId}" from ${collectionName}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

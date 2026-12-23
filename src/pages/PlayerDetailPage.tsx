@@ -25,6 +25,7 @@ import {
 import PlayerAvatar from '../components/PlayerAvatar';
 import PlayerStatsTable from '../components/PlayerStatsTable';
 import PlayerCareerCharts from '../components/PlayerCareerCharts';
+import PlayerCareerTimeline from '../components/PlayerCareerTimeline';
 import PlayerCaptaincySection from '../components/PlayerCaptaincySection';
 import PlayerMilestonesSection from '../components/PlayerMilestonesSection';
 import PlayerHistoricMatchesSection from '../components/PlayerHistoricMatchesSection';
@@ -566,6 +567,14 @@ export default function PlayerDetailPage() {
 
               {/* Visual Career Charts (Format Breakdown & Impact Radar) */}
               <PlayerCareerCharts player={player} />
+
+              {/* Chronological Career Form & Milestone Timeline */}
+              <PlayerCareerTimeline
+                player={player}
+                officialCaps={officialCaps}
+                captaincy={playerCaptaincy}
+                milestones={playerMilestones}
+              />
 
               {/* Captaincy Record (automatically populated from captains.json / live catalog) */}
               <PlayerCaptaincySection records={playerCaptaincy} />

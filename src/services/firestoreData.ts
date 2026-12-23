@@ -16,6 +16,22 @@ import {
   increment,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { logAdminAction } from './auditLog';
+import {
+  AdminPermission,
+  AdminRole,
+  PERMISSION_META_MAP,
+  ROLE_DEFAULT_PERMISSIONS,
+  diffPermissions,
+  getEffectivePermissions,
+  isValidAdminRole,
+  normalizePermissions,
+} from '../utils/rbac';
+import {
+  DEFAULT_IP_WHITELIST_POLICY,
+  IpWhitelistPolicy,
+  sanitizeIpWhitelistPolicy,
+} from '../utils/ipWhitelist';
 import { FormatStats, Player, PlayerDivision, StatsSummary } from '../types/player';
 import { QuizCategory, QUIZ_CATEGORIES, QuizQuestionItem, DEFAULT_QUIZ_QUESTIONS } from '../data/defaultQuiz';
 import { TOURNAMENT_CAMPAIGNS, TournamentCampaign } from '../data/tournaments';
@@ -23,6 +39,9 @@ import {
   BangladeshFixture,
   UPCOMING_BANGLADESH_FIXTURES,
 } from '../data/fixturesSchedule';
+import { TrophyEntry } from '../data/trophyCabinet';
+import { HistoricMatch } from '../data/historicMatches';
+import { CricketDebate, DebateSide } from '../data/debateArena';
 import { compareBestBowling, compareHighScores } from './players';
 import { sanitizeSafeHttpUrlList, validateSafeImageUrl } from '../utils/mediaValidation';
 import playersJson from '../data/players.json';
@@ -68,7 +87,10 @@ export interface AdminUserRecord {
   uid: string;
   email: string;
   displayName?: string;
-  role: 'super_admin' | 'editor';
+  role: AdminRole;
+  permissions?: AdminPermission[];
+  createdAt?: Timestamp | Date | null;
+  updatedAt?: Timestamp | Date | null;
 }
 
 export interface CatalogMetaRecord {
@@ -267,6 +289,9 @@ export async function fetchAllFirestoreCollections(): Promise<{
   milestones: MilestoneRecord[];
   tournaments: TournamentCampaign[];
   fixtures: BangladeshFixture[];
+  trophies: TrophyEntry[];
+  historicMatches: HistoricMatch[];
+  debates: CricketDebate[];
   quizQuestions: QuizQuestionItem[];
 }> {
   try {
@@ -277,6 +302,9 @@ export async function fetchAllFirestoreCollections(): Promise<{
       milestonesSnap,
       tournamentsSnap,
       fixturesSnap,
+      trophiesSnap,
+      historicMatchesSnap,
+      debatesSnap,
       quizSnap,
     ] = await Promise.all([
       getDocs(query(collection(db, 'players'), limit(500))),
@@ -285,6 +313,9 @@ export async function fetchAllFirestoreCollections(): Promise<{
       getDocs(query(collection(db, 'milestones'), limit(200))),
       getDocs(query(collection(db, 'tournaments'), limit(150))),
       getDocs(query(collection(db, 'fixtures'), limit(100))),
+      getDocs(query(collection(db, 'trophies'), limit(100))),
+      getDocs(query(collection(db, 'historicMatches'), limit(100))),
+      getDocs(query(collection(db, 'debates'), limit(100))),
       getDocs(query(collection(db, 'quizQuestions'), limit(200))),
     ]);
 
@@ -298,10 +329,36 @@ export async function fetchAllFirestoreCollections(): Promise<{
       milestones: milestonesSnap.docs.map((d) => d.data() as MilestoneRecord),
       tournaments: tournamentsSnap.docs.map((d) => d.data() as TournamentCampaign),
       fixtures: fixturesSnap.docs.map((d) => d.data() as BangladeshFixture),
+      trophies: trophiesSnap.docs.map((d) => d.data() as TrophyEntry),
+      historicMatches: historicMatchesSnap.docs.map((d) => d.data() as HistoricMatch),
+      debates: debatesSnap.docs.map((d) => d.data() as CricketDebate),
       quizQuestions: quizSnap.docs.map((d) => d.data() as QuizQuestionItem),
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'catalog');
+  }
+}
+
+export async function setPlayerFeatured(
+  playerId: string,
+  featured: boolean
+): Promise<void> {
+  const cleanId = sanitizeSlugId(playerId);
+  const path = `players/${cleanId}`;
+  try {
+    await updateDoc(doc(db, 'players', cleanId), {
+      featured,
+      updatedAt: serverTimestamp(),
+    });
+    await bumpCatalogVersion();
+    void logAdminAction({
+      action: featured ? 'pin' : 'unpin',
+      resourceType: 'player',
+      resourceId: cleanId,
+      summary: `${featured ? 'Pinned' : 'Unpinned'} player ${cleanId} on Home Spotlight`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -360,6 +417,13 @@ export async function savePlayer(player: Player, isNew: boolean): Promise<void> 
       }
     }
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'player',
+      resourceId: playerId,
+      resourceLabel: player.knownAs || player.fullName,
+      summary: `${isNew ? 'Created' : 'Updated'} player profile: ${player.knownAs || player.fullName}`,
+    });
   } catch (err) {
     handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
   }
@@ -503,6 +567,12 @@ export async function removePlayer(playerId: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'players', playerId));
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'player',
+      resourceId: playerId,
+      summary: `Deleted player profile ${playerId}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -766,6 +836,13 @@ export async function saveCaptain(captain: CaptainRecord, existingDocId?: string
       });
     }
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: existingDocId ? 'update' : 'create',
+      resourceType: 'captain',
+      resourceId: docId,
+      resourceLabel: `${captain.name} (${captain.format})`,
+      summary: `${existingDocId ? 'Updated' : 'Saved'} captain record: ${captain.name} (${captain.format})`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -776,6 +853,12 @@ export async function removeCaptain(docId: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'captains', docId));
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'captain',
+      resourceId: docId,
+      summary: `Deleted captain record ${docId}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -821,6 +904,13 @@ export async function saveEra(era: EraRecord): Promise<void> {
       await updateDoc(ref, updatePayload as Record<string, never>);
     }
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'update',
+      resourceType: 'era',
+      resourceId: slug,
+      resourceLabel: era.title,
+      summary: `Saved era story: ${era.title}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -873,6 +963,13 @@ export async function saveMilestone(milestone: MilestoneRecord, isNew: boolean):
       await updateDoc(ref, updatePayload as Record<string, never>);
     }
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'milestone',
+      resourceId: id,
+      resourceLabel: milestone.title,
+      summary: `${isNew ? 'Created' : 'Updated'} milestone: ${milestone.title}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -883,6 +980,12 @@ export async function removeMilestone(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'milestones', id));
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'milestone',
+      resourceId: id,
+      summary: `Deleted milestone ${id}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -987,6 +1090,13 @@ export async function saveTournament(
       await updateDoc(ref, mutable as Record<string, never>);
     }
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'tournament',
+      resourceId: id,
+      resourceLabel: campaign.titleEn,
+      summary: `${isNew ? 'Created' : 'Updated'} tournament campaign: ${campaign.titleEn}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -998,6 +1108,12 @@ export async function removeTournament(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'tournaments', cleanId));
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'tournament',
+      resourceId: cleanId,
+      summary: `Deleted tournament campaign ${cleanId}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1134,6 +1250,13 @@ export async function saveFixture(
       await updateDoc(ref, mutable as Record<string, never>);
     }
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'fixture',
+      resourceId: id,
+      resourceLabel: fixture.matchLabelEn,
+      summary: `${isNew ? 'Created' : 'Updated'} fixture: ${fixture.matchLabelEn}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -1145,6 +1268,12 @@ export async function removeFixture(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'fixtures', cleanId));
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'fixture',
+      resourceId: cleanId,
+      summary: `Deleted fixture ${cleanId}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1412,6 +1541,12 @@ export async function saveQuizQuestion(qItem: QuizQuestionItem, isNew: boolean):
       await updateDoc(ref, updatePayload as Record<string, never>);
     }
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'quiz',
+      resourceId: qItem.id,
+      summary: `${isNew ? 'Added' : 'Updated'} quiz question: ${qItem.question.slice(0, 90)}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -1422,6 +1557,12 @@ export async function removeQuizQuestion(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'quizQuestions', id));
     await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'quiz',
+      resourceId: id,
+      summary: `Deleted quiz question ${id}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1434,46 +1575,327 @@ export async function fetchAdmins(): Promise<AdminUserRecord[]> {
   const path = 'admins';
   try {
     const snap = await getDocs(query(collection(db, path), limit(50)));
-    return snap.docs.map((d) => d.data() as AdminUserRecord);
+    return snap.docs.map((d) => {
+      const raw = d.data() as Partial<AdminUserRecord>;
+      const role: AdminRole = isValidAdminRole(raw.role) ? raw.role : 'editor';
+      return {
+        uid: typeof raw.uid === 'string' && raw.uid ? raw.uid : d.id,
+        email: typeof raw.email === 'string' ? raw.email : '',
+        displayName: typeof raw.displayName === 'string' ? raw.displayName : '',
+        role,
+        ...(Array.isArray(raw.permissions)
+          ? { permissions: normalizePermissions(raw.permissions) }
+          : {}),
+        createdAt: raw.createdAt ?? null,
+        updatedAt: raw.updatedAt ?? null,
+      };
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
 }
 
+const VALID_UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+
 export async function saveAdminUser(adminUser: AdminUserRecord): Promise<void> {
   const uid = adminUser.uid.trim();
+  const email = adminUser.email.trim().toLowerCase().slice(0, 200);
+  const displayName = (adminUser.displayName || '').trim().slice(0, 120);
+
+  if (!VALID_UID_PATTERN.test(uid)) {
+    throw new Error('Firebase User UID must be 1–128 characters using letters, numbers, hyphens, or underscores.');
+  }
+  if (email.length < 3 || !email.includes('@') || !email.includes('.')) {
+    throw new Error('A valid Google email address is required.');
+  }
+  if (!isValidAdminRole(adminUser.role)) {
+    throw new Error('Invalid administrator role selected.');
+  }
+
+  const normalizedPerms =
+    adminUser.role === 'super_admin'
+      ? [...ROLE_DEFAULT_PERMISSIONS.super_admin]
+      : Array.isArray(adminUser.permissions)
+        ? normalizePermissions(adminUser.permissions)
+        : [...ROLE_DEFAULT_PERMISSIONS[adminUser.role]];
+
   const path = `admins/${uid}`;
   const ref = doc(db, 'admins', uid);
   try {
     const snap = await getDoc(ref);
-    if (!snap.exists()) {
+    const exists = snap.exists();
+    const prevData = exists ? (snap.data() as Partial<AdminUserRecord>) : null;
+
+    if (!exists) {
       await setDoc(ref, {
         uid,
-        email: adminUser.email.trim().toLowerCase().slice(0, 200),
-        displayName: (adminUser.displayName || '').trim().slice(0, 120),
+        email,
+        displayName,
         role: adminUser.role,
+        permissions: normalizedPerms,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
       await updateDoc(ref, {
-        email: adminUser.email.trim().toLowerCase().slice(0, 200),
-        displayName: (adminUser.displayName || '').trim().slice(0, 120),
+        email,
+        displayName,
         role: adminUser.role,
+        permissions: normalizedPerms,
         updatedAt: serverTimestamp(),
       });
     }
+
+    const detailParts: string[] = [];
+    if (exists && prevData) {
+      const prevRole = isValidAdminRole(prevData.role) ? prevData.role : 'editor';
+      if (prevRole !== adminUser.role) {
+        detailParts.push(`Role: ${prevRole} → ${adminUser.role}`);
+      }
+      const prevPerms = getEffectivePermissions({
+        email: prevData.email,
+        role: prevRole,
+        permissions: prevData.permissions,
+      });
+      const { added, removed } = diffPermissions(prevPerms, normalizedPerms);
+      if (added.length > 0) {
+        detailParts.push(`Granted: ${added.map((k) => PERMISSION_META_MAP[k].label).join(', ')}`);
+      }
+      if (removed.length > 0) {
+        detailParts.push(`Revoked: ${removed.map((k) => PERMISSION_META_MAP[k].label).join(', ')}`);
+      }
+    } else {
+      detailParts.push(
+        `Initial permissions (${normalizedPerms.length}): ${normalizedPerms
+          .map((k) => PERMISSION_META_MAP[k].label)
+          .join(', ')}`
+      );
+    }
+
+    void logAdminAction({
+      action: exists ? 'update' : 'grant_admin',
+      resourceType: 'admin',
+      resourceId: uid,
+      resourceLabel: email,
+      summary: exists
+        ? `Updated RBAC access (${adminUser.role}) for ${email}`
+        : `Granted admin access (${adminUser.role}) to ${email}`,
+      details: detailParts.join(' · ') || `Role ${adminUser.role} with ${normalizedPerms.length} permissions`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
-export async function removeAdminUser(uid: string): Promise<void> {
-  const path = `admins/${uid}`;
+export async function removeAdminUser(uid: string, emailLabel?: string): Promise<void> {
+  const cleanUid = uid.trim();
+  const path = `admins/${cleanUid}`;
   try {
-    await deleteDoc(doc(db, 'admins', uid));
+    await deleteDoc(doc(db, 'admins', cleanUid));
+    void logAdminAction({
+      action: 'revoke_admin',
+      resourceType: 'admin',
+      resourceId: cleanUid,
+      resourceLabel: emailLabel?.trim().toLowerCase() || undefined,
+      summary: emailLabel
+        ? `Revoked admin access for ${emailLabel.trim().toLowerCase()}`
+        : `Revoked admin access for UID ${cleanUid}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export type EditableAdminRole = 'captain' | 'editor' | 'moderator';
+
+export interface RbacPolicyTemplates {
+  captain: AdminPermission[];
+  editor: AdminPermission[];
+  moderator: AdminPermission[];
+}
+
+export interface RbacPolicyRecord extends RbacPolicyTemplates {
+  updatedBy?: string;
+  updatedAt?: Timestamp | Date | null;
+}
+
+const EDITABLE_ROLES: EditableAdminRole[] = ['captain', 'editor', 'moderator'];
+
+export async function fetchRbacPolicy(): Promise<RbacPolicyRecord> {
+  const path = 'meta/rbac';
+  const fallback: RbacPolicyRecord = {
+    captain: [...ROLE_DEFAULT_PERMISSIONS.captain],
+    editor: [...ROLE_DEFAULT_PERMISSIONS.editor],
+    moderator: [...ROLE_DEFAULT_PERMISSIONS.moderator],
+    updatedBy: undefined,
+    updatedAt: null,
+  };
+  try {
+    const snap = await getDoc(doc(db, 'meta', 'rbac'));
+    if (!snap.exists()) return fallback;
+    const raw = snap.data() as Partial<RbacPolicyRecord>;
+    return {
+      captain: Array.isArray(raw.captain) ? normalizePermissions(raw.captain) : [...ROLE_DEFAULT_PERMISSIONS.captain],
+      editor: Array.isArray(raw.editor) ? normalizePermissions(raw.editor) : [...ROLE_DEFAULT_PERMISSIONS.editor],
+      moderator: Array.isArray(raw.moderator) ? normalizePermissions(raw.moderator) : [...ROLE_DEFAULT_PERMISSIONS.moderator],
+      updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : undefined,
+      updatedAt: raw.updatedAt ?? null,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveRbacPolicy(options: {
+  next: RbacPolicyTemplates;
+  previous: RbacPolicyTemplates;
+  syncMembers?: AdminUserRecord[];
+}): Promise<{ syncedCount: number }> {
+  const path = 'meta/rbac';
+  const sanitized: RbacPolicyTemplates = {
+    captain: normalizePermissions(options.next.captain),
+    editor: normalizePermissions(options.next.editor),
+    moderator: normalizePermissions(options.next.moderator),
+  };
+
+  const actorEmail = (auth.currentUser?.email || 'admin').trim().slice(0, 200);
+  const membersToUpdate = (options.syncMembers || []).filter(
+    (m) =>
+      m.role !== 'super_admin' &&
+      m.email.toLowerCase() !== 'alamin.civil01966@gmail.com' &&
+      (m.role === 'captain' || m.role === 'editor' || m.role === 'moderator')
+  );
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'meta', 'rbac'), {
+      captain: sanitized.captain,
+      editor: sanitized.editor,
+      moderator: sanitized.moderator,
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+
+    for (const member of membersToUpdate) {
+      const roleKey = member.role as EditableAdminRole;
+      batch.update(doc(db, 'admins', member.uid), {
+        email: member.email.trim().toLowerCase().slice(0, 200),
+        displayName: (member.displayName || '').trim().slice(0, 120),
+        role: roleKey,
+        permissions: sanitized[roleKey],
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
+    const changeNotes: string[] = [];
+    for (const roleKey of EDITABLE_ROLES) {
+      const { added, removed } = diffPermissions(options.previous[roleKey], sanitized[roleKey]);
+      if (added.length > 0 || removed.length > 0) {
+        const parts: string[] = [];
+        if (added.length > 0) {
+          parts.push(`+${added.map((k) => PERMISSION_META_MAP[k].label).join(', ')}`);
+        }
+        if (removed.length > 0) {
+          parts.push(`−${removed.map((k) => PERMISSION_META_MAP[k].label).join(', ')}`);
+        }
+        changeNotes.push(`${roleKey}: ${parts.join(' ')}`);
+      }
+    }
+    if (membersToUpdate.length > 0) {
+      changeNotes.push(`Synced ${membersToUpdate.length} member(s)`);
+    }
+
+    void logAdminAction({
+      action: 'update',
+      resourceType: 'admin',
+      resourceId: 'rbac-matrix',
+      resourceLabel: 'Role Permission Matrix',
+      summary: `Updated RBAC role permission matrix${membersToUpdate.length > 0 ? ` and synced ${membersToUpdate.length} member(s)` : ''}`,
+      details: changeNotes.join(' · ') || 'Saved role matrix defaults',
+    });
+
+    return { syncedCount: membersToUpdate.length };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchIpWhitelistPolicy(): Promise<IpWhitelistPolicy> {
+  const path = 'meta/ipWhitelist';
+  try {
+    const snap = await getDoc(doc(db, 'meta', 'ipWhitelist'));
+    if (!snap.exists()) {
+      return {
+        ...DEFAULT_IP_WHITELIST_POLICY,
+        enforceForRoles: [...DEFAULT_IP_WHITELIST_POLICY.enforceForRoles],
+        entries: [],
+      };
+    }
+    return sanitizeIpWhitelistPolicy(snap.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveIpWhitelistPolicy(
+  next: IpWhitelistPolicy,
+  previous?: IpWhitelistPolicy
+): Promise<IpWhitelistPolicy> {
+  const path = 'meta/ipWhitelist';
+  const actorEmail = (auth.currentUser?.email || 'admin').trim().slice(0, 200);
+  const sanitized = sanitizeIpWhitelistPolicy({
+    ...next,
+    updatedBy: actorEmail,
+  });
+
+  try {
+    await setDoc(doc(db, 'meta', 'ipWhitelist'), {
+      enabled: sanitized.enabled,
+      allowLocalhost: sanitized.allowLocalhost,
+      enforceForRoles: sanitized.enforceForRoles,
+      entries: sanitized.entries,
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+
+    const changeNotes: string[] = [];
+    if (previous && previous.enabled !== sanitized.enabled) {
+      changeNotes.push(sanitized.enabled ? 'Enforcement enabled' : 'Enforcement paused');
+    }
+    if (previous) {
+      const prevSet = new Set(previous.entries.map((e) => e.cidr));
+      const nextSet = new Set(sanitized.entries.map((e) => e.cidr));
+      const added = sanitized.entries.filter((e) => !prevSet.has(e.cidr)).map((e) => e.cidr);
+      const removed = previous.entries.filter((e) => !nextSet.has(e.cidr)).map((e) => e.cidr);
+      if (added.length > 0) changeNotes.push(`+Added: ${added.join(', ')}`);
+      if (removed.length > 0) changeNotes.push(`−Removed: ${removed.join(', ')}`);
+      if (
+        previous.enforceForRoles.slice().sort().join(',') !==
+        sanitized.enforceForRoles.slice().sort().join(',')
+      ) {
+        changeNotes.push(`Roles: ${sanitized.enforceForRoles.join(', ') || 'none'}`);
+      }
+      if (previous.allowLocalhost !== sanitized.allowLocalhost) {
+        changeNotes.push(
+          sanitized.allowLocalhost ? 'Local/dev access allowed' : 'Local/dev access restricted'
+        );
+      }
+    }
+
+    void logAdminAction({
+      action: 'update',
+      resourceType: 'system',
+      resourceId: 'ip-whitelist',
+      resourceLabel: 'IP Whitelist Policy',
+      summary: `${sanitized.enabled ? 'Saved active' : 'Updated (paused)'} IP whitelist policy (${sanitized.entries.length} rule${sanitized.entries.length === 1 ? '' : 's'})`,
+      details: changeNotes.join(' · ') || 'Updated authorized IP whitelist settings',
+    });
+
+    return sanitized;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
@@ -2149,6 +2571,13 @@ export async function seedFirestoreFromStaticJson(
       plan.tournaments.unchangedCount +
       plan.quiz.unchangedCount;
 
+    void logAdminAction({
+      action: 'sync',
+      resourceType: 'system',
+      summary: `Ran Firestore JSON sync (${mode}): +${created} added, ~${updated} updated, ${unchanged} preserved`,
+      details: `Players: +${plan.players.createCount}/~${plan.players.updateCount}, Captains: +${plan.captains.createCount}/~${plan.captains.updateCount}, Eras: +${plan.eras.createCount}/~${plan.eras.updateCount}, Milestones: +${plan.milestones.createCount}/~${plan.milestones.updateCount}, Tournaments: +${plan.tournaments.createCount}/~${plan.tournaments.updateCount}, Quiz: +${plan.quiz.createCount}/~${plan.quiz.updateCount}`,
+    });
+
     return {
       mode,
       players: plan.players.createCount + plan.players.updateCount,
@@ -2291,6 +2720,13 @@ export async function updateCorrectionStatus(
 
   try {
     await updateDoc(doc(db, 'corrections', cleanId), payload);
+    void logAdminAction({
+      action: 'moderate',
+      resourceType: 'correction',
+      resourceId: cleanId,
+      summary: `Marked correction ${cleanId} as "${status}"`,
+      ...(payload.adminNote ? { details: `Admin note: ${payload.adminNote}` } : {}),
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -2301,6 +2737,412 @@ export async function removeCorrection(id: string): Promise<void> {
   const path = `corrections/${cleanId}`;
   try {
     await deleteDoc(doc(db, 'corrections', cleanId));
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'correction',
+      resourceId: cleanId,
+      summary: `Deleted correction submission ${cleanId}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Vault Publisher CRUD (Trophies, Historic Match Scorecards, Debates)
+// ---------------------------------------------------------------------------
+export function sanitizeVaultId(raw: string): string {
+  return raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 81);
+}
+
+function assertVaultId(id: string, label: string): string {
+  const clean = sanitizeVaultId(id);
+  if (!/^[a-z0-9][a-z0-9-]{2,80}$/.test(clean)) {
+    throw new Error(
+      `${label} ID must be 3–81 chars using lowercase letters, numbers, and hyphens.`
+    );
+  }
+  return clean;
+}
+
+function toBengaliDigits(input: string | number): string {
+  const map = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return String(input).replace(/[0-9]/g, (d) => map[Number(d)] || d);
+}
+
+function buildTrophyPayload(entry: TrophyEntry): Record<string, unknown> {
+  const id = assertVaultId(entry.id, 'Trophy');
+  const year = Math.max(1970, Math.min(2100, Math.round(Number(entry.year) || new Date().getFullYear())));
+  const titleEn = entry.titleEn.trim().slice(0, 160);
+  const titleBn = (entry.titleBn.trim() || titleEn).slice(0, 160);
+  const scorelineEn = entry.scorelineEn.trim().slice(0, 100);
+  const scorelineBn = (entry.scorelineBn.trim() || scorelineEn).slice(0, 100);
+  const venueEn = entry.venueEn.trim().slice(0, 140);
+  const venueBn = (entry.venueBn.trim() || venueEn).slice(0, 140);
+  const opponentEn = entry.opponentEn.trim().slice(0, 120);
+  const opponentBn = (entry.opponentBn.trim() || opponentEn).slice(0, 120);
+  const formatLabelEn = entry.formatLabelEn.trim().slice(0, 80);
+  const formatLabelBn = (entry.formatLabelBn.trim() || formatLabelEn).slice(0, 80);
+  const captainEn = entry.captainEn.trim().slice(0, 120);
+  const captainBn = (entry.captainBn.trim() || captainEn).slice(0, 120);
+  const mvpEn = entry.mvpEn.trim().slice(0, 140);
+  const mvpBn = (entry.mvpBn.trim() || mvpEn).slice(0, 140);
+  const summaryEn = entry.summaryEn.trim().slice(0, 800);
+  const summaryBn = (entry.summaryBn.trim() || summaryEn).slice(0, 800);
+  const highlightEn = entry.highlightEn.trim().slice(0, 300);
+  const highlightBn = (entry.highlightBn.trim() || highlightEn).slice(0, 300);
+
+  const payload: Record<string, unknown> = {
+    id,
+    year,
+    yearBn: (entry.yearBn.trim() || toBengaliDigits(year)).slice(0, 40),
+    category: entry.category,
+    pollGroup: entry.pollGroup,
+    shape: entry.shape,
+    metal: entry.metal,
+    scorelineEn,
+    scorelineBn,
+    titleEn,
+    titleBn,
+    venueEn,
+    venueBn,
+    opponentEn,
+    opponentBn,
+    formatLabelEn,
+    formatLabelBn,
+    captainId: (entry.captainId || '').trim().slice(0, 80),
+    captainEn,
+    captainBn,
+    mvpEn,
+    mvpBn,
+    summaryEn,
+    summaryBn,
+    highlightEn,
+    highlightBn,
+  };
+
+  if (entry.mvpId?.trim()) payload.mvpId = entry.mvpId.trim().slice(0, 80);
+  if (entry.matchId?.trim()) payload.matchId = entry.matchId.trim().slice(0, 81);
+  if (entry.matchLabelEn?.trim()) payload.matchLabelEn = entry.matchLabelEn.trim().slice(0, 120);
+  if (entry.matchLabelBn?.trim()) payload.matchLabelBn = entry.matchLabelBn.trim().slice(0, 120);
+  if (typeof entry.featured === 'boolean') payload.featured = entry.featured;
+  return payload;
+}
+
+export async function saveTrophy(entry: TrophyEntry, isNew: boolean): Promise<void> {
+  const payload = buildTrophyPayload(entry);
+  const id = String(payload.id);
+  const path = `trophies/${id}`;
+  const ref = doc(db, 'trophies', id);
+  try {
+    const snap = await getDoc(ref);
+    if (isNew || !snap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const mutable: Record<string, unknown> = { ...payload, updatedAt: serverTimestamp() };
+      delete mutable.id;
+      await updateDoc(ref, mutable as Record<string, never>);
+    }
+    await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'trophy',
+      resourceId: id,
+      resourceLabel: entry.titleEn,
+      summary: `${isNew ? 'Published' : 'Updated'} trophy: ${entry.titleEn}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeTrophy(id: string): Promise<void> {
+  const cleanId = sanitizeVaultId(id);
+  const path = `trophies/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'trophies', cleanId));
+    await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'trophy',
+      resourceId: cleanId,
+      summary: `Removed trophy override ${cleanId}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+function buildHistoricMatchPayload(match: HistoricMatch): Record<string, unknown> {
+  const id = assertVaultId(match.id, 'Match');
+  const rawDate = match.date.trim();
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawDate)) {
+    throw new Error('Match date must be in YYYY-MM-DD format.');
+  }
+  const year = Math.max(1970, Math.min(2100, Number(rawDate.slice(0, 4)) || match.year));
+  const titleEn = match.titleEn.trim().slice(0, 180);
+  const tournamentEn = match.tournamentEn.trim().slice(0, 160);
+  const opponentEn = match.opponentEn.trim().slice(0, 120);
+  const venueEn = match.venueEn.trim().slice(0, 160);
+  const resultEn = match.resultEn.trim().slice(0, 180);
+  const summaryScoreEn = match.summaryScoreEn.trim().slice(0, 240);
+  const tossEn = (match.tossEn || '').trim().slice(0, 180);
+  const pomEn = match.playerOfMatchEn.trim().slice(0, 140);
+  const pomFigEn = (match.playerOfMatchFiguresEn || '').trim().slice(0, 140);
+  const turningEn = (match.turningPointEn || '').trim().slice(0, 1200);
+  const legacyEn = (match.legacyEn || '').trim().slice(0, 1200);
+
+  const sanitizedInnings = (match.innings || []).slice(0, 4).map((inn) => ({
+    teamEn: inn.teamEn.trim().slice(0, 80) || 'Team',
+    teamBn: (inn.teamBn.trim() || inn.teamEn.trim() || 'দল').slice(0, 80),
+    isBangladesh: Boolean(inn.isBangladesh),
+    score: inn.score.trim().slice(0, 32) || '0/0',
+    overs: inn.overs.trim().slice(0, 16) || '0',
+    ...(inn.inningsLabelEn?.trim()
+      ? { inningsLabelEn: inn.inningsLabelEn.trim().slice(0, 80) }
+      : {}),
+    ...(inn.inningsLabelBn?.trim()
+      ? { inningsLabelBn: inn.inningsLabelBn.trim().slice(0, 80) }
+      : {}),
+    topBatters: (inn.topBatters || [])
+      .filter((b) => b.nameEn.trim())
+      .slice(0, 11)
+      .map((b) => ({
+        nameEn: b.nameEn.trim().slice(0, 80),
+        nameBn: (b.nameBn.trim() || b.nameEn.trim()).slice(0, 80),
+        ...(b.playerId?.trim() ? { playerId: b.playerId.trim().slice(0, 80) } : {}),
+        runs: Math.max(0, Math.round(Number(b.runs) || 0)),
+        balls: Math.max(0, Math.round(Number(b.balls) || 0)),
+        ...(b.fours !== undefined ? { fours: Math.max(0, Math.round(Number(b.fours) || 0)) } : {}),
+        ...(b.sixes !== undefined ? { sixes: Math.max(0, Math.round(Number(b.sixes) || 0)) } : {}),
+        ...(b.notOut ? { notOut: true } : {}),
+      })),
+    topBowlers: (inn.topBowlers || [])
+      .filter((bw) => bw.nameEn.trim())
+      .slice(0, 11)
+      .map((bw) => ({
+        nameEn: bw.nameEn.trim().slice(0, 80),
+        nameBn: (bw.nameBn.trim() || bw.nameEn.trim()).slice(0, 80),
+        ...(bw.playerId?.trim() ? { playerId: bw.playerId.trim().slice(0, 80) } : {}),
+        overs: bw.overs.trim().slice(0, 12) || '0',
+        ...(bw.maidens !== undefined
+          ? { maidens: Math.max(0, Math.round(Number(bw.maidens) || 0)) }
+          : {}),
+        runs: Math.max(0, Math.round(Number(bw.runs) || 0)),
+        wickets: Math.max(0, Math.round(Number(bw.wickets) || 0)),
+      })),
+  }));
+
+  if (sanitizedInnings.length === 0) {
+    throw new Error('At least one innings scorecard is required.');
+  }
+
+  const linkedPlayerIds = Array.from(
+    new Set((match.linkedPlayerIds || []).map((pid) => pid.trim()).filter(Boolean))
+  ).slice(0, 25);
+
+  const payload: Record<string, unknown> = {
+    id,
+    milestoneId: (match.milestoneId || id).trim().slice(0, 81),
+    category: match.category,
+    format: match.format,
+    date: rawDate,
+    year,
+    titleEn,
+    titleBn: (match.titleBn.trim() || titleEn).slice(0, 180),
+    tournamentEn,
+    tournamentBn: (match.tournamentBn.trim() || tournamentEn).slice(0, 160),
+    opponentEn,
+    opponentBn: (match.opponentBn.trim() || opponentEn).slice(0, 120),
+    venueEn,
+    venueBn: (match.venueBn.trim() || venueEn).slice(0, 160),
+    resultEn,
+    resultBn: (match.resultBn.trim() || resultEn).slice(0, 180),
+    summaryScoreEn,
+    summaryScoreBn: (match.summaryScoreBn.trim() || summaryScoreEn).slice(0, 240),
+    tossEn,
+    tossBn: (match.tossBn.trim() || tossEn).slice(0, 180),
+    playerOfMatchEn: pomEn,
+    playerOfMatchBn: (match.playerOfMatchBn.trim() || pomEn).slice(0, 140),
+    playerOfMatchFiguresEn: pomFigEn,
+    playerOfMatchFiguresBn: (match.playerOfMatchFiguresBn.trim() || pomFigEn).slice(0, 140),
+    turningPointEn: turningEn,
+    turningPointBn: (match.turningPointBn.trim() || turningEn).slice(0, 1200),
+    legacyEn: legacyEn,
+    legacyBn: (match.legacyBn.trim() || legacyEn).slice(0, 1200),
+    innings: sanitizedInnings,
+    linkedPlayerIds,
+  };
+  if (match.playerOfMatchId?.trim()) {
+    payload.playerOfMatchId = match.playerOfMatchId.trim().slice(0, 80);
+  }
+  return payload;
+}
+
+export async function saveHistoricMatch(
+  match: HistoricMatch,
+  isNew: boolean
+): Promise<void> {
+  const payload = buildHistoricMatchPayload(match);
+  const id = String(payload.id);
+  const path = `historicMatches/${id}`;
+  const ref = doc(db, 'historicMatches', id);
+  try {
+    const snap = await getDoc(ref);
+    if (isNew || !snap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const mutable: Record<string, unknown> = { ...payload, updatedAt: serverTimestamp() };
+      delete mutable.id;
+      await updateDoc(ref, mutable as Record<string, never>);
+    }
+    await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'match',
+      resourceId: id,
+      resourceLabel: match.titleEn,
+      summary: `${isNew ? 'Published' : 'Updated'} historic scorecard: ${match.titleEn}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeHistoricMatch(id: string): Promise<void> {
+  const cleanId = sanitizeVaultId(id);
+  const path = `historicMatches/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'historicMatches', cleanId));
+    await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'match',
+      resourceId: cleanId,
+      summary: `Removed historic scorecard override ${cleanId}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+function sanitizeDebateSide(side: DebateSide): Record<string, unknown> {
+  const nameEn = side.nameEn.trim().slice(0, 140);
+  const taglineEn = side.taglineEn.trim().slice(0, 200);
+  const keyMetricLabelEn = side.keyMetricLabelEn.trim().slice(0, 80);
+  const keyMetricValueEn = side.keyMetricValueEn.trim().slice(0, 80);
+  const casePointsEn = (side.casePointsEn || [])
+    .map((p) => p.trim().slice(0, 280))
+    .filter(Boolean)
+    .slice(0, 6);
+  const casePointsBn = (side.casePointsBn || [])
+    .map((p) => p.trim().slice(0, 280))
+    .filter(Boolean)
+    .slice(0, 6);
+  const playerIds = (side.playerIds || [])
+    .map((pid) => pid.trim().slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 6);
+  return {
+    nameEn,
+    nameBn: (side.nameBn.trim() || nameEn).slice(0, 140),
+    taglineEn,
+    taglineBn: (side.taglineBn.trim() || taglineEn).slice(0, 200),
+    keyMetricLabelEn,
+    keyMetricLabelBn: (side.keyMetricLabelBn.trim() || keyMetricLabelEn).slice(0, 80),
+    keyMetricValueEn,
+    keyMetricValueBn: (side.keyMetricValueBn.trim() || keyMetricValueEn).slice(0, 80),
+    casePointsEn,
+    casePointsBn: casePointsBn.length > 0 ? casePointsBn : casePointsEn,
+    playerIds,
+    division: side.division === 'women' ? 'women' : 'men',
+  };
+}
+
+function buildDebatePayload(debate: CricketDebate): Record<string, unknown> {
+  const id = assertVaultId(debate.id, 'Debate');
+  const titleEn = debate.titleEn.trim().slice(0, 180);
+  const questionEn = debate.questionEn.trim().slice(0, 320);
+
+  const payload: Record<string, unknown> = {
+    id,
+    category: debate.category,
+    titleEn,
+    titleBn: (debate.titleBn.trim() || titleEn).slice(0, 180),
+    questionEn,
+    questionBn: (debate.questionBn.trim() || questionEn).slice(0, 320),
+    sideA: sanitizeDebateSide(debate.sideA),
+    sideB: sanitizeDebateSide(debate.sideB),
+  };
+  if (typeof debate.featured === 'boolean') {
+    payload.featured = debate.featured;
+  }
+  if (debate.exploreLink?.to?.trim()) {
+    const to = debate.exploreLink.to.trim().slice(0, 160);
+    const labelEn = (debate.exploreLink.labelEn.trim() || 'Explore Details').slice(0, 100);
+    const labelBn = (debate.exploreLink.labelBn.trim() || labelEn).slice(0, 100);
+    payload.exploreLink = { to, labelEn, labelBn };
+  }
+  return payload;
+}
+
+export async function saveDebate(debate: CricketDebate, isNew: boolean): Promise<void> {
+  const payload = buildDebatePayload(debate);
+  const id = String(payload.id);
+  const path = `debates/${id}`;
+  const ref = doc(db, 'debates', id);
+  try {
+    const snap = await getDoc(ref);
+    if (isNew || !snap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const mutable: Record<string, unknown> = { ...payload, updatedAt: serverTimestamp() };
+      delete mutable.id;
+      await updateDoc(ref, mutable as Record<string, never>);
+    }
+    await bumpCatalogVersion();
+    void logAdminAction({
+      action: isNew ? 'create' : 'update',
+      resourceType: 'debate',
+      resourceId: id,
+      resourceLabel: debate.titleEn,
+      summary: `${isNew ? 'Published' : 'Updated'} debate prompt: ${debate.titleEn}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeDebate(id: string): Promise<void> {
+  const cleanId = sanitizeVaultId(id);
+  const path = `debates/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'debates', cleanId));
+    await bumpCatalogVersion();
+    void logAdminAction({
+      action: 'delete',
+      resourceType: 'debate',
+      resourceId: cleanId,
+      summary: `Removed debate prompt override ${cleanId}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

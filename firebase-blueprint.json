@@ -2,17 +2,63 @@
   "entities": {
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Authorized administrator account allowed to manage Cricketer.bd content and view analytics.",
+      "description": "Authorized administrator account with role preset and optional custom granular permissions for Cricketer.bd.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "maxLength": 120 },
-        "role": { "type": "string", "enum": ["super_admin", "editor"] },
+        "role": { "type": "string", "enum": ["super_admin", "captain", "editor", "moderator"] },
+        "permissions": {
+          "type": "array",
+          "description": "Optional explicit allowlisted permission keys overriding role defaults (max 11): view_analytics, manage_players, manage_history, manage_fixtures, manage_vault, manage_quiz, moderate_community, review_corrections, manage_data_tools, view_audit_logs, manage_rbac"
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "RbacPolicy": {
+      "title": "RbacPolicy",
+      "description": "Custom default permission presets per non-super-admin role (captain, editor, moderator) managed from the interactive RBAC matrix at /meta/rbac.",
+      "type": "object",
+      "properties": {
+        "captain": { "type": "array", "description": "Default allowlisted permission keys for Captain role (max 11)" },
+        "editor": { "type": "array", "description": "Default allowlisted permission keys for Editor role (max 11)" },
+        "moderator": { "type": "array", "description": "Default allowlisted permission keys for Moderator role (max 11)" },
+        "updatedBy": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["captain", "editor", "moderator", "updatedAt"]
+    },
+    "IpWhitelistPolicy": {
+      "title": "IpWhitelistPolicy",
+      "description": "Authorized IP/CIDR whitelist policy at /meta/ipWhitelist restricting admin console access for configured roles (captain, moderator, editor). Owner email and super_admin retain recovery bypass.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowLocalhost": { "type": "boolean" },
+        "enforceForRoles": { "type": "array", "description": "Roles subject to IP whitelist enforcement (captain, editor, moderator)" },
+        "entries": { "type": "array", "description": "Authorized IP/CIDR rules (max 50), each containing id, cidr, label, roles, active, createdAtIso, and optional addedBy" },
+        "updatedBy": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "allowLocalhost", "enforceForRoles", "entries", "updatedAt"]
+    },
+    "SecurityAlertsPolicy": {
+      "title": "SecurityAlertsPolicy",
+      "description": "Webhook (Slack, Discord, custom HTTPS) and email alert trigger configuration at /meta/securityAlerts. Readable and writable exclusively by admins with manage_rbac permission.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "emailEnabled": { "type": "boolean" },
+        "emailRecipients": { "type": "array", "description": "Authorized alert recipient email addresses (max 10)" },
+        "triggers": { "type": "array", "description": "Active security alert trigger keys (max 10)" },
+        "webhooks": { "type": "array", "description": "Configured Slack, Discord, or custom HTTPS webhook channels (max 10)" },
+        "updatedBy": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "emailEnabled", "emailRecipients", "triggers", "webhooks", "updatedAt"]
     },
     "Player": {
       "title": "Player",
@@ -565,6 +611,66 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["trophyId", "votes", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable append-only activity log recording changes made by admins, editors, captains, and moderators. Readable and creatable exclusively by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "editor", "captain", "moderator"] },
+        "action": { "type": "string", "enum": ["create", "update", "delete", "moderate", "pin", "unpin", "sync", "grant_admin", "revoke_admin"] },
+        "resourceType": { "type": "string", "enum": ["player", "captain", "era", "milestone", "tournament", "fixture", "trophy", "match", "debate", "quiz", "correction", "community", "admin", "system"] },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "resourceLabel": { "type": "string", "maxLength": 180 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "ipAddress": { "type": "string", "maxLength": 64 },
+        "geoLocation": { "type": "string", "maxLength": 140 },
+        "geoCountryCode": { "type": "string", "maxLength": 4, "pattern": "^[A-Z]{0,4}$" },
+        "geoIsp": { "type": "string", "maxLength": 120 },
+        "deviceFingerprint": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^fp-[a-z0-9]+$" },
+        "deviceLabel": { "type": "string", "maxLength": 120 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet", "unknown"] },
+        "deviceTimezone": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorEmail", "action", "resourceType", "summary", "createdAt"]
+    },
+    "SecurityAlertDelivery": {
+      "title": "SecurityAlertDelivery",
+      "description": "Immutable append-only delivery log entry for Slack, Discord, HTTPS webhook, and email security alerts. Persisted across server restarts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "rbac_grant_revoke",
+            "rbac_permission_override",
+            "ip_whitelist_change",
+            "ip_whitelist_block",
+            "bulk_sync_overwrite",
+            "content_delete",
+            "community_moderate",
+            "security_alert_change"
+          ]
+        },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium"] },
+        "channelName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "channelType": { "type": "string", "enum": ["slack", "discord", "generic", "email"] },
+        "ok": { "type": "boolean" },
+        "statusCode": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "latencyMs": { "type": "integer", "minimum": 0, "maximum": 60000 },
+        "error": { "type": "string", "maxLength": 240 },
+        "isTest": { "type": "boolean" },
+        "actorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "trigger", "severity", "channelName", "channelType", "ok", "latencyMs", "actorEmail", "createdAt"]
     }
   },
   "firestore": {
@@ -602,7 +708,7 @@
     },
     "/meta/{docId}": {
       "schema": { "$ref": "#/entities/CatalogMeta" },
-      "description": "Catalog cache version document (`catalog`) readable by public clients and writable only by admins."
+      "description": "System metadata documents: `catalog` cache version (public read, admin write), `rbac` role permission matrix presets (`RbacPolicy`, admin read, manage_rbac write), `ipWhitelist` network allowlist policy (`IpWhitelistPolicy`, admin read, manage_rbac write), and `securityAlerts` webhook/email triggers (`SecurityAlertsPolicy`, manage_rbac read/write only)."
     },
     "/corrections/{correctionId}": {
       "schema": { "$ref": "#/entities/Correction" },
@@ -679,6 +785,14 @@
     "/debates/{debateId}": {
       "schema": { "$ref": "#/entities/Debate" },
       "description": "Publicly readable Debate Arena head-to-head prompts published by admins."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable append-only admin activity audit trail; readable and creatable strictly by verified admins, with updates and deletes denied."
+    },
+    "/securityAlertDeliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/SecurityAlertDelivery" },
+      "description": "Immutable append-only delivery log for Slack, Discord, HTTPS webhook, and email security alerts. Readable/listable exclusively by manage_rbac admins; creatable by verified admins matching their own actorEmail; updates and deletes denied."
     }
   }
 }

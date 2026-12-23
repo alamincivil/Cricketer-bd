@@ -10,6 +10,7 @@ import {
   getNextDailyCountdown,
   loadGuessTigerStore,
 } from '../utils/cricketMiniGames';
+import { useDailyStreakLoop } from '../hooks/useDailyStreakLoop';
 
 interface DailyChallengeBannerProps {
   compact?: boolean;
@@ -65,6 +66,7 @@ export default function DailyChallengeBanner({ compact = false }: DailyChallenge
   const todayKey = useMemo(() => getLocalDateKey(), []);
   const puzzleNumber = useMemo(() => getDailyPuzzleNumber(todayKey), [todayKey]);
   const store = useMemo(() => loadGuessTigerStore(), []);
+  const streakLoop = useDailyStreakLoop();
 
   const todayRecord = store.daily?.dateKey === todayKey ? store.daily : null;
   const status = todayRecord?.status ?? 'playing';
@@ -87,11 +89,25 @@ export default function DailyChallengeBanner({ compact = false }: DailyChallenge
     >
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="min-w-0 max-w-2xl">
-          <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-flag-gold-400 flex items-center gap-1.5 mb-2">
+          <p className="text-[11px] font-bold tracking-wide text-flag-gold-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-2 tabular-nums">
             <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {db.kickerPrefix} #{formatNumber(puzzleNumber, lang)} · {todayKey}
+              {db.kickerPrefix} #{formatNumber(puzzleNumber, lang)}
             </span>
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-100/90">
+              {formatNumber(streakLoop.completedCount, lang)}/{formatNumber(streakLoop.totalMissions, lang)}{' '}
+              {lang === 'bn' ? 'মিশন' : 'missions'}
+            </span>
+            {streakLoop.shields > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-emerald-100/90">
+                  {formatNumber(streakLoop.shields, lang)}{' '}
+                  {lang === 'bn' ? 'শিল্ড' : streakLoop.shields === 1 ? 'shield' : 'shields'}
+                </span>
+              </>
+            )}
           </p>
 
           <h2

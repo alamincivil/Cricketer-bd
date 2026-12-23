@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  BellRing,
   ArrowRight,
   Calendar,
   CalendarPlus,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useData } from '../contexts/DataContext';
+import { useFixtureReminders } from '../hooks/useFixtureReminders';
 import { formatNumber, translateFormat } from '../i18n/translations';
 import {
   BangladeshFixture,
@@ -19,27 +21,15 @@ import {
   RECENT_BANGLADESH_RESULTS,
   buildFixtureIcsContent,
 } from '../data/fixturesSchedule';
-
-interface ScoreInning {
-  r: number;
-  w: number;
-  o: number;
-  inning: string;
-}
-
-interface LiveApiMatch {
-  id: string;
-  name: string;
-  matchType?: string;
-  status: string;
-  venue: string;
-  date: string;
-  dateTimeGMT: string;
-  teams: string[];
-  score: ScoreInning[];
-  matchStarted: boolean;
-  matchEnded: boolean;
-}
+import {
+  LiveApiMatch,
+  fetchLiveScoresShared,
+  formatLiveScoreLine,
+  getCachedLiveScores,
+  inferApiFormat,
+  inferApiTeamScope,
+} from '../services/liveScores';
+import { FixtureReminderButton } from './FixtureReminderButton';
 
 export interface LiveTickerMatch {
   id: string;
@@ -85,22 +75,6 @@ function padTwo(n: number, lang: 'en' | 'bn'): string {
   return formatted;
 }
 
-function inferApiTeamScope(match: LiveApiMatch): FixtureTeamScope {
-  const combined = `${match.name} ${(match.teams || []).join(' ')}`.toLowerCase();
-  if (combined.includes('women') || /\bban-w\b|\bwomen's\b/.test(combined)) {
-    return 'women';
-  }
-  return 'men';
-}
-
-function inferApiFormat(match: LiveApiMatch): FixtureFormat {
-  const raw = `${match.matchType || ''} ${match.name}`.toLowerCase();
-  if (raw.includes('test')) return 'Test';
-  if (raw.includes('odi')) return 'ODI';
-  if (raw.includes('t20')) return 'T20I';
-  return 'ODI';
-}
-
 function formatDateBst(iso: string, lang: 'en' | 'bn', includeTime: boolean): string {
   const dateObj = new Date(iso);
   if (Number.isNaN(dateObj.getTime())) return '';
@@ -128,7 +102,11 @@ function formatDateBst(iso: string, lang: 'en' | 'bn', includeTime: boolean): st
 export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}) {
   const { lang, t } = useLanguage();
   const { fixtures } = useData();
-  const [apiMatches, setApiMatches] = useState<LiveApiMatch[]>([]);
+  const { reminders, savedCount, defaultLead, isSaved, toggle: toggleReminder } =
+    useFixtureReminders();
+  const [apiMatches, setApiMatches] = useState<LiveApiMatch[]>(
+    () => getCachedLiveScores()?.matches || []
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<MatchCenterTab>('upcoming');
   const [teamFilter, setTeamFilter] = useState<TeamFilter>('all');
@@ -141,26 +119,15 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
 
   const fetchLiveScores = useCallback(async (isManual = false) => {
     if (isManual) setIsRefreshing(true);
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 5000);
-
     try {
-      const res = await fetch('/api/live-scores', { signal: controller.signal });
-      if (!res.ok) return;
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) return;
-      const data = (await res.json()) as { matches?: LiveApiMatch[] };
-      const list = Array.isArray(data?.matches) ? data.matches : [];
-      setApiMatches(list);
+      const payload = await fetchLiveScoresShared(isManual);
+      setApiMatches(payload.matches);
 
-      const hasLiveNow = list.some((m) => m.matchStarted && !m.matchEnded);
+      const hasLiveNow = payload.matches.some((m) => m.matchStarted && !m.matchEnded);
       if (hasLiveNow && !userSelectedTabRef.current) {
         setActiveTab('live');
       }
-    } catch {
-      // Fall back quietly to curated schedule
     } finally {
-      window.clearTimeout(timeout);
       if (isManual) setIsRefreshing(false);
     }
   }, []);
@@ -208,9 +175,7 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
         id: m.id,
         name: m.name,
         status: m.status || '',
-        scoreLine: (m.score || [])
-          .map((s) => `${s.inning}: ${s.r}/${s.w} (${s.o})`)
-          .join(' · '),
+        scoreLine: formatLiveScoreLine(m),
       }));
     onLiveMatchesChange(active);
   }, [apiMatches, onLiveMatchesChange]);
@@ -309,7 +274,8 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
   }, [apiMatches, teamFilter]);
 
   const handleDownloadIcs = (fixture: BangladeshFixture) => {
-    const content = buildFixtureIcsContent(fixture, lang);
+    const alarmMinutes = reminders[fixture.id]?.leadMinutes ?? defaultLead;
+    const content = buildFixtureIcsContent(fixture, lang, alarmMinutes);
     const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -374,18 +340,31 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
           <p className="text-gray-600 dark:text-slate-400 font-medium text-sm sm:text-base mt-1.5">
             {t.matchCenter.subtitle}
           </p>
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
             <Link
               to="/fixtures"
               className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap"
             >
               <span>
                 {lang === 'bn'
-                  ? 'পূর্ণ সিরিজ ক্যালেন্ডার ও ম্যাচডে প্রেডিক্টর খুলুন'
-                  : 'Open Full Series Calendar & Matchday Predictor'}
+                  ? 'ম্যাচডে লাইভ হাব ও প্রেডিক্টর খুলুন'
+                  : 'Open Matchday Live Hub & Predictor'}
               </span>
               <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
             </Link>
+            {savedCount > 0 && (
+              <Link
+                to="/fixtures#reminders"
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-gray-700 dark:text-slate-300 hover:text-flag-600 dark:hover:text-emerald-400 hover:underline whitespace-nowrap tabular-nums"
+              >
+                <BellRing className="w-3.5 h-3.5 text-flag-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>
+                  {lang === 'bn'
+                    ? `আমার রিমাইন্ডার (${formatNumber(savedCount, 'bn')})`
+                    : `My Reminders (${savedCount})`}
+                </span>
+              </Link>
+            )}
           </div>
         </div>
 
@@ -647,22 +626,34 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
                     ))}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadIcs(nextFixture)}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {savedIcsId === nextFixture.id ? (
-                      <Check className="w-3.5 h-3.5 text-flag-gold-300" aria-hidden="true" />
-                    ) : (
-                      <CalendarPlus className="w-3.5 h-3.5 text-flag-gold-300" aria-hidden="true" />
-                    )}
-                    <span>
-                      {savedIcsId === nextFixture.id
-                        ? t.matchCenter.calendarSaved
-                        : t.matchCenter.addToCalendar}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    <FixtureReminderButton
+                      fixtureId={nextFixture.id}
+                      isSaved={isSaved(nextFixture.id)}
+                      leadMinutes={reminders[nextFixture.id]?.leadMinutes ?? defaultLead}
+                      lang={lang}
+                      onToggle={(id) => toggleReminder(id, defaultLead)}
+                      tone="hero"
+                      compact
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadIcs(nextFixture)}
+                      className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {savedIcsId === nextFixture.id ? (
+                        <Check className="w-3.5 h-3.5 text-flag-gold-300" aria-hidden="true" />
+                      ) : (
+                        <CalendarPlus className="w-3.5 h-3.5 text-flag-gold-300" aria-hidden="true" />
+                      )}
+                      <span>
+                        {savedIcsId === nextFixture.id
+                          ? t.matchCenter.calendarSaved
+                          : t.matchCenter.addToCalendar}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -731,17 +722,21 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
                       </div>
                     </div>
 
-                    <div className="pt-3.5 border-t border-gray-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
-                        {fixture.confirmedTime
-                          ? t.matchCenter.confirmedLabel
-                          : t.matchCenter.ftpWindowLabel}
-                      </span>
+                    <div className="pt-3.5 border-t border-gray-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                      <FixtureReminderButton
+                        fixtureId={fixture.id}
+                        isSaved={isSaved(fixture.id)}
+                        leadMinutes={reminders[fixture.id]?.leadMinutes ?? defaultLead}
+                        lang={lang}
+                        onToggle={(id) => toggleReminder(id, defaultLead)}
+                        tone={fixture.team === 'women' ? 'women' : 'default'}
+                        compact
+                      />
 
                       <button
                         type="button"
                         onClick={() => handleDownloadIcs(fixture)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-slate-800 hover:bg-flag-50 dark:hover:bg-emerald-950/60 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-50 dark:bg-slate-800 hover:bg-flag-50 dark:hover:bg-emerald-950/60 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {savedIcsId === fixture.id ? (
                           <Check className="w-3.5 h-3.5 text-flag-600 dark:text-emerald-400" aria-hidden="true" />

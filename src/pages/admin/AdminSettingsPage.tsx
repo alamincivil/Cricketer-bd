@@ -1,10 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Database,
   Download,
-  UserPlus,
-  Trash2,
   CheckCircle2,
   AlertCircle,
   Shield,
@@ -16,19 +14,18 @@ import {
   Eraser,
   Activity,
   Rocket,
+  Lock,
+  Network,
+  BellRing,
 } from 'lucide-react';
 import { useData } from '../../contexts/DataContext';
 import { BOOTSTRAPPED_ADMIN_EMAIL, useAuth } from '../../contexts/AuthContext';
 import firebaseConfig from '../../../firebase-applet-config.json';
 import {
-  AdminUserRecord,
   SyncMode,
   SyncPlan,
   clearPlayersImageUrls,
-  fetchAdmins,
   previewFirestoreSync,
-  removeAdminUser,
-  saveAdminUser,
   seedFirestoreFromStaticJson,
 } from '../../services/firestoreData';
 import {
@@ -41,6 +38,12 @@ import {
   clearRecoverableCaches,
   runSystemHealthCheck,
 } from '../../services/healthCheck';
+import AdminAuditLogViewer from '../../components/admin/AdminAuditLogViewer';
+import AdminRbacManager from '../../components/admin/AdminRbacManager';
+import AdminIpWhitelistManager from '../../components/admin/AdminIpWhitelistManager';
+import AdminSecurityAlertsManager from '../../components/admin/AdminSecurityAlertsManager';
+import AdminSwStoragePanel from '../../components/admin/AdminSwStoragePanel';
+import { ROLE_META } from '../../utils/rbac';
 
 function formatSyncError(err: unknown, fallback: string): string {
   let msg = err instanceof Error ? err.message : fallback;
@@ -76,8 +79,58 @@ const SYNC_MODE_META: Record<
   },
 };
 
+type SettingsTabId =
+  | 'rbac'
+  | 'ip-whitelist'
+  | 'security-alerts'
+  | 'audit-log'
+  | 'data-tools'
+  | 'health';
+
 export default function AdminSettingsPage() {
-  const { user, isAdmin, adminRecord } = useAuth();
+  const { user, isAdmin, adminRecord, hasPermission } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const canManageRbac = hasPermission('manage_rbac');
+  const canManageData = hasPermission('manage_data_tools');
+  const canViewAudit = hasPermission('view_audit_logs');
+
+  const tabs = useMemo(() => {
+    const items: Array<{
+      id: SettingsTabId;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+    }> = [];
+    if (canManageRbac) {
+      items.push(
+        { id: 'rbac', label: 'Roles & RBAC', icon: Shield },
+        { id: 'ip-whitelist', label: 'IP Whitelist', icon: Network },
+        { id: 'security-alerts', label: 'Alerts & Webhooks', icon: BellRing }
+      );
+    }
+    if (canViewAudit) {
+      items.push({ id: 'audit-log', label: 'Audit Log', icon: Activity });
+    }
+    if (canManageData) {
+      items.push(
+        { id: 'data-tools', label: 'Data & Media', icon: Database },
+        { id: 'health', label: 'Health & Launch', icon: Rocket }
+      );
+    }
+    return items;
+  }, [canManageRbac, canViewAudit, canManageData]);
+
+  const activeTab: SettingsTabId | null = useMemo(() => {
+    if (tabs.length === 0) return null;
+    const rawHash = location.hash.replace(/^#/, '').trim();
+    const matched = tabs.find((t) => t.id === rawHash);
+    return matched ? matched.id : tabs[0].id;
+  }, [tabs, location.hash]);
+
+  const handleSelectTab = (tabId: SettingsTabId) => {
+    if (location.hash === `#${tabId}`) return;
+    navigate({ pathname: location.pathname, search: location.search, hash: tabId }, { replace: true });
+  };
   const {
     allPlayers: players,
     captains,
@@ -89,15 +142,6 @@ export default function AdminSettingsPage() {
     catalogVersion,
     refreshCatalog,
   } = useData();
-
-  const [admins, setAdmins] = useState<AdminUserRecord[]>([]);
-  const [loadingAdmins, setLoadingAdmins] = useState(true);
-  const [newAdmin, setNewAdmin] = useState<AdminUserRecord>({
-    uid: '',
-    email: '',
-    displayName: '',
-    role: 'editor',
-  });
 
   // Sync & Diff state
   const [syncMode, setSyncMode] = useState<SyncMode>('add_missing');
@@ -140,21 +184,13 @@ export default function AdminSettingsPage() {
     });
   };
 
-  const loadAdmins = async () => {
-    setLoadingAdmins(true);
-    try {
-      const list = await fetchAdmins();
-      setAdmins(list);
-    } catch {
-      setAdmins([]);
-    } finally {
-      setLoadingAdmins(false);
+  useEffect(() => {
+    if (activeTab === 'health' && !healthReport && !checkingHealth) {
+      void handleRunHealthCheck();
     }
-  };
+  }, [activeTab, healthReport, checkingHealth]);
 
   useEffect(() => {
-    void loadAdmins();
-    void handleRunHealthCheck();
     return () => {
       probeAbortRef.current?.abort();
     };
@@ -203,38 +239,6 @@ export default function AdminSettingsPage() {
     }
     return rows;
   }, [mediaAudit.flagged, brokenProbes]);
-
-  const handleAddAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newAdmin.uid.trim() || !newAdmin.email.trim()) {
-      setFeedback({ type: 'err', text: 'Firebase UID and Email are required.' });
-      return;
-    }
-    try {
-      await saveAdminUser(newAdmin);
-      setNewAdmin({ uid: '', email: '', displayName: '', role: 'editor' });
-      await loadAdmins();
-      setFeedback({ type: 'ok', text: `Added admin ${newAdmin.email}.` });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: formatSyncError(err, 'Failed to add admin.'),
-      });
-    }
-  };
-
-  const handleRemoveAdmin = async (uid: string) => {
-    try {
-      await removeAdminUser(uid);
-      await loadAdmins();
-      setFeedback({ type: 'ok', text: 'Removed admin access.' });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: formatSyncError(err, 'Failed to remove admin.'),
-      });
-    }
-  };
 
   const handlePreviewSync = async () => {
     setPreviewing(true);
@@ -398,13 +402,67 @@ export default function AdminSettingsPage() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Admins & Data Tools</h1>
+        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Admins &amp; Data Tools</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Safely sync JSON updates without overwriting edits, audit portrait links, and manage admin access.
+          Manage team roles, network access, real-time security alerts, audit logs, catalog sync, and system health.
         </p>
       </div>
+
+      {/* Hash-Synced Underline Tab Navigation */}
+      {tabs.length > 0 && (
+        <nav
+          role="tablist"
+          aria-label="Admin settings sections"
+          className="border-b border-slate-200 overflow-x-auto -mx-1 px-1"
+        >
+          <div className="flex items-center gap-1 min-w-max">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  id={`settings-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`settings-panel-${tab.id}`}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isActive
+                      ? 'border-flag-500 text-slate-900'
+                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
+                  }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-flag-500' : 'text-slate-400'}`} />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {tabs.length === 0 && (
+        <div className="p-6 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">
+          Your current admin role does not have access to any settings modules.
+        </div>
+      )}
+
+      {(!canManageRbac || !canManageData) && tabs.length > 0 && (
+        <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600 flex items-center gap-2">
+          <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+          <span>
+            Signed in as{' '}
+            <strong className="text-slate-900">
+              {adminRecord ? ROLE_META[adminRecord.role].label : 'Admin'}
+            </strong>
+            . Only tabs authorized for your role are shown.
+          </span>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -422,6 +480,31 @@ export default function AdminSettingsPage() {
           <span>{feedback.text}</span>
         </div>
       )}
+
+      {/* Role-Based Access Control (RBAC) */}
+      {activeTab === 'rbac' && canManageRbac && (
+        <div role="tabpanel" id="settings-panel-rbac" aria-labelledby="settings-tab-rbac">
+          <AdminRbacManager />
+        </div>
+      )}
+
+      {/* IP Address Whitelisting Security */}
+      {activeTab === 'ip-whitelist' && canManageRbac && (
+        <div role="tabpanel" id="settings-panel-ip-whitelist" aria-labelledby="settings-tab-ip-whitelist">
+          <AdminIpWhitelistManager />
+        </div>
+      )}
+
+      {/* Security Alerts & Slack/Discord Webhooks */}
+      {activeTab === 'security-alerts' && canManageRbac && (
+        <div role="tabpanel" id="settings-panel-security-alerts" aria-labelledby="settings-tab-security-alerts">
+          <AdminSecurityAlertsManager />
+        </div>
+      )}
+
+      {/* Data Sync, Backups & Safe Media Audit */}
+      {activeTab === 'data-tools' && canManageData && (
+        <div role="tabpanel" id="settings-panel-data-tools" aria-labelledby="settings-tab-data-tools" className="space-y-6">
 
       {/* Non-Destructive Sync & Backups */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -821,7 +904,12 @@ export default function AdminSettingsPage() {
           </div>
         ) : null}
       </div>
+        </div>
+      )}
 
+      {/* System Health & Launch Readiness */}
+      {activeTab === 'health' && canManageData && (
+        <div role="tabpanel" id="settings-panel-health" aria-labelledby="settings-tab-health" className="space-y-6">
       {/* System Health & Error Recovery */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -964,6 +1052,9 @@ export default function AdminSettingsPage() {
         )}
       </div>
 
+      {/* Service Worker Storage & Cache Manager */}
+      <AdminSwStoragePanel onCacheCleared={() => void handleRunHealthCheck()} />
+
       {/* Production Deployment & Auth Checklist */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1068,92 +1159,15 @@ export default function AdminSettingsPage() {
           ))}
         </div>
       </div>
-
-      {/* Admin Access Control */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-        <div className="flex items-center gap-2.5">
-          <Shield className="w-5 h-5 text-flag-500" />
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Administrator Access</h2>
-            <p className="text-xs text-slate-500">
-              Owner email <span className="font-mono">{BOOTSTRAPPED_ADMIN_EMAIL}</span> has
-              permanent super-admin access.
-            </p>
-          </div>
         </div>
+      )}
 
-        <form onSubmit={handleAddAdmin} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <input
-            type="text"
-            placeholder="Firebase User UID"
-            value={newAdmin.uid}
-            onChange={(e) => setNewAdmin({ ...newAdmin, uid: e.target.value })}
-            className="sm:col-span-3 px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
-          />
-          <input
-            type="email"
-            placeholder="Google Email"
-            value={newAdmin.email}
-            onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })}
-            className="sm:col-span-4 px-3 py-2 text-sm border border-slate-200 rounded-lg"
-          />
-          <input
-            type="text"
-            placeholder="Display Name"
-            value={newAdmin.displayName || ''}
-            onChange={(e) => setNewAdmin({ ...newAdmin, displayName: e.target.value })}
-            className="sm:col-span-2 px-3 py-2 text-sm border border-slate-200 rounded-lg"
-          />
-          <select
-            value={newAdmin.role}
-            onChange={(e) =>
-              setNewAdmin({ ...newAdmin, role: e.target.value as 'super_admin' | 'editor' })
-            }
-            className="sm:col-span-1 px-2 py-2 text-sm border border-slate-200 rounded-lg"
-          >
-            <option value="editor">Editor</option>
-            <option value="super_admin">Super</option>
-          </select>
-          <button
-            type="submit"
-            className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800"
-          >
-            <UserPlus className="w-4 h-4" />
-            Add
-          </button>
-        </form>
-
-        <div className="border-t border-slate-200 pt-4">
-          {loadingAdmins ? (
-            <p className="text-sm text-slate-500">Loading admin list...</p>
-          ) : admins.length === 0 ? (
-            <p className="text-sm text-slate-500">No additional admins configured.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 text-sm">
-              {admins.map((a) => (
-                <div key={a.uid} className="py-3 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="font-medium text-slate-900">
-                      {a.displayName || a.email}{' '}
-                      <span className="text-xs text-slate-500 font-mono">({a.role})</span>
-                    </p>
-                    <p className="text-xs text-slate-500 font-mono">
-                      {a.email} · UID: {a.uid}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => handleRemoveAdmin(a.uid)}
-                    className="p-1.5 text-slate-400 hover:text-red-600"
-                    title="Remove admin"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+      {/* Immutable Admin Activity Audit Log */}
+      {activeTab === 'audit-log' && canViewAudit && (
+        <div role="tabpanel" id="settings-panel-audit-log" aria-labelledby="settings-tab-audit-log">
+          <AdminAuditLogViewer />
         </div>
-      </div>
+      )}
 
       {/* Confirm Overwrite Sync Modal */}
       {confirmOverwriteOpen && (

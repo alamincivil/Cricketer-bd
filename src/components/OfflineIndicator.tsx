@@ -27,7 +27,7 @@ export const OfflineIndicator: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed bottom-4 left-4 right-4 sm:right-auto z-50 flex items-center justify-between sm:justify-start gap-3 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-2xl border backdrop-blur-md transition-colors ${
+      className={`fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:bottom-4 left-4 right-4 sm:right-auto z-50 flex items-center justify-between sm:justify-start gap-3 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-2xl border backdrop-blur-md transition-colors ${
         !isOnline
           ? 'bg-gray-900/95 text-amber-100 border-amber-400/40'
           : 'bg-flag-600/95 text-white border-emerald-300/40'

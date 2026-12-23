@@ -661,8 +661,16 @@ export default function ComparisonPage() {
     return { scoreA, scoreB, scoreC, ties };
   }, [activeSlots, statsBySlot]);
 
-  // Dedicated 2-player A vs B scorecard for PNG StatCardModal
-  const twoPlayerScorecard = useMemo(() => {
+  const activeScorecard = useMemo(() => {
+    if (!scorecard) return null;
+    if (isTrioMode) {
+      return {
+        scoreA: scorecard.scoreA,
+        scoreB: scorecard.scoreB,
+        scoreC: scorecard.scoreC,
+        ties: scorecard.ties,
+      };
+    }
     if (!statsA || !statsB) return null;
     let scoreA = 0;
     let scoreB = 0;
@@ -681,7 +689,7 @@ export default function ComparisonPage() {
       }
     });
     return { scoreA, scoreB, ties };
-  }, [statsA, statsB]);
+  }, [isTrioMode, scorecard, statsA, statsB]);
 
   const missingFormatPlayers = useMemo(() => {
     if (selectedSeries.length < 2) return [];
@@ -1040,7 +1048,7 @@ export default function ComparisonPage() {
                 type="button"
                 onClick={handleCopyComparisonLink}
                 aria-live="polite"
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   copiedLink
                     ? 'bg-[#006a4e] border-[#006a4e] text-white shadow-sm'
                     : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:border-[#006a4e] dark:hover:border-emerald-400 hover:text-[#006a4e] dark:hover:text-emerald-400'
@@ -1060,11 +1068,16 @@ export default function ComparisonPage() {
                 <button
                   type="button"
                   onClick={() => setStatCardOpen(true)}
-                  title={isTrioMode ? t.comparePage.statCardTwoPlayerHint : undefined}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold uppercase tracking-wider transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
                 >
                   <ImageDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{t.comparePage.statCardBtn}</span>
+                  <span>
+                    {isTrioMode
+                      ? lang === 'bn'
+                        ? 'ত্রিমুখী কার্ড (PNG)'
+                        : 'Trio Card (PNG)'
+                      : t.comparePage.statCardBtn}
+                  </span>
                 </button>
               )}
             </div>
@@ -1515,12 +1528,14 @@ export default function ComparisonPage() {
           mode="comparison"
           playerA={playerA}
           playerB={playerB}
+          playerC={playerC}
           format={format}
           availableFormats={availableFormats}
           onFormatChange={updateFormat}
           statsA={statsA}
           statsB={statsB}
-          scorecard={twoPlayerScorecard}
+          statsC={statsC}
+          scorecard={activeScorecard}
         />
       )}
     </div>

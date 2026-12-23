@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -25,6 +25,10 @@ import {
 } from '../utils/cricketMiniGames';
 import { ArcadeScoreCardPayload } from '../utils/statCardCanvas';
 import { ArcadeScoreEntry, loadSavedArcadeIdentity } from '../services/arcadeLeaderboard';
+import {
+  FriendChallengePayload,
+  decodeChallengePayload,
+} from '../utils/challengeLinks';
 import TigersGridGame, { ArcadeScoreReport } from '../components/TigersGridGame';
 import GuessTheTigerGame from '../components/GuessTheTigerGame';
 import StatDuelGame from '../components/StatDuelGame';
@@ -32,6 +36,9 @@ import ArcadeLeaderboard from '../components/ArcadeLeaderboard';
 import ArcadeScoreSubmitModal from '../components/ArcadeScoreSubmitModal';
 import StatCardModal from '../components/StatCardModal';
 import DailyChallengeBanner from '../components/DailyChallengeBanner';
+import DailyStreakLoopCard from '../components/DailyStreakLoopCard';
+import FriendChallengeBanner from '../components/FriendChallengeBanner';
+import ChallengeLinkGenerator from '../components/ChallengeLinkGenerator';
 import SEOHead from '../components/SEOHead';
 
 type ActiveMiniGame = 'grid' | 'guess' | 'duel';
@@ -60,8 +67,37 @@ export default function GamesPage() {
   const [sharePayload, setSharePayload] = useState<ArcadeScoreCardPayload | null>(null);
   const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
   const [highlightEntryId, setHighlightEntryId] = useState<string | null>(null);
+  const [challengeResult, setChallengeResult] = useState<{
+    score: number;
+    won?: boolean;
+    rematchPayload?: FriendChallengePayload;
+  } | null>(null);
 
-  const activeGame = parseGameParam(searchParams.get('game'));
+  const incomingChallenge = useMemo(() => {
+    const decoded = decodeChallengePayload(searchParams.get('ch'));
+    if (!decoded || decoded.game === 'daily') return null;
+    return decoded;
+  }, [searchParams]);
+
+  const rawGameParam = searchParams.get('game');
+  const activeGame: ActiveMiniGame = incomingChallenge
+    ? incomingChallenge.game === 'duel'
+      ? 'duel'
+      : incomingChallenge.game === 'guess'
+        ? 'guess'
+        : 'grid'
+    : parseGameParam(rawGameParam);
+
+  useEffect(() => {
+    setChallengeResult(null);
+  }, [searchParams]);
+
+  const handleDismissChallenge = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('ch');
+    setSearchParams(next, { replace: true });
+    setChallengeResult(null);
+  };
 
   useEffect(() => {
     if (!audioMenuOpen) return;
@@ -85,6 +121,7 @@ export default function GamesPage() {
     playGameSound('tab', soundEnabled);
     const params = new URLSearchParams(searchParams);
     params.set('game', next);
+    params.delete('ch');
     setSearchParams(params, { replace: true });
   };
 
@@ -392,25 +429,47 @@ export default function GamesPage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-6 relative z-20 space-y-8">
         <DailyChallengeBanner compact />
 
+        {incomingChallenge && (
+          <FriendChallengeBanner
+            challenge={incomingChallenge}
+            playerResult={challengeResult}
+            rematchPayload={challengeResult?.rematchPayload ?? null}
+            onDismiss={handleDismissChallenge}
+          />
+        )}
+
         {activeGame === 'grid' ? (
           <TigersGridGame
             soundEnabled={soundEnabled}
+            incomingChallenge={incomingChallenge?.game === 'grid' ? incomingChallenge : null}
+            onChallengeComplete={(res) => setChallengeResult(res)}
             onFinish={handleOpenPostModal}
             onShareCard={openShareCardFromReport}
           />
         ) : activeGame === 'guess' ? (
           <GuessTheTigerGame
             soundEnabled={soundEnabled}
+            incomingChallenge={incomingChallenge?.game === 'guess' ? incomingChallenge : null}
+            onChallengeComplete={(res) => setChallengeResult(res)}
             onPostScore={handleOpenPostModal}
             onShareCard={openShareCardFromReport}
           />
         ) : (
           <StatDuelGame
             soundEnabled={soundEnabled}
+            incomingChallenge={incomingChallenge?.game === 'duel' ? incomingChallenge : null}
+            onChallengeComplete={(res) => setChallengeResult(res)}
             onPostScore={handleOpenPostModal}
             onShareCard={openShareCardFromReport}
           />
         )}
+
+        <DailyStreakLoopCard compact />
+
+        <ChallengeLinkGenerator
+          defaultGame="quiz"
+          soundEnabled={soundEnabled}
+        />
 
         <ArcadeLeaderboard
           refreshTrigger={leaderboardRefresh}

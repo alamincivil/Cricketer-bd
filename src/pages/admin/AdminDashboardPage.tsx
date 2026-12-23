@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import {
   Users,
   Award,
@@ -14,11 +14,21 @@ import {
   BarChart3,
 } from 'lucide-react';
 import { useData } from '../../contexts/DataContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { seedFirestoreFromStaticJson } from '../../services/firestoreData';
 import { AnalyticsDailyRecord, fetchAnalyticsDaily } from '../../services/analytics';
 import { suggestPortraitUrlFix, validateSafeImageUrl } from '../../utils/mediaValidation';
+import HomeSpotlightInspector from '../../components/admin/HomeSpotlightInspector';
+import AdminLiveAlertsPanel from '../../components/admin/AdminLiveAlertsPanel';
+import { AdminOutletContext } from '../../hooks/useAdminAlerts';
 
 export default function AdminDashboardPage() {
+  const { adminAlerts } = useOutletContext<AdminOutletContext>();
+  const { hasPermission, canAccessRoute } = useAuth();
+  const canViewAnalytics = hasPermission('view_analytics');
+  const canManageData = hasPermission('manage_data_tools');
+  const canReviewAlerts =
+    hasPermission('review_corrections') || hasPermission('moderate_community');
   const { allPlayers, captains, milestones, quizQuestions, dataSource, refreshCatalog } = useData();
   const [seeding, setSeeding] = useState(false);
   const [seedMessage, setSeedMessage] = useState<string | null>(null);
@@ -26,6 +36,10 @@ export default function AdminDashboardPage() {
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
 
   useEffect(() => {
+    if (!canViewAnalytics) {
+      setAnalyticsLoading(false);
+      return;
+    }
     let active = true;
     fetchAnalyticsDaily(7)
       .then((rows) => {
@@ -40,7 +54,7 @@ export default function AdminDashboardPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [canViewAnalytics]);
 
   const contentHealth = useMemo(() => {
     const missingBioBn = allPlayers.filter((p) => !p.bioBn || p.bioBn.trim().length < 10).length;
@@ -100,17 +114,19 @@ export default function AdminDashboardPage() {
             Manage encyclopedia records, monitor content completeness, and review fan engagement.
           </p>
         </div>
-        <Link
-          to="/admin/analytics"
-          className="inline-flex items-center gap-2 px-4 py-2 bg-flag-500 text-white text-sm font-medium rounded-lg hover:bg-flag-600 transition-colors whitespace-nowrap shrink-0 self-start"
-        >
-          <BarChart3 className="w-4 h-4" />
-          Open Detailed Analytics
-        </Link>
+        {canViewAnalytics && (
+          <Link
+            to="/admin/analytics"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-flag-500 text-white text-sm font-medium rounded-lg hover:bg-flag-600 transition-colors whitespace-nowrap shrink-0 self-start"
+          >
+            <BarChart3 className="w-4 h-4" />
+            Open Detailed Analytics
+          </Link>
+        )}
       </div>
 
       {/* Firestore Seeding Callout when still on static fallback */}
-      {dataSource === 'static-fallback' && (
+      {dataSource === 'static-fallback' && canManageData && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Database className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
@@ -140,6 +156,9 @@ export default function AdminDashboardPage() {
           <span>{seedMessage}</span>
         </div>
       )}
+
+      {/* Real-Time Alerts & Community Pulse */}
+      {canReviewAlerts && <AdminLiveAlertsPanel alerts={adminAlerts} />}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -282,20 +301,29 @@ export default function AdminDashboardPage() {
               { title: 'Manage Players', desc: 'Add profiles & update stats', to: '/admin/players' },
               { title: 'Portrait Health', desc: 'Audit hosts, CORS & repair photos', to: '/admin/portraits' },
               { title: 'Fixtures Manager', desc: 'Schedule matches & predictor stars', to: '/admin/fixtures' },
-              { title: 'Community & Polls', desc: 'Moderate 10 polls & leaderboards', to: '/admin/community' },
-              { title: 'Manage Captains', desc: 'Update format tenures', to: '/admin/captains' },
-              { title: 'Feedback Inbox', desc: 'Review community corrections', to: '/admin/corrections' },
-            ].map((card) => (
+              { title: 'Community & Polls', desc: 'Moderate 10 polls & leaderboards', to: '/admin/community', badge: adminAlerts.corrections.pendingDebateCount },
+              { title: 'Vault Publisher', desc: 'Publish trophies, scorecards & debates', to: '/admin/vault', badge: 0 },
+              { title: 'Feedback Inbox', desc: 'Review community corrections', to: '/admin/corrections?status=pending', badge: adminAlerts.corrections.pendingCount },
+            ]
+              .filter((card) => canAccessRoute(card.to))
+              .map((card) => (
               <Link
                 key={card.to}
                 to={card.to}
-                className="p-4 border border-slate-200 rounded-lg hover:border-flag-500 transition-colors flex items-center justify-between group"
+                className="p-4 border border-slate-200 rounded-lg hover:border-flag-500 transition-colors flex items-center justify-between gap-2 group"
               >
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{card.title}</p>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-semibold text-slate-900">{card.title}</p>
+                    {typeof card.badge === 'number' && card.badge > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums bg-amber-100 text-amber-800 border border-amber-200">
+                        {card.badge}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500 mt-0.5">{card.desc}</p>
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-flag-500 transition-colors" />
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-flag-500 transition-colors shrink-0" />
               </Link>
             ))}
           </div>
@@ -307,6 +335,9 @@ export default function AdminDashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Live Home Showcase / Spotlight Inspector */}
+      <HomeSpotlightInspector />
     </div>
   );
 }

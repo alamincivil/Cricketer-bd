@@ -58,11 +58,25 @@ import {
 } from '../services/dailyChallengeStats';
 import { DailyStreakCardPayload } from '../utils/statCardCanvas';
 import { ArcadeScoreReport } from './TigersGridGame';
+import FriendChallengeActions from './FriendChallengeActions';
+import { useFanSync } from '../contexts/FanSyncContext';
+import { recordDailyMissionComplete } from '../utils/dailyStreakLoop';
+import {
+  FriendChallengePayload,
+  decodeMysteryToken,
+  encodeMysteryToken,
+} from '../utils/challengeLinks';
 
 interface GuessTheTigerGameProps {
   soundEnabled: boolean;
   lockedMode?: 'daily' | 'endless';
   communityStats?: DailyCommunityStats | null;
+  incomingChallenge?: FriendChallengePayload | null;
+  onChallengeComplete?: (result: {
+    score: number;
+    won?: boolean;
+    rematchPayload?: FriendChallengePayload;
+  }) => void;
   onDailyStoreChange?: (store: GuessTigerStore) => void;
   onDailyCommunityStatsUpdate?: (stats: DailyCommunityStats) => void;
   onPostScore?: (report: ArcadeScoreReport) => void;
@@ -111,6 +125,8 @@ export default function GuessTheTigerGame({
   soundEnabled,
   lockedMode,
   communityStats,
+  incomingChallenge,
+  onChallengeComplete,
   onDailyStoreChange,
   onDailyCommunityStatsUpdate,
   onPostScore,
@@ -118,8 +134,18 @@ export default function GuessTheTigerGame({
 }: GuessTheTigerGameProps) {
   const { players } = useData();
   const { lang, t } = useLanguage();
+  const { passport } = useFanSync();
 
-  const [mode, setMode] = useState<PuzzleMode>(lockedMode ?? 'daily');
+  const challengerName =
+    passport.fanName && passport.fanName !== 'Tiger Fan'
+      ? passport.fanName
+      : lang === 'bn'
+        ? 'টাইগার ফ্যান'
+        : 'Tiger Fan';
+
+  const [mode, setMode] = useState<PuzzleMode>(
+    lockedMode ?? (incomingChallenge ? 'endless' : 'daily')
+  );
   const [store, setStore] = useState<GuessTigerStore>(() => loadGuessTigerStore());
   const [query, setQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -131,8 +157,10 @@ export default function GuessTheTigerGame({
   useEffect(() => {
     if (lockedMode) {
       setMode(lockedMode);
+    } else if (incomingChallenge) {
+      setMode('endless');
     }
-  }, [lockedMode]);
+  }, [lockedMode, incomingChallenge]);
 
   useEffect(() => {
     onDailyStoreChange?.(store);
@@ -181,9 +209,29 @@ export default function GuessTheTigerGame({
     });
   }, [dailyTarget, todayKey]);
 
-  // Seed initial endless target
+  // Seed initial endless target (respecting incoming head-to-head challenge token)
+  const challengeTokenPlayerId = useMemo(() => {
+    if (!incomingChallenge?.token) return null;
+    return decodeMysteryToken(incomingChallenge.token);
+  }, [incomingChallenge?.token]);
+
+  const appliedChallengeTokenRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (players.length === 0) return;
+    if (
+      challengeTokenPlayerId &&
+      playerMap.has(challengeTokenPlayerId) &&
+      appliedChallengeTokenRef.current !== incomingChallenge?.token
+    ) {
+      appliedChallengeTokenRef.current = incomingChallenge?.token ?? null;
+      setEndlessTargetId(challengeTokenPlayerId);
+      setEndlessGuessIds([]);
+      setEndlessStatus('playing');
+      setEndlessHintRevealed(false);
+      setMode('endless');
+      return;
+    }
     if (endlessTargetId && playerMap.has(endlessTargetId)) return;
     const picked = pickRandomEndlessTiger(
       players,
@@ -192,7 +240,14 @@ export default function GuessTheTigerGame({
     if (picked) {
       setEndlessTargetId(picked.id);
     }
-  }, [players, endlessTargetId, playerMap, dailyTarget]);
+  }, [
+    players,
+    endlessTargetId,
+    playerMap,
+    dailyTarget,
+    challengeTokenPlayerId,
+    incomingChallenge?.token,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -367,6 +422,10 @@ export default function GuessTheTigerGame({
         return next;
       });
 
+      if (won || lost) {
+        recordDailyMissionComplete('daily');
+      }
+
       if (shouldReportToCommunity) {
         void recordDailyCommunityCompletion({
           dateKey: todayKey,
@@ -382,6 +441,20 @@ export default function GuessTheTigerGame({
       setEndlessGuessIds(nextIds);
       setEndlessStatus(nextStatus);
       if (won || lost) {
+        if (incomingChallenge && onChallengeComplete) {
+          onChallengeComplete({
+            score: nextIds.length,
+            won,
+            rematchPayload: {
+              v: 1,
+              game: 'guess',
+              from: challengerName,
+              score: nextIds.length,
+              won,
+              token: encodeMysteryToken(activeTarget.id),
+            },
+          });
+        }
         setStore((prev) => {
           const nextEndlessStreak = won ? prev.endlessStreak + 1 : 0;
           const next: GuessTigerStore = {
@@ -480,6 +553,28 @@ export default function GuessTheTigerGame({
       communityTotalPlays: communityStats?.totalPlays ?? null,
     };
   }, [mode, activeStatus, todayKey, puzzleNumber, evaluations, store, communityStats]);
+
+  const challengeSharePayload = useMemo<FriendChallengePayload | null>(() => {
+    if (!activeTarget || activeStatus === 'playing') return null;
+    if (mode === 'daily') {
+      return {
+        v: 1,
+        game: 'daily',
+        from: challengerName,
+        score: evaluations.length,
+        won: activeStatus === 'won',
+        puzzle: puzzleNumber,
+      };
+    }
+    return {
+      v: 1,
+      game: 'guess',
+      from: challengerName,
+      score: evaluations.length,
+      won: activeStatus === 'won',
+      token: encodeMysteryToken(activeTarget.id),
+    };
+  }, [activeTarget, activeStatus, mode, challengerName, evaluations.length, puzzleNumber]);
 
   const handleCopyResult = async () => {
     if (!shareGridText) return;
@@ -975,11 +1070,19 @@ export default function GuessTheTigerGame({
                     <button
                       type="button"
                       onClick={() => setStreakCardOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{lang === 'bn' ? 'স্ট্রিক কার্ড (PNG)' : 'Streak Card (PNG)'}</span>
                     </button>
+                  )}
+
+                  {challengeSharePayload && (
+                    <FriendChallengeActions
+                      payload={challengeSharePayload}
+                      compact
+                      onShare={() => playGameSound('share', soundEnabled)}
+                    />
                   )}
 
                   <button

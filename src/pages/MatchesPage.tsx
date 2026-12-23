@@ -18,11 +18,9 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 import { useData } from '../contexts/DataContext';
 import {
-  HISTORIC_MATCHES,
   HistoricMatch,
   HistoricMatchCategory,
   HistoricMatchFormat,
-  getHistoricMatchById,
 } from '../data/historicMatches';
 import {
   formatNumber,
@@ -76,7 +74,7 @@ export default function MatchesPage() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const { lang, t } = useLanguage();
-  const { players } = useData();
+  const { players, historicMatches } = useData();
 
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
@@ -91,8 +89,8 @@ export default function MatchesPage() {
   }, [players]);
 
   const selectedMatch = useMemo(
-    () => (id ? getHistoricMatchById(id) : undefined),
-    [id]
+    () => (id ? historicMatches.find((m) => m.id === id) : undefined),
+    [id, historicMatches]
   );
 
   // Scroll cleanly to top when switching between vault and a specific match scorecard
@@ -109,12 +107,14 @@ export default function MatchesPage() {
   }, []);
 
   const filteredMatches = useMemo(() => {
-    return HISTORIC_MATCHES.filter((m) => {
-      if (categoryFilter !== 'all' && m.category !== categoryFilter) return false;
-      if (formatFilter !== 'all' && m.format !== formatFilter) return false;
-      return true;
-    }).sort((a, b) => b.date.localeCompare(a.date));
-  }, [categoryFilter, formatFilter]);
+    return historicMatches
+      .filter((m) => {
+        if (categoryFilter !== 'all' && m.category !== categoryFilter) return false;
+        if (formatFilter !== 'all' && m.format !== formatFilter) return false;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [historicMatches, categoryFilter, formatFilter]);
 
   const handleCopyMatchLink = async (matchId: string) => {
     if (typeof window === 'undefined') return;
@@ -153,11 +153,15 @@ export default function MatchesPage() {
       .map((pid) => playerById.get(pid))
       .filter((p): p is Player => Boolean(p));
 
-    const matchIndex = HISTORIC_MATCHES.findIndex((m) => m.id === selectedMatch.id);
+    const matchIndex = historicMatches.findIndex((m) => m.id === selectedMatch.id);
     const prevMatch =
-      matchIndex > 0 ? HISTORIC_MATCHES[matchIndex - 1] : HISTORIC_MATCHES[HISTORIC_MATCHES.length - 1];
+      matchIndex > 0
+        ? historicMatches[matchIndex - 1]
+        : historicMatches[historicMatches.length - 1];
     const nextMatch =
-      matchIndex < HISTORIC_MATCHES.length - 1 ? HISTORIC_MATCHES[matchIndex + 1] : HISTORIC_MATCHES[0];
+      matchIndex < historicMatches.length - 1
+        ? historicMatches[matchIndex + 1]
+        : historicMatches[0];
 
     const titleText = lang === 'bn' ? selectedMatch.titleBn : selectedMatch.titleEn;
     const resultText = lang === 'bn' ? selectedMatch.resultBn : selectedMatch.resultEn;
@@ -627,7 +631,7 @@ export default function MatchesPage() {
   }
 
   // Vault Index View (/matches)
-  const uniqueFormatsCount = new Set(HISTORIC_MATCHES.map((m) => m.format)).size;
+  const uniqueFormatsCount = new Set(historicMatches.map((m) => m.format)).size;
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-24">
@@ -656,7 +660,7 @@ export default function MatchesPage() {
           <div className="mt-8 pt-6 border-t border-white/15 grid grid-cols-2 sm:grid-cols-4 gap-6">
             <div>
               <p className="text-2xl sm:text-3xl font-black text-flag-gold-300 tabular-nums">
-                {formatNumber(HISTORIC_MATCHES.length, lang)}
+                {formatNumber(historicMatches.length, lang)}
               </p>
               <p className="text-xs font-bold uppercase tracking-wider text-white/75 mt-1">
                 {t.matchesVault.kpiMatches}

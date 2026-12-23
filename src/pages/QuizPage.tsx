@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Trophy,
   Star,
@@ -43,6 +43,16 @@ import {
   readQuizBestScores,
   writeQuizBestScores,
 } from '../utils/quizStorage';
+import { recordDailyMissionComplete } from '../utils/dailyStreakLoop';
+import FriendChallengeBanner from '../components/FriendChallengeBanner';
+import FriendChallengeActions from '../components/FriendChallengeActions';
+import ChallengeLinkGenerator from '../components/ChallengeLinkGenerator';
+import {
+  FriendChallengePayload,
+  decodeChallengePayload,
+  generateChallengeSeed,
+  seededShuffle,
+} from '../utils/challengeLinks';
 
 type QuizState = 'START' | 'QUESTION' | 'RESULTS';
 
@@ -73,9 +83,45 @@ export default function QuizPage() {
     { questionIndex: number; selectedOption: string; isCorrect: boolean }[]
   >([]);
   const [bestByKey, setBestByKey] = useState<QuizBestMap>(() => readQuizBestScores());
+  const { passport } = useFanSync();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [postingScore, setPostingScore] = useState(false);
   const [scorePosted, setScorePosted] = useState(false);
   const [leaderboardVersion, setLeaderboardVersion] = useState(0);
+  const [activeSeed, setActiveSeed] = useState<number>(() => generateChallengeSeed());
+  const appliedChallengeRef = useRef<string | null>(null);
+
+  const rawChallengeParam = searchParams.get('ch');
+  const incomingChallenge = useMemo(() => {
+    const decoded = decodeChallengePayload(rawChallengeParam);
+    return decoded && decoded.game === 'quiz' ? decoded : null;
+  }, [rawChallengeParam]);
+
+  const challengerDisplayName =
+    passport.fanName && passport.fanName !== 'Tiger Fan'
+      ? passport.fanName
+      : lang === 'bn'
+        ? 'টাইগার ফ্যান'
+        : 'Tiger Fan';
+
+  // Auto-apply topic, pace, and round mode when a friend quiz challenge link is opened
+  useEffect(() => {
+    if (!incomingChallenge || !rawChallengeParam) return;
+    if (appliedChallengeRef.current === rawChallengeParam) return;
+    appliedChallengeRef.current = rawChallengeParam;
+    if (incomingChallenge.qCat) setCategoryFilter(incomingChallenge.qCat);
+    if (incomingChallenge.qDiff) setDifficulty(incomingChallenge.qDiff);
+    if (incomingChallenge.qMode) setQuizMode(incomingChallenge.qMode);
+    if (incomingChallenge.qSeed) setActiveSeed(incomingChallenge.qSeed);
+    setState('START');
+  }, [incomingChallenge, rawChallengeParam]);
+
+  const handleDismissChallenge = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('ch');
+    setSearchParams(next, { replace: true });
+    appliedChallengeRef.current = null;
+  };
 
   useEffect(() => {
     const syncBest = () => {
@@ -181,16 +227,14 @@ export default function QuizPage() {
   const handleStartQuiz = (modeOverride?: QuizMode) => {
     const pool = filteredQuestions.length > 0 ? filteredQuestions : enrichedQuestions;
     const mode: QuizMode = pool.length > 10 ? (modeOverride ?? effectiveSelectedMode) : 'all';
+    const useChallengeSeed = Boolean(incomingChallenge?.qSeed && mode === 'quick10');
+    const roundSeed = useChallengeSeed ? incomingChallenge!.qSeed! : generateChallengeSeed();
     let selected = pool;
     if (mode === 'quick10' && pool.length > 10) {
-      const copy = [...pool];
-      for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-      }
-      selected = copy.slice(0, 10);
+      selected = seededShuffle(pool, roundSeed).slice(0, 10);
     }
 
+    setActiveSeed(roundSeed);
     setActiveCategory(categoryFilter);
     setActiveMode(mode);
     setActiveDifficulty(difficulty);
@@ -285,6 +329,7 @@ export default function QuizPage() {
         writeQuizBestScores(updatedBest, true);
       }
       track('quiz_complete', { score, total });
+      recordDailyMissionComplete('grid_or_quiz');
       setState('RESULTS');
 
       // If signed in and opted into the community leaderboard, auto-post the result
@@ -419,7 +464,34 @@ export default function QuizPage() {
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto px-4 -mt-10 relative z-20">
+      <div className="max-w-3xl mx-auto px-4 -mt-10 relative z-20 space-y-6">
+        {incomingChallenge && (
+          <FriendChallengeBanner
+            challenge={incomingChallenge}
+            playerResult={
+              state === 'RESULTS'
+                ? { score, total: QUIZ_QUESTIONS.length }
+                : null
+            }
+            rematchPayload={
+              state === 'RESULTS'
+                ? ({
+                    v: 1,
+                    game: 'quiz',
+                    from: challengerDisplayName,
+                    score,
+                    total: QUIZ_QUESTIONS.length,
+                    qCat: activeCategory,
+                    qDiff: activeDifficulty,
+                    qMode: activeMode,
+                    qSeed: activeMode === 'quick10' ? activeSeed : undefined,
+                  } as FriendChallengePayload)
+                : null
+            }
+            onDismiss={handleDismissChallenge}
+          />
+        )}
+
         <AnimatePresence mode="wait">
           {state === 'START' && (
             <motion.div
@@ -595,6 +667,15 @@ export default function QuizPage() {
                   {t.quizPage.startQuiz}
                 </button>
               </div>
+
+              <ChallengeLinkGenerator
+                defaultGame="quiz"
+                initialQuizCategory={categoryFilter}
+                initialQuizDifficulty={difficulty}
+                initialQuizMode={effectiveSelectedMode}
+                initialQuizTotal={plannedQuestionCount}
+                initialQuizScore={startBestRecord?.score}
+              />
 
               <QuizLeaderboard
                 defaultCategory={categoryFilter}
@@ -890,6 +971,22 @@ export default function QuizPage() {
                       </button>
                     </div>
                   )}
+                </div>
+
+                <div className="mb-6 flex justify-center">
+                  <FriendChallengeActions
+                    payload={{
+                      v: 1,
+                      game: 'quiz',
+                      from: challengerDisplayName,
+                      score,
+                      total: QUIZ_QUESTIONS.length,
+                      qCat: activeCategory,
+                      qDiff: activeDifficulty,
+                      qMode: activeMode,
+                      qSeed: activeMode === 'quick10' ? activeSeed : undefined,
+                    }}
+                  />
                 </div>
 
                 <div className="flex flex-col md:flex-row gap-3">

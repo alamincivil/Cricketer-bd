@@ -21,7 +21,7 @@ import {
 import { Player, PlayerDivision } from '../types/player';
 import { HistoricMatch } from '../data/historicMatches';
 
-export type StatCardAspect = 'landscape' | 'square' | 'poster';
+export type StatCardAspect = 'landscape' | 'square' | 'poster' | 'story';
 export type PlayerCardScope = 'Career' | 'Test' | 'ODI' | 'T20I';
 export type ComparisonCardFormat = 'All' | 'Test' | 'ODI' | 'T20I';
 export type DreamXiPosterMode = 'all-time' | 'odi' | 't20i' | 'women';
@@ -478,14 +478,18 @@ export interface ComparisonCardStatsInput {
 export async function generateComparisonStatCardPng(params: {
   playerA: Player;
   playerB: Player;
+  playerC?: Player | null;
   statsA: ComparisonCardStatsInput | null;
   statsB: ComparisonCardStatsInput | null;
-  scorecard: { scoreA: number; scoreB: number; ties: number } | null;
+  statsC?: ComparisonCardStatsInput | null;
+  scorecard: { scoreA: number; scoreB: number; scoreC?: number; ties: number } | null;
   format: ComparisonCardFormat;
   lang: Language;
   aspect: StatCardAspect;
 }): Promise<GeneratedStatCard> {
-  const { playerA, playerB, statsA, statsB, scorecard, format, lang, aspect } = params;
+  const { playerA, playerB, playerC, statsA, statsB, statsC, scorecard, format, lang, aspect } =
+    params;
+  const isTrio = Boolean(playerC);
 
   if (typeof document !== 'undefined' && 'fonts' in document) {
     try {
@@ -495,8 +499,9 @@ export async function generateComparisonStatCardPng(params: {
     }
   }
 
+  const isStory = aspect === 'story';
   const width = aspect === 'landscape' ? 1200 : 1080;
-  const height = aspect === 'landscape' ? 630 : 1080;
+  const height = aspect === 'landscape' ? 630 : isStory ? 1350 : 1080;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -504,42 +509,50 @@ export async function generateComparisonStatCardPng(params: {
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
   const tr = translations[lang];
-  const [imgA, imgB] = await Promise.all([
+  const [imgA, imgB, imgC] = await Promise.all([
     loadCorsSafeImage(playerA.imageUrl),
     loadCorsSafeImage(playerB.imageUrl),
+    playerC ? loadCorsSafeImage(playerC.imageUrl) : Promise.resolve(null),
   ]);
 
-  // Dark stadium split background
+  // Dark stadium gradient background (3-way when Trio mode is active)
   const bg = ctx.createLinearGradient(0, 0, width, height);
   bg.addColorStop(0, '#042A20');
   bg.addColorStop(0.5, '#0F172A');
-  bg.addColorStop(1, '#3B0D14');
+  bg.addColorStop(1, isTrio ? '#3A2506' : '#3B0D14');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
   // Top split accent bar
-  ctx.fillStyle = '#006A4E';
-  ctx.fillRect(0, 0, width / 2, 7);
-  ctx.fillStyle = '#F42A41';
-  ctx.fillRect(width / 2, 0, width / 2, 7);
+  if (isTrio) {
+    ctx.fillStyle = '#006A4E';
+    ctx.fillRect(0, 0, width / 3, 8);
+    ctx.fillStyle = '#F42A41';
+    ctx.fillRect(width / 3, 0, width / 3, 8);
+    ctx.fillStyle = '#F59E0B';
+    ctx.fillRect((width * 2) / 3, 0, width / 3, 8);
+  } else {
+    ctx.fillStyle = '#006A4E';
+    ctx.fillRect(0, 0, width / 2, 8);
+    ctx.fillStyle = '#F42A41';
+    ctx.fillRect(width / 2, 0, width / 2, 8);
+  }
 
-  const pad = 48;
+  const pad = aspect === 'landscape' ? 48 : 52;
+  const formatText =
+    lang === 'bn' ? translateFormat(format, lang) : translateFormat(format, lang).toUpperCase();
 
   // Header
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FACC15';
   ctx.font = `800 17px ${FONT_STACK}`;
-  ctx.fillText('CRICKETER.BD', pad, 36);
+  ctx.fillText('CRICKETER.BD', pad, 38);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 16px ${FONT_STACK}`;
-  ctx.fillText(
-    `${tr.statCard.headToHeadBadge} · ${translateFormat(format, lang).toUpperCase()}`,
-    width / 2,
-    36
-  );
+  ctx.fillText(`${tr.statCard.headToHeadBadge} · ${formatText}`, width / 2, 38);
 
   if (scorecard) {
     ctx.textAlign = 'right';
@@ -549,92 +562,21 @@ export async function generateComparisonStatCardPng(params: {
       scorecard.ties > 0
         ? ` (${formatNumber(scorecard.ties, lang)} ${tr.statCard.tiedSummary})`
         : '';
-    ctx.fillText(
-      `${formatNumber(scorecard.scoreA, lang)} – ${formatNumber(scorecard.scoreB, lang)}${tiePart}`,
-      width - pad,
-      36
-    );
+    const scoreLine = isTrio
+      ? `${formatNumber(scorecard.scoreA, lang)}–${formatNumber(scorecard.scoreB, lang)}–${formatNumber(scorecard.scoreC ?? 0, lang)}${tiePart}`
+      : `${formatNumber(scorecard.scoreA, lang)} – ${formatNumber(scorecard.scoreB, lang)}${tiePart}`;
+    ctx.fillText(scoreLine, width - pad, 38);
   }
-
-  // Player A & Player B Identity Header
-  const avatarR = aspect === 'landscape' ? 46 : 56;
-  const headerY = aspect === 'landscape' ? 114 : 134;
 
   const nameA =
     lang === 'bn' ? translateCaptainName(playerA.knownAs, 'bn', playerA.id) : playerA.knownAs;
   const nameB =
     lang === 'bn' ? translateCaptainName(playerB.knownAs, 'bn', playerB.id) : playerB.knownAs;
-
-  // Left: Player A
-  drawAvatarCircle(
-    ctx,
-    imgA,
-    playerA.fullName,
-    getPlayerDivision(playerA),
-    pad + avatarR,
-    headerY,
-    avatarR,
-    '#10B981'
-  );
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `900 ${aspect === 'landscape' ? 28 : 30}px ${FONT_STACK}`;
-  ctx.fillText(
-    fitTextToWidth(ctx, nameA, width / 2 - pad - avatarR * 2 - 56),
-    pad + avatarR * 2 + 18,
-    headerY - 26
-  );
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.font = `600 14px ${FONT_STACK}`;
-  ctx.fillText(
-    fitTextToWidth(ctx, translateRole(playerA.role, lang), width / 2 - pad - avatarR * 2 - 56),
-    pad + avatarR * 2 + 18,
-    headerY + 12
-  );
-
-  // Center VS
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  ctx.font = `900 22px ${FONT_STACK}`;
-  ctx.fillText('VS', width / 2, headerY);
-
-  // Right: Player B
-  drawAvatarCircle(
-    ctx,
-    imgB,
-    playerB.fullName,
-    getPlayerDivision(playerB),
-    width - pad - avatarR,
-    headerY,
-    avatarR,
-    '#F42A41'
-  );
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `900 ${aspect === 'landscape' ? 28 : 30}px ${FONT_STACK}`;
-  ctx.fillText(
-    fitTextToWidth(ctx, nameB, width / 2 - pad - avatarR * 2 - 56),
-    width - pad - avatarR * 2 - 18,
-    headerY - 26
-  );
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.font = `600 14px ${FONT_STACK}`;
-  ctx.fillText(
-    fitTextToWidth(ctx, translateRole(playerB.role, lang), width / 2 - pad - avatarR * 2 - 56),
-    width - pad - avatarR * 2 - 18,
-    headerY + 12
-  );
-
-  // Comparison Rows
-  interface CompareRowDef {
-    label: string;
-    valA: string;
-    valB: string;
-    winner: 'A' | 'B' | 'tie' | 'zero';
-  }
+  const nameC = playerC
+    ? lang === 'bn'
+      ? translateCaptainName(playerC.knownAs, 'bn', playerC.id)
+      : playerC.knownAs
+    : '';
 
   const fmtNum = (n: number | null | undefined) =>
     n !== null && n !== undefined ? formatNumber(n, lang) : '—';
@@ -645,124 +587,522 @@ export async function generateComparisonStatCardPng(params: {
     a: number | null | undefined,
     b: number | null | undefined,
     lowerBetter = false
-  ): 'A' | 'B' | 'tie' | 'zero' => {
-    if ((a === null || a === undefined) && (b === null || b === undefined)) return 'zero';
-    if (a !== null && a !== undefined && (b === null || b === undefined)) return a > 0 ? 'A' : 'zero';
-    if ((a === null || a === undefined) && b !== null && b !== undefined) return b > 0 ? 'B' : 'zero';
-    const va = a as number;
-    const vb = b as number;
-    if (va === 0 && vb === 0) return 'zero';
-    if (Math.abs(va - vb) < 0.001) return 'tie';
-    return lowerBetter ? (va < vb ? 'A' : 'B') : (va > vb ? 'A' : 'B');
+  ): { winners: Array<'A' | 'B' | 'C'>; status: 'winner' | 'tie' | 'zero' } => {
+    const entries: Array<{ slot: 'A' | 'B' | 'C'; val: number }> = [];
+    if (typeof a === 'number' && Number.isFinite(a) && a > 0) entries.push({ slot: 'A', val: a });
+    if (typeof b === 'number' && Number.isFinite(b) && b > 0) entries.push({ slot: 'B', val: b });
+    if (entries.length === 0) return { winners: [], status: 'zero' };
+    const best = lowerBetter
+      ? Math.min(...entries.map((e) => e.val))
+      : Math.max(...entries.map((e) => e.val));
+    const winners = entries.filter((e) => Math.abs(e.val - best) < 0.001).map((e) => e.slot);
+    return { winners, status: winners.length > 1 ? 'tie' : 'winner' };
   };
 
-  const rows: CompareRowDef[] = [
-    {
-      label: tr.common.matches,
-      valA: fmtNum(statsA?.matches),
-      valB: fmtNum(statsB?.matches),
-      winner: compareNumeric(statsA?.matches, statsB?.matches),
-    },
-    {
-      label: tr.common.runs,
-      valA: fmtNum(statsA?.runs),
-      valB: fmtNum(statsB?.runs),
-      winner: compareNumeric(statsA?.runs, statsB?.runs),
-    },
-    {
-      label: tr.common.battingAvg,
-      valA: fmtDec(statsA?.battingAvg),
-      valB: fmtDec(statsB?.battingAvg),
-      winner: compareNumeric(statsA?.battingAvg, statsB?.battingAvg),
-    },
-    {
-      label: tr.common.strikeRate,
-      valA: fmtDec(statsA?.strikeRate),
-      valB: fmtDec(statsB?.strikeRate),
-      winner: compareNumeric(statsA?.strikeRate, statsB?.strikeRate),
-    },
-    {
-      label: tr.common.highScore,
-      valA: localizeStatFigure(statsA?.highScore, lang),
-      valB: localizeStatFigure(statsB?.highScore, lang),
-      winner:
-        !statsA?.highScore && !statsB?.highScore
-          ? 'zero'
-          : (compareHighScores(statsA?.highScore, statsB?.highScore) ?? 'zero'),
-    },
-    {
-      label: tr.common.hundreds,
-      valA: fmtNum(statsA?.hundreds),
-      valB: fmtNum(statsB?.hundreds),
-      winner: compareNumeric(statsA?.hundreds, statsB?.hundreds),
-    },
-    {
-      label: tr.common.wickets,
-      valA: fmtNum(statsA?.wickets),
-      valB: fmtNum(statsB?.wickets),
-      winner: compareNumeric(statsA?.wickets, statsB?.wickets),
-    },
-    {
-      label: tr.common.economy,
-      valA: fmtDec(statsA?.economy),
-      valB: fmtDec(statsB?.economy),
-      winner: compareNumeric(statsA?.economy, statsB?.economy, true),
-    },
-    {
-      label: tr.common.bestBowling,
-      valA: localizeStatFigure(statsA?.bestBowling, lang),
-      valB: localizeStatFigure(statsB?.bestBowling, lang),
-      winner:
-        !statsA?.bestBowling && !statsB?.bestBowling
-          ? 'zero'
-          : (compareBestBowling(statsA?.bestBowling, statsB?.bestBowling) ?? 'zero'),
-    },
-  ];
+  const evaluateTripleNumeric = (
+    vals: Array<{ slot: 'A' | 'B' | 'C'; val: number | null | undefined }>,
+    lowerBetter = false
+  ): { winners: Array<'A' | 'B' | 'C'>; status: 'winner' | 'tie' | 'zero' } => {
+    const active = vals.filter(
+      (e): e is { slot: 'A' | 'B' | 'C'; val: number } =>
+        typeof e.val === 'number' && Number.isFinite(e.val) && e.val > 0
+    );
+    if (active.length === 0) return { winners: [], status: 'zero' };
+    const best = lowerBetter
+      ? Math.min(...active.map((e) => e.val))
+      : Math.max(...active.map((e) => e.val));
+    const winners = active.filter((e) => Math.abs(e.val - best) < 0.001).map((e) => e.slot);
+    return { winners, status: winners.length > 1 ? 'tie' : 'winner' };
+  };
 
-  const displayRows = aspect === 'landscape' ? rows.slice(0, 7) : rows;
-  const tableTop = aspect === 'landscape' ? 196 : 230;
-  const tableBottom = height - 74;
-  const rowGap = aspect === 'landscape' ? 8 : 12;
-  const rowH = (tableBottom - tableTop - rowGap * (displayRows.length - 1)) / displayRows.length;
+  const parseHighScoreRank = (val?: string | null): number | null => {
+    if (!val) return null;
+    const m = /^(\d+)(\*)?/.exec(val.trim());
+    if (!m) return null;
+    return Number(m[1]) + (m[2] ? 0.5 : 0);
+  };
 
-  displayRows.forEach((row, idx) => {
-    const y = tableTop + idx * (rowH + rowGap);
-    roundRectPath(ctx, pad, y, width - pad * 2, rowH, 10);
-    ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.035)';
-    ctx.fill();
+  const parseBestBowlingRank = (val?: string | null): number | null => {
+    if (!val) return null;
+    const m = /^(\d+)\/(\d+)/.exec(val.trim());
+    if (!m) return null;
+    return Number(m[1]) * 1000 + Math.max(0, 999 - Math.min(Number(m[2]), 999));
+  };
 
-    const midY = y + rowH / 2;
-    ctx.textBaseline = 'middle';
+  if (isTrio && playerC) {
+    // 3-Player Identity Row
+    const avatarR = aspect === 'landscape' ? 38 : isStory ? 54 : 48;
+    const headerY = aspect === 'landscape' ? 112 : isStory ? 156 : 138;
+    const colStart = pad + 210;
+    const colW = (width - pad - colStart) / 3;
 
-    // Value A
+    const trioPlayers: Array<{
+      slot: 'A' | 'B' | 'C';
+      player: Player;
+      img: HTMLImageElement | null;
+      name: string;
+      ring: string;
+      text: string;
+      score: number;
+    }> = [
+      {
+        slot: 'A',
+        player: playerA,
+        img: imgA,
+        name: nameA,
+        ring: '#10B981',
+        text: '#34D399',
+        score: scorecard?.scoreA ?? 0,
+      },
+      {
+        slot: 'B',
+        player: playerB,
+        img: imgB,
+        name: nameB,
+        ring: '#F42A41',
+        text: '#FB7185',
+        score: scorecard?.scoreB ?? 0,
+      },
+      {
+        slot: 'C',
+        player: playerC,
+        img: imgC,
+        name: nameC,
+        ring: '#F59E0B',
+        text: '#FBBF24',
+        score: scorecard?.scoreC ?? 0,
+      },
+    ];
+
     ctx.textAlign = 'left';
-    ctx.fillStyle =
-      row.winner === 'A' ? '#34D399' : row.winner === 'tie' ? '#FACC15' : 'rgba(255,255,255,0.75)';
-    ctx.font = `900 ${aspect === 'landscape' ? 22 : 26}px ${FONT_STACK}`;
-    ctx.fillText(`${row.winner === 'A' ? '★ ' : ''}${row.valA}`, pad + 22, midY);
-
-    // Label center
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.font = `700 ${aspect === 'landscape' ? 14 : 16}px ${FONT_STACK}`;
-    ctx.fillText(row.label.toUpperCase(), width / 2, midY);
+    ctx.fillText(lang === 'bn' ? 'ত্রিমুখী তুলনা' : 'TRIO DUEL', pad, headerY);
 
-    // Value B
-    ctx.textAlign = 'right';
-    ctx.fillStyle =
-      row.winner === 'B' ? '#FB7185' : row.winner === 'tie' ? '#FACC15' : 'rgba(255,255,255,0.75)';
+    trioPlayers.forEach((entry, idx) => {
+      const cx = colStart + colW * idx + colW / 2;
+      drawAvatarCircle(
+        ctx,
+        entry.img,
+        entry.player.fullName,
+        getPlayerDivision(entry.player),
+        cx,
+        headerY - (aspect === 'landscape' ? 6 : 16),
+        avatarR,
+        entry.ring
+      );
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${aspect === 'landscape' ? 20 : 24}px ${FONT_STACK}`;
+      ctx.fillText(
+        fitTextToWidth(ctx, entry.name, colW - 18),
+        cx,
+        headerY + avatarR + (aspect === 'landscape' ? 0 : -4)
+      );
+      ctx.fillStyle = entry.text;
+      ctx.font = `700 ${aspect === 'landscape' ? 12 : 14}px ${FONT_STACK}`;
+      ctx.fillText(
+        `${formatNumber(entry.score, lang)} ${lang === 'bn' ? 'পয়েন্ট' : 'PTS'}`,
+        cx,
+        headerY + avatarR + (aspect === 'landscape' ? 24 : 26)
+      );
+    });
+
+    interface TrioRowDef {
+      label: string;
+      valA: string;
+      valB: string;
+      valC: string;
+      outcome: { winners: Array<'A' | 'B' | 'C'>; status: 'winner' | 'tie' | 'zero' };
+    }
+
+    const trioRows: TrioRowDef[] = [
+      {
+        label: tr.common.matches,
+        valA: fmtNum(statsA?.matches),
+        valB: fmtNum(statsB?.matches),
+        valC: fmtNum(statsC?.matches),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: statsA?.matches },
+          { slot: 'B', val: statsB?.matches },
+          { slot: 'C', val: statsC?.matches },
+        ]),
+      },
+      {
+        label: tr.common.runs,
+        valA: fmtNum(statsA?.runs),
+        valB: fmtNum(statsB?.runs),
+        valC: fmtNum(statsC?.runs),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: statsA?.runs },
+          { slot: 'B', val: statsB?.runs },
+          { slot: 'C', val: statsC?.runs },
+        ]),
+      },
+      {
+        label: tr.common.battingAvg,
+        valA: fmtDec(statsA?.battingAvg),
+        valB: fmtDec(statsB?.battingAvg),
+        valC: fmtDec(statsC?.battingAvg),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: statsA?.battingAvg },
+          { slot: 'B', val: statsB?.battingAvg },
+          { slot: 'C', val: statsC?.battingAvg },
+        ]),
+      },
+      {
+        label: tr.common.strikeRate,
+        valA: fmtDec(statsA?.strikeRate),
+        valB: fmtDec(statsB?.strikeRate),
+        valC: fmtDec(statsC?.strikeRate),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: statsA?.strikeRate },
+          { slot: 'B', val: statsB?.strikeRate },
+          { slot: 'C', val: statsC?.strikeRate },
+        ]),
+      },
+      {
+        label: tr.common.highScore,
+        valA: localizeStatFigure(statsA?.highScore, lang),
+        valB: localizeStatFigure(statsB?.highScore, lang),
+        valC: localizeStatFigure(statsC?.highScore, lang),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: parseHighScoreRank(statsA?.highScore) },
+          { slot: 'B', val: parseHighScoreRank(statsB?.highScore) },
+          { slot: 'C', val: parseHighScoreRank(statsC?.highScore) },
+        ]),
+      },
+      {
+        label: tr.common.hundreds,
+        valA: fmtNum(statsA?.hundreds),
+        valB: fmtNum(statsB?.hundreds),
+        valC: fmtNum(statsC?.hundreds),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: statsA?.hundreds },
+          { slot: 'B', val: statsB?.hundreds },
+          { slot: 'C', val: statsC?.hundreds },
+        ]),
+      },
+      {
+        label: tr.common.wickets,
+        valA: fmtNum(statsA?.wickets),
+        valB: fmtNum(statsB?.wickets),
+        valC: fmtNum(statsC?.wickets),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: statsA?.wickets },
+          { slot: 'B', val: statsB?.wickets },
+          { slot: 'C', val: statsC?.wickets },
+        ]),
+      },
+      {
+        label: tr.common.economy,
+        valA: fmtDec(statsA?.economy),
+        valB: fmtDec(statsB?.economy),
+        valC: fmtDec(statsC?.economy),
+        outcome: evaluateTripleNumeric(
+          [
+            { slot: 'A', val: statsA?.economy },
+            { slot: 'B', val: statsB?.economy },
+            { slot: 'C', val: statsC?.economy },
+          ],
+          true
+        ),
+      },
+      {
+        label: tr.common.bestBowling,
+        valA: localizeStatFigure(statsA?.bestBowling, lang),
+        valB: localizeStatFigure(statsB?.bestBowling, lang),
+        valC: localizeStatFigure(statsC?.bestBowling, lang),
+        outcome: evaluateTripleNumeric([
+          { slot: 'A', val: parseBestBowlingRank(statsA?.bestBowling) },
+          { slot: 'B', val: parseBestBowlingRank(statsB?.bestBowling) },
+          { slot: 'C', val: parseBestBowlingRank(statsC?.bestBowling) },
+        ]),
+      },
+    ];
+
+    const displayRows = aspect === 'landscape' ? trioRows.slice(0, 7) : trioRows;
+    const tableTop = aspect === 'landscape' ? 196 : isStory ? 286 : 254;
+    const tableBottom = height - 74;
+    const rowGap = aspect === 'landscape' ? 7 : isStory ? 12 : 10;
+    const rowH = (tableBottom - tableTop - rowGap * (displayRows.length - 1)) / displayRows.length;
+
+    displayRows.forEach((row, idx) => {
+      const y = tableTop + idx * (rowH + rowGap);
+      roundRectPath(ctx, pad, y, width - pad * 2, rowH, 10);
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.035)';
+      ctx.fill();
+
+      const midY = y + rowH / 2;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.font = `700 ${aspect === 'landscape' ? 14 : 16}px ${FONT_STACK}`;
+      ctx.fillText(
+        fitTextToWidth(ctx, lang === 'bn' ? row.label : row.label.toUpperCase(), 188),
+        pad + 18,
+        midY
+      );
+
+      const vals: Array<{ slot: 'A' | 'B' | 'C'; text: string; color: string }> = [
+        { slot: 'A', text: row.valA, color: '#34D399' },
+        { slot: 'B', text: row.valB, color: '#FB7185' },
+        { slot: 'C', text: row.valC, color: '#FBBF24' },
+      ];
+
+      vals.forEach((v, colIdx) => {
+        const cx = colStart + colW * colIdx + colW / 2;
+        const isWin = row.outcome.status === 'winner' && row.outcome.winners.includes(v.slot);
+        const isTie = row.outcome.status === 'tie' && row.outcome.winners.includes(v.slot);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isWin ? v.color : isTie ? '#FACC15' : 'rgba(255,255,255,0.75)';
+        ctx.font = `900 ${aspect === 'landscape' ? 21 : 25}px ${FONT_STACK}`;
+        ctx.fillText(`${isWin ? '★ ' : ''}${v.text}`, cx, midY);
+      });
+    });
+  } else {
+    // Classic 2-Player Head-to-Head Layout with Proportional Comparison Bars
+    const avatarR = aspect === 'landscape' ? 46 : isStory ? 64 : 56;
+    const headerY = aspect === 'landscape' ? 114 : isStory ? 156 : 134;
+
+    drawAvatarCircle(
+      ctx,
+      imgA,
+      playerA.fullName,
+      getPlayerDivision(playerA),
+      pad + avatarR,
+      headerY,
+      avatarR,
+      '#10B981'
+    );
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${aspect === 'landscape' ? 28 : isStory ? 34 : 30}px ${FONT_STACK}`;
+    ctx.fillText(
+      fitTextToWidth(ctx, nameA, width / 2 - pad - avatarR * 2 - 56),
+      pad + avatarR * 2 + 18,
+      headerY - 26
+    );
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.font = `600 ${aspect === 'landscape' ? 14 : 16}px ${FONT_STACK}`;
+    ctx.fillText(
+      fitTextToWidth(ctx, translateRole(playerA.role, lang), width / 2 - pad - avatarR * 2 - 56),
+      pad + avatarR * 2 + 18,
+      headerY + 14
+    );
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,255,255,0.38)';
     ctx.font = `900 ${aspect === 'landscape' ? 22 : 26}px ${FONT_STACK}`;
-    ctx.fillText(`${row.valB}${row.winner === 'B' ? ' ★' : ''}`, width - pad - 22, midY);
-  });
+    ctx.fillText(lang === 'bn' ? 'বনাম' : 'VS', width / 2, headerY);
+
+    drawAvatarCircle(
+      ctx,
+      imgB,
+      playerB.fullName,
+      getPlayerDivision(playerB),
+      width - pad - avatarR,
+      headerY,
+      avatarR,
+      '#F42A41'
+    );
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${aspect === 'landscape' ? 28 : isStory ? 34 : 30}px ${FONT_STACK}`;
+    ctx.fillText(
+      fitTextToWidth(ctx, nameB, width / 2 - pad - avatarR * 2 - 56),
+      width - pad - avatarR * 2 - 18,
+      headerY - 26
+    );
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.font = `600 ${aspect === 'landscape' ? 14 : 16}px ${FONT_STACK}`;
+    ctx.fillText(
+      fitTextToWidth(ctx, translateRole(playerB.role, lang), width / 2 - pad - avatarR * 2 - 56),
+      width - pad - avatarR * 2 - 18,
+      headerY + 14
+    );
+
+    interface CompareRowDef {
+      label: string;
+      valA: string;
+      valB: string;
+      winner: 'A' | 'B' | 'tie' | 'zero';
+      shareA: number;
+    }
+
+    const computeShareA = (
+      a: number | null | undefined,
+      b: number | null | undefined,
+      lowerBetter = false
+    ): number => {
+      const va = typeof a === 'number' && Number.isFinite(a) && a > 0 ? a : 0;
+      const vb = typeof b === 'number' && Number.isFinite(b) && b > 0 ? b : 0;
+      if (va === 0 && vb === 0) return 0.5;
+      if (lowerBetter) {
+        const ma = va > 0 ? 1 / va : 0;
+        const mb = vb > 0 ? 1 / vb : 0;
+        return ma + mb > 0 ? ma / (ma + mb) : 0.5;
+      }
+      return va / (va + vb);
+    };
+
+    const twoWay = (a: number | null | undefined, b: number | null | undefined, lb = false) => {
+      const res = compareNumeric(a, b, lb);
+      if (res.status === 'zero') return 'zero' as const;
+      if (res.status === 'tie') return 'tie' as const;
+      return res.winners[0] === 'A' ? ('A' as const) : ('B' as const);
+    };
+
+    const rows: CompareRowDef[] = [
+      {
+        label: tr.common.matches,
+        valA: fmtNum(statsA?.matches),
+        valB: fmtNum(statsB?.matches),
+        winner: twoWay(statsA?.matches, statsB?.matches),
+        shareA: computeShareA(statsA?.matches, statsB?.matches),
+      },
+      {
+        label: tr.common.runs,
+        valA: fmtNum(statsA?.runs),
+        valB: fmtNum(statsB?.runs),
+        winner: twoWay(statsA?.runs, statsB?.runs),
+        shareA: computeShareA(statsA?.runs, statsB?.runs),
+      },
+      {
+        label: tr.common.battingAvg,
+        valA: fmtDec(statsA?.battingAvg),
+        valB: fmtDec(statsB?.battingAvg),
+        winner: twoWay(statsA?.battingAvg, statsB?.battingAvg),
+        shareA: computeShareA(statsA?.battingAvg, statsB?.battingAvg),
+      },
+      {
+        label: tr.common.strikeRate,
+        valA: fmtDec(statsA?.strikeRate),
+        valB: fmtDec(statsB?.strikeRate),
+        winner: twoWay(statsA?.strikeRate, statsB?.strikeRate),
+        shareA: computeShareA(statsA?.strikeRate, statsB?.strikeRate),
+      },
+      {
+        label: tr.common.highScore,
+        valA: localizeStatFigure(statsA?.highScore, lang),
+        valB: localizeStatFigure(statsB?.highScore, lang),
+        winner:
+          !statsA?.highScore && !statsB?.highScore
+            ? 'zero'
+            : (compareHighScores(statsA?.highScore, statsB?.highScore) ?? 'zero'),
+        shareA: computeShareA(
+          parseHighScoreRank(statsA?.highScore),
+          parseHighScoreRank(statsB?.highScore)
+        ),
+      },
+      {
+        label: tr.common.hundreds,
+        valA: fmtNum(statsA?.hundreds),
+        valB: fmtNum(statsB?.hundreds),
+        winner: twoWay(statsA?.hundreds, statsB?.hundreds),
+        shareA: computeShareA(statsA?.hundreds, statsB?.hundreds),
+      },
+      {
+        label: tr.common.wickets,
+        valA: fmtNum(statsA?.wickets),
+        valB: fmtNum(statsB?.wickets),
+        winner: twoWay(statsA?.wickets, statsB?.wickets),
+        shareA: computeShareA(statsA?.wickets, statsB?.wickets),
+      },
+      {
+        label: tr.common.economy,
+        valA: fmtDec(statsA?.economy),
+        valB: fmtDec(statsB?.economy),
+        winner: twoWay(statsA?.economy, statsB?.economy, true),
+        shareA: computeShareA(statsA?.economy, statsB?.economy, true),
+      },
+      {
+        label: tr.common.bestBowling,
+        valA: localizeStatFigure(statsA?.bestBowling, lang),
+        valB: localizeStatFigure(statsB?.bestBowling, lang),
+        winner:
+          !statsA?.bestBowling && !statsB?.bestBowling
+            ? 'zero'
+            : (compareBestBowling(statsA?.bestBowling, statsB?.bestBowling) ?? 'zero'),
+        shareA: computeShareA(
+          parseBestBowlingRank(statsA?.bestBowling),
+          parseBestBowlingRank(statsB?.bestBowling)
+        ),
+      },
+    ];
+
+    const displayRows = aspect === 'landscape' ? rows.slice(0, 7) : rows;
+    const tableTop = aspect === 'landscape' ? 196 : isStory ? 270 : 230;
+    const tableBottom = height - 74;
+    const rowGap = aspect === 'landscape' ? 8 : isStory ? 14 : 12;
+    const rowH = (tableBottom - tableTop - rowGap * (displayRows.length - 1)) / displayRows.length;
+
+    displayRows.forEach((row, idx) => {
+      const y = tableTop + idx * (rowH + rowGap);
+      roundRectPath(ctx, pad, y, width - pad * 2, rowH, 10);
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.035)';
+      ctx.fill();
+
+      const midY = y + rowH * 0.44;
+      ctx.textBaseline = 'middle';
+
+      // Value A
+      ctx.textAlign = 'left';
+      ctx.fillStyle =
+        row.winner === 'A' ? '#34D399' : row.winner === 'tie' ? '#FACC15' : 'rgba(255,255,255,0.75)';
+      ctx.font = `900 ${aspect === 'landscape' ? 22 : isStory ? 28 : 26}px ${FONT_STACK}`;
+      ctx.fillText(`${row.winner === 'A' ? '★ ' : ''}${row.valA}`, pad + 22, midY);
+
+      // Label center (preserve Bengali script readability without forcing uppercase)
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.font = `700 ${aspect === 'landscape' ? 14 : 16}px ${FONT_STACK}`;
+      ctx.fillText(lang === 'bn' ? row.label : row.label.toUpperCase(), width / 2, midY);
+
+      // Value B
+      ctx.textAlign = 'right';
+      ctx.fillStyle =
+        row.winner === 'B' ? '#FB7185' : row.winner === 'tie' ? '#FACC15' : 'rgba(255,255,255,0.75)';
+      ctx.font = `900 ${aspect === 'landscape' ? 22 : isStory ? 28 : 26}px ${FONT_STACK}`;
+      ctx.fillText(`${row.valB}${row.winner === 'B' ? ' ★' : ''}`, width - pad - 22, midY);
+
+      // Proportional comparison strip along bottom of row
+      if (row.winner !== 'zero') {
+        const barX = pad + 22;
+        const barW = width - pad * 2 - 44;
+        const barY = y + rowH - 11;
+        const barH = 4;
+        const splitX = barX + Math.round(barW * Math.max(0.06, Math.min(0.94, row.shareA)));
+
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        roundRectPath(ctx, barX, barY, barW, barH, 2);
+        ctx.fill();
+
+        ctx.fillStyle = row.winner === 'tie' ? '#FACC15' : '#10B981';
+        roundRectPath(ctx, barX, barY, Math.max(4, splitX - barX - 2), barH, 2);
+        ctx.fill();
+
+        ctx.fillStyle = row.winner === 'tie' ? '#FACC15' : '#F42A41';
+        roundRectPath(ctx, splitX + 2, barY, Math.max(4, barX + barW - (splitX + 2)), barH, 2);
+        ctx.fill();
+      }
+    });
+  }
 
   // Footer
   const footerY = height - 36;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.fillStyle = 'rgba(255,255,255,0.68)';
   ctx.font = `600 13px ${FONT_STACK}`;
+  const trioQuery = isTrio && playerC ? `&c=${playerC.id}` : '';
   ctx.fillText(
-    `cricketer.bd/compare?a=${playerA.id}&b=${playerB.id}&f=${format}`,
+    `cricketer.bd/compare?a=${playerA.id}&b=${playerB.id}${trioQuery}&f=${format}`,
     pad,
     footerY
   );
