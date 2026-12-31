@@ -17,6 +17,8 @@ import {
   Cloud,
   Send,
   Check,
+  Target,
+  Trash2,
 } from 'lucide-react';
 import SEOHead from '../components/SEOHead';
 import QuizLeaderboard from '../components/QuizLeaderboard';
@@ -44,6 +46,10 @@ import {
   writeQuizBestScores,
 } from '../utils/quizStorage';
 import { recordDailyMissionComplete } from '../utils/dailyStreakLoop';
+import {
+  recordQuizRound,
+  useQuizProgress,
+} from '../services/fanActivityProgress';
 import FriendChallengeBanner from '../components/FriendChallengeBanner';
 import FriendChallengeActions from '../components/FriendChallengeActions';
 import ChallengeLinkGenerator from '../components/ChallengeLinkGenerator';
@@ -66,9 +72,34 @@ export default function QuizPage() {
   const { lang, t } = useLanguage();
   const { track } = useTrackEvent();
   const [state, setState] = useState<QuizState>('START');
-  const [categoryFilter, setCategoryFilter] = useState<QuizCategoryFilter>('all');
-  const [quizMode, setQuizMode] = useState<QuizMode>('all');
-  const [difficulty, setDifficulty] = useState<QuizDifficulty>('standard');
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const parseCatParam = (raw: string | null): QuizCategoryFilter => {
+    if (
+      raw === 'world-cups' ||
+      raw === 'womens-tigers' ||
+      raw === 'test-history' ||
+      raw === 'captains'
+    ) {
+      return raw;
+    }
+    return 'all';
+  };
+  const parseDiffParam = (raw: string | null): QuizDifficulty =>
+    raw === 'blitz' ? 'blitz' : 'standard';
+  const parseModeParam = (raw: string | null): QuizMode =>
+    raw === 'quick10' ? 'quick10' : 'all';
+
+  const [categoryFilter, setCategoryFilter] = useState<QuizCategoryFilter>(() =>
+    parseCatParam(searchParams.get('cat'))
+  );
+  const [quizMode, setQuizMode] = useState<QuizMode>(() =>
+    parseModeParam(searchParams.get('mode'))
+  );
+  const [difficulty, setDifficulty] = useState<QuizDifficulty>(() =>
+    parseDiffParam(searchParams.get('diff'))
+  );
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'missed'>('all');
 
   const [activeCategory, setActiveCategory] = useState<QuizCategoryFilter>('all');
   const [activeMode, setActiveMode] = useState<QuizMode>('all');
@@ -84,12 +115,58 @@ export default function QuizPage() {
   >([]);
   const [bestByKey, setBestByKey] = useState<QuizBestMap>(() => readQuizBestScores());
   const { passport } = useFanSync();
-  const [searchParams, setSearchParams] = useSearchParams();
   const [postingScore, setPostingScore] = useState(false);
   const [scorePosted, setScorePosted] = useState(false);
   const [leaderboardVersion, setLeaderboardVersion] = useState(0);
   const [activeSeed, setActiveSeed] = useState<number>(() => generateChallengeSeed());
+  const [isMissedPractice, setIsMissedPractice] = useState(false);
   const appliedChallengeRef = useRef<string | null>(null);
+  const {
+    progress: quizProgress,
+    averagePct: quizAvgPct,
+    missedCount: quizMissedCount,
+    clearHistory: clearQuizHistory,
+    clearMissed: clearQuizMissed,
+  } = useQuizProgress();
+
+  const updateQuizUrlParams = useCallback(
+    (next: { cat?: QuizCategoryFilter; diff?: QuizDifficulty; mode?: QuizMode }) => {
+      const params = new URLSearchParams(searchParams);
+      if (next.cat !== undefined) {
+        if (next.cat === 'all') params.delete('cat');
+        else params.set('cat', next.cat);
+      }
+      if (next.diff !== undefined) {
+        if (next.diff === 'standard') params.delete('diff');
+        else params.set('diff', next.diff);
+      }
+      if (next.mode !== undefined) {
+        if (next.mode === 'all') params.delete('mode');
+        else params.set('mode', next.mode);
+      }
+      setSearchParams(params, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  const selectCategory = (cat: QuizCategoryFilter) => {
+    setCategoryFilter(cat);
+    updateQuizUrlParams({ cat });
+  };
+  const selectDifficulty = (diff: QuizDifficulty) => {
+    setDifficulty(diff);
+    updateQuizUrlParams({ diff });
+  };
+  const selectQuizMode = (mode: QuizMode) => {
+    setQuizMode(mode);
+    updateQuizUrlParams({ mode });
+  };
+  const resetQuizFilters = () => {
+    setCategoryFilter('all');
+    setDifficulty('standard');
+    setQuizMode('all');
+    updateQuizUrlParams({ cat: 'all', diff: 'standard', mode: 'all' });
+  };
 
   const rawChallengeParam = searchParams.get('ch');
   const incomingChallenge = useMemo(() => {
@@ -187,6 +264,12 @@ export default function QuizPage() {
     return enrichedQuestions.filter((q) => q.category === categoryFilter);
   }, [enrichedQuestions, categoryFilter]);
 
+  const missedQuestionsPool = useMemo(() => {
+    if (quizProgress.missedIds.length === 0) return [];
+    const missedSet = new Set(quizProgress.missedIds);
+    return enrichedQuestions.filter((q) => missedSet.has(q.id));
+  }, [enrichedQuestions, quizProgress.missedIds]);
+
   const effectiveSelectedMode: QuizMode =
     filteredQuestions.length > 10 ? quizMode : 'all';
 
@@ -224,18 +307,28 @@ export default function QuizPage() {
     [lang]
   );
 
-  const handleStartQuiz = (modeOverride?: QuizMode) => {
-    const pool = filteredQuestions.length > 0 ? filteredQuestions : enrichedQuestions;
-    const mode: QuizMode = pool.length > 10 ? (modeOverride ?? effectiveSelectedMode) : 'all';
-    const useChallengeSeed = Boolean(incomingChallenge?.qSeed && mode === 'quick10');
+  const handleStartQuiz = (modeOverride?: QuizMode, practiceMissed = false) => {
+    const useMissedPool = practiceMissed && missedQuestionsPool.length > 0;
+    const pool = useMissedPool
+      ? missedQuestionsPool
+      : filteredQuestions.length > 0
+        ? filteredQuestions
+        : enrichedQuestions;
+    const mode: QuizMode = useMissedPool
+      ? 'all'
+      : pool.length > 10
+        ? (modeOverride ?? effectiveSelectedMode)
+        : 'all';
+    const useChallengeSeed = !useMissedPool && Boolean(incomingChallenge?.qSeed && mode === 'quick10');
     const roundSeed = useChallengeSeed ? incomingChallenge!.qSeed! : generateChallengeSeed();
     let selected = pool;
-    if (mode === 'quick10' && pool.length > 10) {
+    if (!useMissedPool && mode === 'quick10' && pool.length > 10) {
       selected = seededShuffle(pool, roundSeed).slice(0, 10);
     }
 
+    setIsMissedPractice(useMissedPool);
     setActiveSeed(roundSeed);
-    setActiveCategory(categoryFilter);
+    setActiveCategory(useMissedPool ? 'all' : categoryFilter);
     setActiveMode(mode);
     setActiveDifficulty(difficulty);
     setActiveQuestions(selected);
@@ -246,12 +339,13 @@ export default function QuizPage() {
     setIsAnswered(false);
     setTimeLeft(BLITZ_SECONDS_PER_QUESTION);
     setUserAnswers([]);
+    setReviewFilter('all');
     setScorePosted(false);
     setPostingScore(false);
     track('quiz_start', {
       mode,
       difficulty,
-      category: categoryFilter,
+      category: useMissedPool ? 'missed-review' : categoryFilter,
       total: selected.length,
     });
   };
@@ -316,24 +410,47 @@ export default function QuizPage() {
     } else {
       const total = QUIZ_QUESTIONS.length;
       const pct = total > 0 ? Math.round((score / total) * 100) : 0;
-      const candidate: QuizBestRecord = { score, total, pct };
-      const bestKey = makeQuizBestKey(activeCategory, activeMode, activeDifficulty);
-      const prevModeBest = bestByKey[bestKey];
-      if (
-        !prevModeBest ||
-        pct > prevModeBest.pct ||
-        (pct === prevModeBest.pct && score > prevModeBest.score)
-      ) {
-        const updatedBest: QuizBestMap = { ...bestByKey, [bestKey]: candidate };
-        setBestByKey(updatedBest);
-        writeQuizBestScores(updatedBest, true);
+
+      // Save local round history & update missed-questions practice queue (zero Firestore)
+      const correctQuestionIds: string[] = [];
+      const missedQuestionIds: string[] = [];
+      QUIZ_QUESTIONS.forEach((q, idx) => {
+        const ans = userAnswers.find((a) => a.questionIndex === idx);
+        if (ans?.isCorrect) correctQuestionIds.push(q.id);
+        else missedQuestionIds.push(q.id);
+      });
+      recordQuizRound({
+        category: activeCategory,
+        mode: activeMode,
+        difficulty: activeDifficulty,
+        score,
+        total,
+        pct,
+        correctQuestionIds,
+        missedQuestionIds,
+        isMissedPractice,
+      });
+
+      if (!isMissedPractice) {
+        const candidate: QuizBestRecord = { score, total, pct };
+        const bestKey = makeQuizBestKey(activeCategory, activeMode, activeDifficulty);
+        const prevModeBest = bestByKey[bestKey];
+        if (
+          !prevModeBest ||
+          pct > prevModeBest.pct ||
+          (pct === prevModeBest.pct && score > prevModeBest.score)
+        ) {
+          const updatedBest: QuizBestMap = { ...bestByKey, [bestKey]: candidate };
+          setBestByKey(updatedBest);
+          writeQuizBestScores(updatedBest, true);
+        }
       }
       track('quiz_complete', { score, total });
       recordDailyMissionComplete('grid_or_quiz');
       setState('RESULTS');
 
-      // If signed in and opted into the community leaderboard, auto-post the result
-      if (isSignedIn && leaderboardOptIn && total > 0) {
+      // If signed in and opted into the community leaderboard, auto-post standard rounds
+      if (!isMissedPractice && isSignedIn && leaderboardOptIn && total > 0) {
         setPostingScore(true);
         void publishQuizScore({
           category: activeCategory,
@@ -417,6 +534,30 @@ export default function QuizPage() {
     effectiveSelectedMode === 'quick10' && filteredQuestions.length > 10
       ? 10
       : filteredQuestions.length;
+
+  const getCategoryBestPct = useCallback(
+    (cat: QuizCategoryFilter): number | null => {
+      const candidates: QuizBestRecord[] = [];
+      (['all', 'quick10'] as QuizMode[]).forEach((m) => {
+        (['standard', 'blitz'] as QuizDifficulty[]).forEach((d) => {
+          const rec = bestByKey[makeQuizBestKey(cat, m, d)];
+          if (rec) candidates.push(rec);
+        });
+      });
+      if (candidates.length === 0) return null;
+      return Math.max(...candidates.map((c) => c.pct));
+    },
+    [bestByKey]
+  );
+
+  const hasNonDefaultFilters =
+    categoryFilter !== 'all' || difficulty !== 'standard' || quizMode !== 'all';
+
+  const correctAnswerCount = useMemo(
+    () => userAnswers.filter((a) => a.isCorrect).length,
+    [userAnswers]
+  );
+  const missedAnswerCount = Math.max(0, QUIZ_QUESTIONS.length - correctAnswerCount);
 
   return (
     <div className="bg-gray-50 dark:bg-slate-950 min-h-screen pb-20">
@@ -533,9 +674,20 @@ export default function QuizPage() {
 
               {/* Category Filter */}
               <div className="mb-7 text-left">
-                <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-400 mb-3 text-center">
-                  {t.quizPage.categoryLabel}
-                </p>
+                <div className="flex items-center justify-center gap-3 mb-3">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-400">
+                    {t.quizPage.categoryLabel}
+                  </p>
+                  {hasNonDefaultFilters && (
+                    <button
+                      type="button"
+                      onClick={resetQuizFilters}
+                      className="text-[10px] font-black uppercase tracking-wider text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                    </button>
+                  )}
+                </div>
                 <div
                   className="flex flex-wrap items-center justify-center gap-2"
                   role="group"
@@ -543,18 +695,32 @@ export default function QuizPage() {
                 >
                   {availableCategoryFilters.map((cat) => {
                     const active = categoryFilter === cat;
+                    const bestPct = getCategoryBestPct(cat);
                     return (
                       <button
                         key={cat}
                         type="button"
-                        onClick={() => setCategoryFilter(cat)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer tabular-nums ${
+                        onClick={() => selectCategory(cat)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer tabular-nums ${
                           active
                             ? 'bg-[#006a4e] text-white border-[#006a4e] shadow-sm'
                             : 'bg-gray-50 dark:bg-slate-800/70 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-[#006a4e] dark:hover:border-emerald-400 hover:text-[#006a4e] dark:hover:text-emerald-400'
                         }`}
                       >
-                        {getCategoryLabel(cat)} ({formatNumber(categoryCounts[cat], lang)})
+                        <span>
+                          {getCategoryLabel(cat)} ({formatNumber(categoryCounts[cat], lang)})
+                        </span>
+                        {bestPct !== null && (
+                          <span
+                            className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : 'bg-flag-50 dark:bg-emerald-950/70 text-flag-700 dark:text-emerald-300'
+                            }`}
+                          >
+                            {formatNumber(bestPct, lang)}%
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -573,7 +739,7 @@ export default function QuizPage() {
                 >
                   <button
                     type="button"
-                    onClick={() => setDifficulty('standard')}
+                    onClick={() => selectDifficulty('standard')}
                     className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
                       difficulty === 'standard'
                         ? 'border-[#006a4e] dark:border-emerald-500 bg-flag-50/70 dark:bg-emerald-950/60'
@@ -594,7 +760,7 @@ export default function QuizPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDifficulty('blitz')}
+                    onClick={() => selectDifficulty('blitz')}
                     className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
                       difficulty === 'blitz'
                         ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/50'
@@ -625,7 +791,7 @@ export default function QuizPage() {
                 >
                   <button
                     type="button"
-                    onClick={() => setQuizMode('all')}
+                    onClick={() => selectQuizMode('all')}
                     className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer tabular-nums ${
                       effectiveSelectedMode === 'all'
                         ? 'bg-[#006a4e] text-white shadow-sm'
@@ -636,7 +802,7 @@ export default function QuizPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setQuizMode('quick10')}
+                    onClick={() => selectQuizMode('quick10')}
                     className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer tabular-nums ${
                       effectiveSelectedMode === 'quick10'
                         ? 'bg-[#006a4e] text-white shadow-sm'
@@ -647,6 +813,51 @@ export default function QuizPage() {
                   </button>
                 </div>
               )}
+
+              {/* Quick Topic Launch Presets */}
+              <div className="mb-6 flex flex-wrap items-center justify-center gap-2">
+                {missedQuestionsPool.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartQuiz('all', true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-bold hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors cursor-pointer tabular-nums"
+                  >
+                    <Target className="w-3 h-3" aria-hidden="true" />
+                    <span>
+                      {lang === 'bn'
+                        ? `ভুল প্রশ্ন অনুশীলন (${formatNumber(missedQuestionsPool.length, 'bn')})`
+                        : `Retry Missed (${missedQuestionsPool.length})`}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter('all');
+                    setDifficulty('blitz');
+                    setQuizMode('quick10');
+                    updateQuizUrlParams({ cat: 'all', diff: 'blitz', mode: 'quick10' });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors cursor-pointer"
+                >
+                  <Zap className="w-3 h-3" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'কুইক ১০ ব্লিটজ' : 'Quick 10 Blitz'}</span>
+                </button>
+                <Link
+                  to="/daily"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 text-[11px] font-bold hover:border-[#006a4e] dark:hover:border-emerald-400 transition-colors"
+                >
+                  <span>{lang === 'bn' ? 'দৈনিক চ্যালেঞ্জ' : 'Daily Challenge'}</span>
+                  <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/games"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 text-[11px] font-bold hover:border-[#006a4e] dark:hover:border-emerald-400 transition-colors"
+                >
+                  <span>{lang === 'bn' ? 'মিনি গেমস আর্কেড' : 'Mini-Games Arcade'}</span>
+                  <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                </Link>
+              </div>
 
               {startBestRecord && (
                 <p className="text-xs font-bold text-gray-500 dark:text-slate-400 mb-6 tabular-nums">
@@ -660,13 +871,120 @@ export default function QuizPage() {
               )}
 
                 <button
-                  onClick={() => handleStartQuiz()}
+                  onClick={() => handleStartQuiz(undefined, false)}
                   disabled={filteredQuestions.length === 0}
                   className="w-full py-5 bg-[#006a4e] text-white rounded-2xl font-black uppercase tracking-widest hover:bg-[#005a42] transition-all shadow-lg hover:shadow-xl active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   {t.quizPage.startQuiz}
                 </button>
               </div>
+
+              {/* Local Progress, Pass Streak & Recent Rounds (zero Firestore) */}
+              {(quizProgress.history.length > 0 || quizMissedCount > 0) && (
+                <section
+                  aria-label={lang === 'bn' ? 'সাম্প্রতিক কুইজ ইতিহাস' : 'Recent Quiz History'}
+                  className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 shadow-sm border border-gray-100 dark:border-slate-800 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100 dark:border-slate-800">
+                    <div>
+                      <h3 className="text-sm font-black uppercase tracking-wider text-gray-900 dark:text-slate-100">
+                        {lang === 'bn' ? 'আপনার স্থানীয় কুইজ অগ্রগতি' : 'Your Recent Rounds & Streak'}
+                      </h3>
+                      <p className="text-[11px] text-gray-500 dark:text-slate-400">
+                        {lang === 'bn'
+                          ? '৭০% বা বেশি স্কোরে পাসের ধারা বাড়ে — কেবল এই ডিভাইসে সংরক্ষিত।'
+                          : 'Score 70%+ to build your pass streak. Stored locally on this device.'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {quizMissedCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearQuizMissed}
+                          className="text-[11px] font-bold text-gray-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'ভুল তালিকা মুছুন' : 'Clear Missed'}
+                        </button>
+                      )}
+                      {quizProgress.history.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearQuizHistory}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>{lang === 'bn' ? 'ইতিহাস মুছুন' : 'Clear History'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5 text-center">
+                    <div className="rounded-xl bg-gray-50 dark:bg-slate-800/70 p-3">
+                      <div className="text-lg font-black text-[#006a4e] dark:text-emerald-400 tabular-nums">
+                        {formatNumber(quizProgress.passStreak, lang)}
+                      </div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                        {lang === 'bn' ? 'পাস ধারা' : 'Pass Streak'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-gray-50 dark:bg-slate-800/70 p-3">
+                      <div className="text-lg font-black text-gray-900 dark:text-white tabular-nums">
+                        {formatNumber(quizAvgPct, lang)}%
+                      </div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                        {lang === 'bn' ? 'গড় নির্ভুলতা' : 'Avg Accuracy'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-gray-50 dark:bg-slate-800/70 p-3">
+                      <div className="text-lg font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                        {formatNumber(quizMissedCount, lang)}
+                      </div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                        {lang === 'bn' ? 'বাকি ভুল প্রশ্ন' : 'Missed Queue'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {quizProgress.history.length > 0 && (
+                    <div className="space-y-1.5">
+                      {quizProgress.history.slice(0, 5).map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-gray-50/80 dark:bg-slate-800/40 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                item.pct >= 70 ? 'bg-emerald-500' : 'bg-amber-500'
+                              }`}
+                            />
+                            <span className="font-bold text-gray-800 dark:text-slate-200 truncate">
+                              {item.isMissedPractice
+                                ? lang === 'bn'
+                                  ? 'ভুল প্রশ্ন অনুশীলন'
+                                  : 'Missed Review'
+                                : getCategoryLabel(item.category)}
+                            </span>
+                            <span className="text-[10px] font-semibold uppercase text-gray-400 dark:text-slate-500 shrink-0">
+                              {item.difficulty === 'blitz'
+                                ? lang === 'bn'
+                                  ? 'ব্লিটজ'
+                                  : 'Blitz'
+                                : lang === 'bn'
+                                  ? 'স্ট্যান্ডার্ড'
+                                  : 'Std'}
+                            </span>
+                          </div>
+                          <span className="font-black text-gray-900 dark:text-white tabular-nums shrink-0">
+                            {formatNumber(item.score, lang)}/{formatNumber(item.total, lang)} ({formatNumber(item.pct, lang)}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
 
               <ChallengeLinkGenerator
                 defaultGame="quiz"
@@ -991,12 +1309,26 @@ export default function QuizPage() {
 
                 <div className="flex flex-col md:flex-row gap-3">
                   <button
-                    onClick={() => handleStartQuiz(activeMode)}
+                    onClick={() => handleStartQuiz(activeMode, isMissedPractice)}
                     className="flex-1 py-3.5 bg-flag-500 text-white rounded-xl font-bold uppercase tracking-wider text-xs hover:bg-flag-600 transition-all flex items-center justify-center space-x-2 cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
                     <span>{t.quizPage.playAgain}</span>
                   </button>
+                  {missedQuestionsPool.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartQuiz('all', true)}
+                      className="flex-1 py-3.5 bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl font-bold uppercase tracking-wider text-xs hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all flex items-center justify-center gap-1.5 cursor-pointer tabular-nums"
+                    >
+                      <Target className="w-4 h-4" />
+                      <span>
+                        {lang === 'bn'
+                          ? `ভুল অনুশীলন (${formatNumber(missedQuestionsPool.length, 'bn')})`
+                          : `Retry Missed (${missedQuestionsPool.length})`}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setState('START')}
@@ -1022,12 +1354,46 @@ export default function QuizPage() {
 
               {/* Summary List */}
               <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-sm border border-gray-100 dark:border-slate-800">
-                <h3 className="text-xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-6 border-b border-gray-100 dark:border-slate-800 pb-4">
-                  {t.quizPage.questionSummary}
-                </h3>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 border-b border-gray-100 dark:border-slate-800 pb-4">
+                  <h3 className="text-xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight">
+                    {t.quizPage.questionSummary}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'bn' ? 'ফলাফল ফিল্টার' : 'Filter summary'}>
+                    {(
+                      [
+                        { id: 'all' as const, labelEn: `All (${QUIZ_QUESTIONS.length})`, labelBn: `সব (${formatNumber(QUIZ_QUESTIONS.length, 'bn')})` },
+                        { id: 'correct' as const, labelEn: `Correct (${correctAnswerCount})`, labelBn: `সঠিক (${formatNumber(correctAnswerCount, 'bn')})` },
+                        { id: 'missed' as const, labelEn: `Missed (${missedAnswerCount})`, labelBn: `ভুল (${formatNumber(missedAnswerCount, 'bn')})` },
+                      ] as const
+                    ).map((pill) => {
+                      const active = reviewFilter === pill.id;
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => setReviewFilter(pill.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer tabular-nums ${
+                            active
+                              ? 'bg-[#006a4e] text-white'
+                              : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {lang === 'bn' ? pill.labelBn : pill.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <div className="space-y-6">
-                  {QUIZ_QUESTIONS.map((q, idx) => {
+                  {QUIZ_QUESTIONS.map((q, idx) => ({ q, idx }))
+                    .filter(({ idx }) => {
+                      const ans = userAnswers.find((a) => a.questionIndex === idx);
+                      if (reviewFilter === 'correct') return Boolean(ans?.isCorrect);
+                      if (reviewFilter === 'missed') return !ans?.isCorrect;
+                      return true;
+                    })
+                    .map(({ q, idx }) => {
                     const answer = userAnswers.find((a) => a.questionIndex === idx);
                     const isTimeout = answer?.selectedOption === TIMEOUT_SENTINEL;
                     const locQ = getLocalizedQuizText(q.id, q.question, q.answer, lang, {

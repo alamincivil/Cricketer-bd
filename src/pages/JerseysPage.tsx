@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
   ArrowRight,
   Check,
+  Clock,
   Eye,
   Flame,
   ImageDown,
+  LayoutGrid,
   RotateCw,
   ScrollText,
+  Search,
   Shirt,
   Sparkles,
   Trophy,
@@ -37,18 +40,73 @@ import {
 } from '../services/jerseyVotes';
 
 type DecadeFilter = 'all' | 'early' | '2010s' | '2020s';
+type JerseySort = 'oldest' | 'newest' | 'votes';
+type JerseyView = 'grid' | 'timeline';
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function normalizeDigits(str: string): string {
+  return str.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+}
+
+const VALID_JERSEY_CATS: Array<'all' | JerseyCategory> = ['all', 'world-cup', 'test', 'tigresses', 'u19'];
+const VALID_DECADES: DecadeFilter[] = ['all', 'early', '2010s', '2020s'];
+const VALID_SORTS: JerseySort[] = ['oldest', 'newest', 'votes'];
+const VALID_VIEWS: JerseyView[] = ['grid', 'timeline'];
 
 export default function JerseysPage() {
   const { lang } = useLanguage();
   const { players } = useData();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const playerIdsSet = useMemo(() => new Set(players.map((p) => p.id)), [players]);
 
-  const [category, setCategory] = useState<'all' | JerseyCategory>('all');
-  const [decade, setDecade] = useState<DecadeFilter>('all');
+  const rawCat = searchParams.get('category') as ('all' | JerseyCategory) | null;
+  const rawDecade = searchParams.get('decade') as DecadeFilter | null;
+  const rawSort = searchParams.get('sort') as JerseySort | null;
+  const rawView = searchParams.get('view') as JerseyView | null;
+
+  const [category, setCategory] = useState<'all' | JerseyCategory>(
+    rawCat && VALID_JERSEY_CATS.includes(rawCat) ? rawCat : 'all'
+  );
+  const [decade, setDecade] = useState<DecadeFilter>(
+    rawDecade && VALID_DECADES.includes(rawDecade) ? rawDecade : 'all'
+  );
+  const [sortBy, setSortBy] = useState<JerseySort>(
+    rawSort && VALID_SORTS.includes(rawSort) ? rawSort : 'oldest'
+  );
+  const [viewMode, setViewMode] = useState<JerseyView>(
+    rawView && VALID_VIEWS.includes(rawView) ? rawView : 'grid'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
   const [globalSide, setGlobalSide] = useState<'front' | 'back'>('front');
   const [flippedIds, setFlippedIds] = useState<Record<string, 'front' | 'back'>>({});
+
+  const updateFilterParams = (updates: {
+    category?: 'all' | JerseyCategory;
+    decade?: DecadeFilter;
+    sort?: JerseySort;
+    view?: JerseyView;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.category !== undefined) {
+      if (updates.category === 'all') next.delete('category');
+      else next.set('category', updates.category);
+    }
+    if (updates.decade !== undefined) {
+      if (updates.decade === 'all') next.delete('decade');
+      else next.set('decade', updates.decade);
+    }
+    if (updates.sort !== undefined) {
+      if (updates.sort === 'oldest') next.delete('sort');
+      else next.set('sort', updates.sort);
+    }
+    if (updates.view !== undefined) {
+      if (updates.view === 'grid') next.delete('view');
+      else next.set('view', updates.view);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [votes, setVotes] = useState<Record<string, number>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
@@ -131,14 +189,67 @@ export default function JerseysPage() {
   }, []);
 
   const filteredJerseys = useMemo(() => {
-    return JERSEY_ENTRIES.filter((j) => {
+    const q = normalizeDigits(searchQuery.trim()).toLowerCase();
+    const matches = JERSEY_ENTRIES.filter((j) => {
       if (category !== 'all' && j.category !== category) return false;
       if (decade === 'early' && j.year >= 2010) return false;
       if (decade === '2010s' && (j.year < 2010 || j.year >= 2020)) return false;
       if (decade === '2020s' && j.year < 2020) return false;
+      if (q) {
+        const haystack = normalizeDigits(
+          [
+            String(j.year),
+            j.yearBn,
+            j.titleEn,
+            j.titleBn,
+            j.tournamentEn,
+            j.tournamentBn,
+            j.formatLabelEn,
+            j.formatLabelBn,
+            j.sampleName,
+            ...j.heroNamesEn,
+            ...j.heroNamesBn,
+            ...j.palette.swatches.flatMap((s) => [s.labelEn, s.labelBn]),
+          ].join(' ')
+        ).toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
       return true;
-    }).sort((a, b) => a.year - b.year);
-  }, [category, decade]);
+    });
+
+    return matches.sort((a, b) => {
+      if (sortBy === 'newest') return b.year - a.year;
+      if (sortBy === 'votes') return (votes[b.id] ?? 0) - (votes[a.id] ?? 0) || b.year - a.year;
+      return a.year - b.year;
+    });
+  }, [category, decade, searchQuery, sortBy, votes]);
+
+  const kitYears = useMemo(() => {
+    const yrs = Array.from(new Set(filteredJerseys.map((j) => j.year)));
+    return yrs.sort((a, b) => (sortBy === 'newest' ? b - a : a - b));
+  }, [filteredJerseys, sortBy]);
+
+  const scrollToKitYear = (yr: number) => {
+    const target = filteredJerseys.find((j) => j.year === yr);
+    if (!target) return;
+    const id = viewMode === 'timeline' ? `jtl-${target.id}` : target.id;
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const hasGalleryFilters =
+    category !== 'all' || decade !== 'all' || sortBy !== 'oldest' || searchQuery.trim() !== '';
+
+  const resetGalleryFilters = () => {
+    setCategory('all');
+    setDecade('all');
+    setSortBy('oldest');
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('category');
+    next.delete('decade');
+    next.delete('sort');
+    setSearchParams(next, { replace: true });
+  };
 
   const heroLeft = JERSEY_BY_ID.get('1999-wc-northampton')!;
   const heroCenter = JERSEY_BY_ID.get('2019-wc-england')!;
@@ -548,59 +659,198 @@ export default function JerseysPage() {
               </div>
             </div>
 
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              {/* Category Tabs */}
-              <div className="flex flex-wrap items-center gap-2">
-                {(['all', 'world-cup', 'test', 'tigresses', 'u19'] as const).map((cat) => {
-                  const active = category === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategory(cat)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-flag-700 dark:bg-emerald-600 text-white shadow-sm'
-                          : 'bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-gray-700 dark:text-slate-300 hover:border-flag-500 dark:hover:border-emerald-500'
-                      }`}
-                    >
-                      <span>{categoryLabel(cat)}</span>
-                      <span
-                        className={`text-[11px] tabular-nums ${
-                          active ? 'text-emerald-100' : 'text-gray-400 dark:text-slate-500'
+            <div className="space-y-3">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                {/* Category Tabs */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['all', 'world-cup', 'test', 'tigresses', 'u19'] as const).map((cat) => {
+                    const active = category === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setCategory(cat);
+                          updateFilterParams({ category: cat });
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-flag-700 dark:bg-emerald-600 text-white shadow-sm'
+                            : 'bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-gray-700 dark:text-slate-300 hover:border-flag-500 dark:hover:border-emerald-500'
                         }`}
                       >
-                        {formatNumber(categoryCounts[cat], lang)}
-                      </span>
+                        <span>{categoryLabel(cat)}</span>
+                        <span
+                          className={`text-[11px] tabular-nums ${
+                            active ? 'text-emerald-100' : 'text-gray-400 dark:text-slate-500'
+                          }`}
+                        >
+                          {formatNumber(categoryCounts[cat], lang)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Search Input */}
+                <div className="relative w-full md:w-72 shrink-0">
+                  <Search
+                    className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={
+                      lang === 'bn'
+                        ? 'সাল, টুর্নামেন্ট, খেলোয়াড় বা রঙ খুঁজুন...'
+                        : 'Search year, tournament, player, or color...'
+                    }
+                    className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-900 dark:text-slate-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500 dark:focus:ring-emerald-400"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
                     </button>
-                  );
-                })}
+                  )}
+                </div>
               </div>
 
-              {/* Decade Filter */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', en: 'All Eras', bn: 'সব যুগ' },
-                    { id: 'early', en: '1997–2009', bn: '১৯৯৭–২০০৯' },
-                    { id: '2010s', en: '2010–2019', bn: '২০১০–২০১৯' },
-                    { id: '2020s', en: '2020–2024', bn: '২০২০–২০২৪' },
-                  ] as const
-                ).map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => setDecade(d.id)}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      decade === d.id
-                        ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                        : 'text-gray-600 dark:text-slate-400 hover:bg-gray-200/70 dark:hover:bg-slate-800'
-                    }`}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {/* Decade Filter */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', en: 'All Eras', bn: 'সব যুগ' },
+                      { id: 'early', en: '1997–2009', bn: '১৯৯৭–২০০৯' },
+                      { id: '2010s', en: '2010–2019', bn: '২০১০–২০১৯' },
+                      { id: '2020s', en: '2020–2024', bn: '২০২০–২০২৪' },
+                    ] as const
+                  ).map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => {
+                        setDecade(d.id);
+                        updateFilterParams({ decade: d.id });
+                      }}
+                      className={`px-3 py-1.5 min-h-[32px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        decade === d.id
+                          ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                          : 'text-gray-600 dark:text-slate-400 hover:bg-gray-200/70 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {lang === 'bn' ? d.bn : d.en}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Sort + View Toggle + Count + Reset */}
+                <div className="flex flex-wrap items-center gap-3">
+                  <div
+                    className="inline-flex items-center p-1 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-xl"
+                    role="group"
+                    aria-label={lang === 'bn' ? 'প্রদর্শনের ধরন' : 'View mode'}
                   >
-                    {lang === 'bn' ? d.bn : d.en}
-                  </button>
-                ))}
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === 'grid'}
+                      onClick={() => {
+                        setViewMode('grid');
+                        updateFilterParams({ view: 'grid' });
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        viewMode === 'grid'
+                          ? 'bg-flag-700 dark:bg-emerald-600 text-white'
+                          : 'text-gray-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'গ্যালারি' : 'Grid'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === 'timeline'}
+                      onClick={() => {
+                        setViewMode('timeline');
+                        updateFilterParams({ view: 'timeline' });
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        viewMode === 'timeline'
+                          ? 'bg-flag-700 dark:bg-emerald-600 text-white'
+                          : 'text-gray-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'টাইমলাইন' : 'Timeline'}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <label
+                      htmlFor="jersey-sort"
+                      className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400 whitespace-nowrap"
+                    >
+                      {lang === 'bn' ? 'সাজান:' : 'Sort:'}
+                    </label>
+                    <select
+                      id="jersey-sort"
+                      value={sortBy}
+                      onChange={(e) => {
+                        const val = e.target.value as JerseySort;
+                        setSortBy(val);
+                        updateFilterParams({ sort: val });
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-flag-500 cursor-pointer"
+                    >
+                      <option value="oldest">{lang === 'bn' ? 'পুরাতন → নতুন' : 'Oldest → Newest'}</option>
+                      <option value="newest">{lang === 'bn' ? 'নতুন → পুরাতন' : 'Newest → Oldest'}</option>
+                      <option value="votes">{lang === 'bn' ? 'সর্বাধিক ভোট' : 'Most Voted'}</option>
+                    </select>
+                  </div>
+
+                  <span className="text-xs font-semibold text-gray-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                    {lang === 'bn'
+                      ? `${formatNumber(filteredJerseys.length, lang)}টি জার্সি`
+                      : `${formatNumber(filteredJerseys.length, lang)} kits`}
+                  </span>
+
+                  {hasGalleryFilters && (
+                    <button
+                      type="button"
+                      onClick={resetGalleryFilters}
+                      className="text-xs font-extrabold text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {/* Horizontal Year Scrubber */}
+              {kitYears.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pt-1 pb-0.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400 whitespace-nowrap shrink-0 mr-1">
+                    {lang === 'bn' ? 'বছরে যান:' : 'Jump year:'}
+                  </span>
+                  {kitYears.map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => scrollToKitYear(yr)}
+                      className="px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] font-bold tabular-nums bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-300 hover:border-flag-500 dark:hover:border-emerald-400 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      {lang === 'bn' ? formatNumber(yr, lang) : yr}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -609,18 +859,147 @@ export default function JerseysPage() {
               <p className="text-sm font-semibold text-gray-600 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'এই ফিল্টারে কোনো জার্সি পাওয়া যায়নি।'
-                  : 'No jerseys match this category and era combination.'}
+                  : 'No jerseys match your current filters or search.'}
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setCategory('all');
-                  setDecade('all');
-                }}
+                onClick={resetGalleryFilters}
                 className="mt-3 text-xs font-extrabold text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
               >
                 {lang === 'bn' ? 'সব ফিল্টার রিসেট করুন' : 'Reset all filters'}
               </button>
+            </div>
+          ) : viewMode === 'timeline' ? (
+            <div className="relative pl-6 sm:pl-10 space-y-5 before:content-[''] before:absolute before:left-[9px] sm:before:left-[13px] before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-flag-600 before:via-amber-500 before:to-flag-red-600">
+              {filteredJerseys.map((jersey) => {
+                const side = getJerseySide(jersey.id);
+                const count = votes[jersey.id] ?? 0;
+                const lockedId = jersey.pollGroup === 'all-time' ? votedAllTime : votedModern;
+                const isVoted = lockedId === jersey.id;
+                const isCompared = compareIds.includes(jersey.id);
+
+                return (
+                  <article
+                    key={jersey.id}
+                    id={`jtl-${jersey.id}`}
+                    className={`relative rounded-2xl border bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm scroll-mt-24 transition-colors ${
+                      isCompared
+                        ? 'border-amber-500 ring-2 ring-amber-400/35'
+                        : 'border-gray-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <span
+                      className="absolute -left-6 sm:-left-10 top-7 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-flag-600 dark:bg-emerald-500 ring-4 ring-stone-50 dark:ring-slate-950 flex items-center justify-center"
+                      aria-hidden="true"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                    </span>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                      <div className="flex flex-col items-center gap-2 shrink-0">
+                        <div className="w-24 sm:w-28 rounded-xl bg-stone-50 dark:bg-slate-800/70 border border-gray-100 dark:border-slate-700 p-2">
+                          <JerseySvg jersey={jersey} side={side} className="w-full h-auto" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleFlip(jersey.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700 cursor-pointer"
+                        >
+                          <RotateCw className="w-3 h-3" aria-hidden="true" />
+                          <span>{side === 'front' ? (lang === 'bn' ? 'পেছনে' : 'Back') : lang === 'bn' ? 'সামনে' : 'Front'}</span>
+                        </button>
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider">
+                          <span className="text-flag-700 dark:text-emerald-400 tabular-nums">
+                            {lang === 'bn' ? jersey.yearBn : jersey.year} ·{' '}
+                            {lang === 'bn' ? jersey.formatLabelBn : jersey.formatLabelEn}
+                          </span>
+                          <span className="text-gray-500 dark:text-slate-400 tabular-nums">
+                            {formatNumber(count, lang)} {lang === 'bn' ? 'ভোট' : 'votes'}
+                          </span>
+                        </div>
+
+                        <div>
+                          <h3 className="text-lg sm:text-xl font-black text-gray-900 dark:text-white leading-snug">
+                            {lang === 'bn' ? jersey.titleBn : jersey.titleEn}
+                          </h3>
+                          <p className="text-xs font-bold text-flag-red-600 dark:text-rose-400">
+                            {lang === 'bn' ? jersey.tournamentBn : jersey.tournamentEn}
+                          </p>
+                        </div>
+
+                        <p className="text-xs sm:text-sm text-gray-600 dark:text-slate-300 leading-relaxed">
+                          {lang === 'bn' ? jersey.signatureMomentBn : jersey.signatureMomentEn}
+                        </p>
+
+                        {/* Palette Swatch Evolution Strip */}
+                        <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                          {jersey.palette.swatches.map((sw) => (
+                            <span
+                              key={sw.hex}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-600 dark:text-slate-400"
+                            >
+                              <span
+                                className="w-3.5 h-3.5 rounded-sm border border-black/20 dark:border-white/30 shrink-0"
+                                style={{ backgroundColor: sw.hex }}
+                              />
+                              <span>{lang === 'bn' ? sw.labelBn : sw.labelEn}</span>
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="pt-2.5 border-t border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleVote(jersey)}
+                            disabled={Boolean(lockedId) || Boolean(submittingId)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:cursor-default ${
+                              isVoted
+                                ? 'bg-flag-600 text-white'
+                                : lockedId
+                                  ? 'bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-slate-400'
+                                  : 'bg-flag-600 hover:bg-flag-700 text-white'
+                            }`}
+                          >
+                            {isVoted ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                            <span>{isVoted ? (lang === 'bn' ? 'ভোটকৃত' : 'Voted') : lang === 'bn' ? 'ভোট' : 'Vote'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleCompare(jersey.id)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
+                              isCompared
+                                ? 'bg-amber-500 text-slate-950 border-amber-500'
+                                : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <ArrowLeftRight className="w-3.5 h-3.5" />
+                            <span>{isCompared ? (lang === 'bn' ? 'নির্বাচিত' : 'Selected') : lang === 'bn' ? 'তুলনা' : 'Compare'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setInspectJersey(jersey)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{lang === 'bn' ? 'বিস্তারিত' : 'Inspect'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCardJersey(jersey)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-bold cursor-pointer"
+                          >
+                            <ImageDown className="w-3.5 h-3.5" />
+                            <span>PNG</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

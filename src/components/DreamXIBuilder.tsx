@@ -10,6 +10,9 @@ import {
   Copy,
   FolderOpen,
   ImageDown,
+  LayoutGrid,
+  ListOrdered,
+  MessageCircle,
   Plus,
   RotateCcw,
   Search,
@@ -36,6 +39,7 @@ import {
 import { Player } from '../types/player';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import PlayerAvatar from './PlayerAvatar';
+import DreamXIPitchBoard from './DreamXIPitchBoard';
 import StatCardModal from './StatCardModal';
 import {
   DREAM_XI_CHANGED_EVENT,
@@ -54,6 +58,115 @@ import {
 
 export type { DreamXIMode } from '../utils/dreamXiStorage';
 type RoleFilter = 'all' | 'batters' | 'wk' | 'all-rounders' | 'bowlers';
+type PoolSortKey = 'impact' | 'runs' | 'wickets' | 'matches';
+type SquadViewMode = 'pitch' | 'list';
+
+interface CuratedPreset {
+  id: string;
+  mode: DreamXIMode;
+  labelEn: string;
+  labelBn: string;
+  squadNameEn: string;
+  squadNameBn: string;
+  playerIds: string[];
+  captainId: string;
+  viceCaptainId: string;
+}
+
+const CURATED_PRESETS: CuratedPreset[] = [
+  {
+    id: 'golden-era',
+    mode: 'all-time',
+    labelEn: 'Golden Era XI',
+    labelBn: 'সোনালী প্রজন্ম XI',
+    squadNameEn: 'Golden Era Tigers XI',
+    squadNameBn: 'সোনালী প্রজন্মের টাইগার একাদশ',
+    playerIds: [
+      'tamim-iqbal',
+      'habibul-bashar',
+      'mominul-haque',
+      'mohammad-ashraful',
+      'shakib-al-hasan',
+      'mushfiqur-rahim',
+      'mahmudullah-riyad',
+      'mehidy-hasan-miraz',
+      'mashrafe-mortaza',
+      'taijul-islam',
+      'mustafizur-rahman',
+    ],
+    captainId: 'mashrafe-mortaza',
+    viceCaptainId: 'shakib-al-hasan',
+  },
+  {
+    id: 'wc-2019',
+    mode: 'odi',
+    labelEn: '2019 WC Heroes',
+    labelBn: '২০১৯ বিশ্বকাপ একাদশ',
+    squadNameEn: '2019 World Cup Heroes XI',
+    squadNameBn: '২০১৯ বিশ্বকাপ হিরোজ একাদশ',
+    playerIds: [
+      'tamim-iqbal',
+      'soumya-sarkar',
+      'shakib-al-hasan',
+      'mushfiqur-rahim',
+      'litton-das',
+      'mahmudullah-riyad',
+      'mosaddek-hossain',
+      'mehidy-hasan-miraz',
+      'mashrafe-mortaza',
+      'rubel-hossain',
+      'mustafizur-rahman',
+    ],
+    captainId: 'mashrafe-mortaza',
+    viceCaptainId: 'shakib-al-hasan',
+  },
+  {
+    id: 'rawalpindi-2024',
+    mode: 'all-time',
+    labelEn: '2024 Test Core',
+    labelBn: '২০২৪ টেস্ট একাদশ',
+    squadNameEn: 'Rawalpindi 2024 Test XI',
+    squadNameBn: 'রাওয়ালপিন্ডি ২০২৪ টেস্ট একাদশ',
+    playerIds: [
+      'shadman-islam',
+      'zakir-hasan',
+      'najmul-hossain-shanto',
+      'mominul-haque',
+      'mushfiqur-rahim',
+      'shakib-al-hasan',
+      'litton-das',
+      'mehidy-hasan-miraz',
+      'taskin-ahmed',
+      'hasan-mahmud',
+      'nahid-rana',
+    ],
+    captainId: 'najmul-hossain-shanto',
+    viceCaptainId: 'mehidy-hasan-miraz',
+  },
+  {
+    id: 'tigresses-power',
+    mode: 'women',
+    labelEn: 'Tigresses Power XI',
+    labelBn: 'টাইগ্রেস পাওয়ার XI',
+    squadNameEn: 'Tigresses All-Time XI',
+    squadNameBn: 'টাইগ্রেস সর্বকালের একাদশ',
+    playerIds: [
+      'shamima-sultana',
+      'murshida-khatun',
+      'fargana-hoque',
+      'nigar-sultana',
+      'sharmin-akhter',
+      'rumana-ahmed',
+      'salma-khatun',
+      'ritu-moni',
+      'nahida-akter',
+      'jahanara-alam',
+      'marufa-akter',
+    ],
+    captainId: 'nigar-sultana',
+    viceCaptainId: 'salma-khatun',
+  },
+];
 
 function parseMode(raw: string | null): DreamXIMode | null {
   if (!raw) return null;
@@ -96,11 +209,14 @@ export default function DreamXIBuilder() {
   const [savedSquads, setSavedSquads] = useState<SavedDreamXiSquad[]>(() => readSavedSquads());
   const [mode, setMode] = useState<DreamXIMode>(() => parseMode(searchParams.get('xi')) || 'all-time');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
+  const [poolSort, setPoolSort] = useState<PoolSortKey>('impact');
+  const [hideDrafted, setHideDrafted] = useState(false);
   const [poolQuery, setPoolQuery] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sharedLoaded, setSharedLoaded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<SquadViewMode>('pitch');
   const [saveFeedback, setSaveFeedback] = useState<'saved' | 'limit' | null>(null);
 
   const copyTimerRef = useRef<number | null>(null);
@@ -251,7 +367,9 @@ export default function DreamXIBuilder() {
 
   const filteredPool = useMemo(() => {
     const q = poolQuery.trim().toLowerCase();
-    return eligiblePlayers.filter((player) => {
+    const format = getModeFormatKey(mode);
+    const list = eligiblePlayers.filter((player) => {
+      if (hideDrafted && currentDraft.playerIds.includes(player.id)) return false;
       if (favoritesOnly && !favoriteIds.includes(player.id)) return false;
       if (roleFilter !== 'all' && getRoleBucket(player) !== roleFilter) return false;
       if (!q) return true;
@@ -271,7 +389,16 @@ export default function DreamXIBuilder() {
         (player.bioBn || '').slice(0, 120).toLowerCase().includes(q)
       );
     });
-  }, [eligiblePlayers, favoritesOnly, favoriteIds, roleFilter, poolQuery]);
+
+    if (poolSort === 'impact') return list;
+    return [...list].sort((a, b) => {
+      const sa = computeCareerDeeperStats(a.statsSummary, format);
+      const sb = computeCareerDeeperStats(b.statsSummary, format);
+      if (poolSort === 'runs') return sb.runs - sa.runs;
+      if (poolSort === 'wickets') return sb.wickets - sa.wickets;
+      return sb.matches - sa.matches;
+    });
+  }, [eligiblePlayers, hideDrafted, currentDraft.playerIds, favoritesOnly, favoriteIds, roleFilter, poolQuery, poolSort, mode]);
 
   const draftedPlayers = useMemo(() => {
     return currentDraft.playerIds
@@ -402,6 +529,37 @@ export default function DreamXIBuilder() {
       ...prev,
       viceCaptainId: prev.viceCaptainId === playerId ? null : playerId,
       captainId: prev.captainId === playerId ? null : prev.captainId,
+    }));
+  };
+
+  const handleSwapLeadership = () => {
+    updateCurrentDraft((prev) => {
+      if (!prev.captainId || !prev.viceCaptainId) return prev;
+      return {
+        ...prev,
+        captainId: prev.viceCaptainId,
+        viceCaptainId: prev.captainId,
+      };
+    });
+  };
+
+  const handleLoadPreset = (preset: CuratedPreset) => {
+    setSharedLoaded(false);
+    const validIds = preset.playerIds.filter((id) => playerMap.has(id)).slice(0, 11);
+    if (validIds.length === 0) return;
+    setMode(preset.mode);
+    setViewMode('pitch');
+    persistStore((prev) => ({
+      ...prev,
+      [preset.mode]: normalizeDreamXiDraft({
+        playerIds: validIds,
+        captainId: validIds.includes(preset.captainId) ? preset.captainId : validIds[0] || null,
+        viceCaptainId:
+          validIds.includes(preset.viceCaptainId) && preset.viceCaptainId !== preset.captainId
+            ? preset.viceCaptainId
+            : validIds[1] || null,
+        customName: lang === 'bn' ? preset.squadNameBn : preset.squadNameEn,
+      }),
     }));
   };
 
@@ -623,6 +781,32 @@ export default function DreamXIBuilder() {
     }
   };
 
+  const buildWhatsAppShareUrl = (): string => {
+    const shareUrl = buildShareUrl();
+    const squadTitle = currentDraft.customName.trim() || defaultSquadName;
+    const capPlayer = draftedPlayers.find((p) => p.id === currentDraft.captainId);
+    const vcPlayer = draftedPlayers.find((p) => p.id === currentDraft.viceCaptainId);
+    const lineNames = draftedPlayers.map((p, idx) => {
+      const name = lang === 'bn' ? translateCaptainName(p.knownAs, 'bn', p.id) : p.knownAs;
+      const badge = p.id === currentDraft.captainId ? ' (C)' : p.id === currentDraft.viceCaptainId ? ' (VC)' : '';
+      return `${formatNumber(idx + 1, lang)}. ${name}${badge}`;
+    });
+    const header =
+      lang === 'bn'
+        ? `🏏 আমার ${squadTitle} (Cricketer.bd)`
+        : `🏏 My ${squadTitle} on Cricketer.bd`;
+    const leadersLine =
+      capPlayer || vcPlayer
+        ? `\n${capPlayer ? `${t.dreamXI.captainShort}: ${lang === 'bn' ? translateCaptainName(capPlayer.knownAs, 'bn', capPlayer.id) : capPlayer.knownAs}` : ''}${capPlayer && vcPlayer ? ' · ' : ''}${vcPlayer ? `${t.dreamXI.viceCaptainShort}: ${lang === 'bn' ? translateCaptainName(vcPlayer.knownAs, 'bn', vcPlayer.id) : vcPlayer.knownAs}` : ''}`
+        : '';
+    const cta =
+      lang === 'bn'
+        ? `\n\nআমার একাদশ দেখুন ও নিজের দল সাজান:\n${shareUrl}`
+        : `\n\nView my squad & build yours:\n${shareUrl}`;
+    const text = `${header}${leadersLine}\n\n${lineNames.join('\n')}${cta}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  };
+
   const formatStatLine = (player: Player): string => {
     const format = getModeFormatKey(mode);
     const agg = computeCareerDeeperStats(player.statsSummary, format);
@@ -729,6 +913,23 @@ export default function DreamXIBuilder() {
             </div>
           </div>
 
+          {/* One-Tap Curated Legend XI Presets */}
+          <div className="mt-4 pt-3.5 border-t border-gray-200/70 dark:border-slate-800/80 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400 whitespace-nowrap shrink-0 mr-1">
+              {lang === 'bn' ? 'দ্রুত একাদশ:' : 'Quick Load:'}
+            </span>
+            {CURATED_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleLoadPreset(preset)}
+                className="min-h-[34px] px-3 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 hover:border-flag-500 dark:hover:border-emerald-400 text-xs font-bold text-gray-700 dark:text-slate-200 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {lang === 'bn' ? preset.labelBn : preset.labelEn}
+              </button>
+            ))}
+          </div>
+
           {sharedLoaded && (
             <div className="mt-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-flag-50 dark:bg-emerald-950/60 border border-flag-200 dark:border-emerald-800/70 text-xs font-medium text-flag-700 dark:text-emerald-300">
               <span>{t.dreamXI.sharedLoadedNotice}</span>
@@ -799,7 +1000,7 @@ export default function DreamXIBuilder() {
             </div>
 
             {/* Role Filter Tabs */}
-            <div className="flex flex-wrap gap-1.5 mb-4">
+            <div className="flex flex-wrap gap-1.5 mb-2.5">
               {roleTabs.map((tab) => {
                 const active = roleFilter === tab.key;
                 return (
@@ -817,6 +1018,38 @@ export default function DreamXIBuilder() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Sort & Hide Drafted Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500 dark:text-slate-400">
+                <span>{lang === 'bn' ? 'সাজান:' : 'Sort:'}</span>
+                <select
+                  value={poolSort}
+                  onChange={(e) => setPoolSort(e.target.value as PoolSortKey)}
+                  aria-label={lang === 'bn' ? 'খেলোয়াড় তালিকা সাজান' : 'Sort player pool'}
+                  className="px-2 py-1 rounded-lg bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-[11px] font-bold text-gray-800 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-flag-500/30"
+                >
+                  <option value="impact">{lang === 'bn' ? 'প্রভাব' : 'Impact'}</option>
+                  <option value="runs">{lang === 'bn' ? 'সর্বোচ্চ রান' : 'Most Runs'}</option>
+                  <option value="wickets">{lang === 'bn' ? 'সর্বোচ্চ উইকেট' : 'Most Wickets'}</option>
+                  <option value="matches">{lang === 'bn' ? 'সর্বোচ্চ ম্যাচ' : 'Most Matches'}</option>
+                </select>
+              </div>
+              {currentDraft.playerIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setHideDrafted((prev) => !prev)}
+                  aria-pressed={hideDrafted}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    hideDrafted
+                      ? 'bg-flag-50 dark:bg-emerald-950/60 border-flag-500 text-flag-700 dark:text-emerald-300'
+                      : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-600 dark:text-slate-300 hover:border-gray-400'
+                  }`}
+                >
+                  {lang === 'bn' ? 'নির্বাচিত লুকান' : 'Hide drafted'}
+                </button>
+              )}
             </div>
 
             {/* Scrollable Pool List */}
@@ -891,8 +1124,22 @@ export default function DreamXIBuilder() {
                   );
                 })
               ) : (
-                <div className="py-12 px-4 text-center text-xs text-gray-500 dark:text-slate-400">
-                  {t.dreamXI.noPoolMatch}
+                <div className="py-12 px-4 text-center space-y-2.5">
+                  <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                    {t.dreamXI.noPoolMatch}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPoolQuery('');
+                      setRoleFilter('all');
+                      setFavoritesOnly(false);
+                      setHideDrafted(false);
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    {lang === 'bn' ? 'ফিল্টার রিসেট' : 'Reset filters'}
+                  </button>
                 </div>
               )}
             </div>
@@ -982,6 +1229,15 @@ export default function DreamXIBuilder() {
                         {copiedLink ? t.dreamXI.squadLinkCopied : t.dreamXI.copySquadLink}
                       </span>
                     </button>
+                    <a
+                      href={buildWhatsAppShareUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'হোয়াটসঅ্যাপ' : 'WhatsApp'}</span>
+                    </a>
                     <button
                       type="button"
                       onClick={handleClearXI}
@@ -1074,18 +1330,65 @@ export default function DreamXIBuilder() {
               )}
             </div>
 
-            {/* 11-Slot Batting Order List */}
+            {/* Starting XI: Pitch Formation View vs Batting Order List View */}
             <div>
-              <div className="flex items-center justify-between mb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <h3 className="text-xs font-black uppercase tracking-widest text-gray-500 dark:text-slate-400 flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-flag-500 dark:text-emerald-400" aria-hidden="true" />
                   <span>{t.dreamXI.startingXiTitle}</span>
+                  <span className="text-gray-700 dark:text-slate-200 tabular-nums ml-1">
+                    ({formatNumber(draftedPlayers.length, lang)}/{formatNumber(11, lang)})
+                  </span>
                 </h3>
-                <span className="text-xs font-bold text-gray-700 dark:text-slate-200 tabular-nums">
-                  {formatNumber(draftedPlayers.length, lang)} / {formatNumber(11, lang)}
-                </span>
+
+                <div
+                  className="inline-flex items-center p-1 rounded-xl bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-700"
+                  role="tablist"
+                  aria-label={lang === 'bn' ? 'একাদশ দেখার ধরন' : 'Squad view mode'}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'pitch'}
+                    onClick={() => setViewMode('pitch')}
+                    className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      viewMode === 'pitch'
+                        ? 'bg-flag-500 text-white shadow-xs'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'পিচ ভিউ' : 'Pitch'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'list'}
+                    onClick={() => setViewMode('list')}
+                    className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      viewMode === 'list'
+                        ? 'bg-flag-500 text-white shadow-xs'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <ListOrdered className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'ব্যাটিং অর্ডার' : 'Order'}</span>
+                  </button>
+                </div>
               </div>
 
+              {viewMode === 'pitch' ? (
+                <DreamXIPitchBoard
+                  players={draftedPlayers}
+                  mode={mode}
+                  captainId={currentDraft.captainId}
+                  viceCaptainId={currentDraft.viceCaptainId}
+                  onSetCaptain={handleSetCaptain}
+                  onSetViceCaptain={handleSetViceCaptain}
+                  onSwapLeadership={handleSwapLeadership}
+                  onRemovePlayer={handleToggleDraft}
+                />
+              ) : (
               <div className="border border-gray-200 dark:border-slate-800 rounded-2xl divide-y divide-gray-100 dark:divide-slate-800 overflow-hidden">
                 {Array.from({ length: 11 }, (_, idx) => {
                   const player = draftedPlayers[idx];
@@ -1203,6 +1506,7 @@ export default function DreamXIBuilder() {
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* Combined Squad Stats Strip */}

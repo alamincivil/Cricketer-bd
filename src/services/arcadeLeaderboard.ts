@@ -9,6 +9,8 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { fetchWithCache, getCachedValue, setCachedValue } from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 
 export type ArcadeGameId = 'grid' | 'duel' | 'guess';
 
@@ -38,6 +40,8 @@ export const ARCADE_SCORE_MAX: Record<ArcadeGameId, number> = {
 
 const ENTRY_ID_RE = /^[a-z0-9][a-z0-9_-]{7,63}$/;
 const LOCAL_IDENTITY_KEY = 'cricketer_bd_arcade_identity_v1';
+const LEADERBOARD_CACHE_KEY = 'arcade_leaderboard_top60';
+const LEADERBOARD_CACHE_TTL_MS = 2 * 60_000;
 
 export function loadSavedArcadeIdentity(): { nickname: string; district: string } {
   if (typeof window === 'undefined') return { nickname: '', district: '' };
@@ -87,46 +91,66 @@ export function computeArcadeChampionPoints(entry: ArcadeScoreEntry): number {
 }
 
 /**
- * Fetches top global Arcade entries in a single bounded read.
+ * Fetches top global Arcade entries with a 2-minute TTL cache and request deduplication.
  */
-export async function fetchArcadeLeaderboard(): Promise<ArcadeScoreEntry[]> {
-  try {
-    const q = query(
-      collection(db, 'arcadeScores'),
-      orderBy('createdAt', 'desc'),
-      limit(120)
-    );
-    const snap = await getDocs(q);
-    const out: ArcadeScoreEntry[] = [];
-    snap.forEach((docSnap) => {
-      const data = docSnap.data() as Record<string, unknown>;
-      const game = data.game;
-      if (
-        (game !== 'grid' && game !== 'duel' && game !== 'guess') ||
-        typeof data.nickname !== 'string' ||
-        typeof data.score !== 'number' ||
-        !Number.isFinite(data.score)
-      ) {
-        return;
+export async function fetchArcadeLeaderboard(force = false): Promise<ArcadeScoreEntry[]> {
+  return fetchWithCache(
+    LEADERBOARD_CACHE_KEY,
+    async () => {
+      try {
+        const q = query(
+          collection(db, 'arcadeScores'),
+          orderBy('createdAt', 'desc'),
+          limit(60)
+        );
+        const snap = await getDocs(q);
+        const out: ArcadeScoreEntry[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Record<string, unknown>;
+          const game = data.game;
+          if (
+            (game !== 'grid' && game !== 'duel' && game !== 'guess') ||
+            typeof data.nickname !== 'string' ||
+            typeof data.score !== 'number' ||
+            !Number.isFinite(data.score)
+          ) {
+            return;
+          }
+          const createdAtObj = data.createdAt as { toMillis?: () => number } | undefined;
+          out.push({
+            id: docSnap.id,
+            game,
+            nickname: data.nickname.slice(0, 30),
+            district: typeof data.district === 'string' ? data.district.slice(0, 40) : '',
+            score: Math.round(data.score),
+            detailLabel: typeof data.detailLabel === 'string' ? data.detailLabel.slice(0, 40) : '',
+            createdAtMs:
+              createdAtObj && typeof createdAtObj.toMillis === 'function'
+                ? createdAtObj.toMillis()
+                : 0,
+          });
+        });
+        recordFirestoreOp({
+          component: 'ArcadeLeaderboard',
+          category: 'Leaderboards',
+          op: 'read',
+          count: out.length,
+          detail: 'arcadeScores (limit 60)',
+        });
+        return out;
+      } catch {
+        return [];
       }
-      const createdAtObj = data.createdAt as { toMillis?: () => number } | undefined;
-      out.push({
-        id: docSnap.id,
-        game,
-        nickname: data.nickname.slice(0, 30),
-        district: typeof data.district === 'string' ? data.district.slice(0, 40) : '',
-        score: Math.round(data.score),
-        detailLabel: typeof data.detailLabel === 'string' ? data.detailLabel.slice(0, 40) : '',
-        createdAtMs:
-          createdAtObj && typeof createdAtObj.toMillis === 'function'
-            ? createdAtObj.toMillis()
-            : 0,
-      });
-    });
-    return out;
-  } catch {
-    return [];
-  }
+    },
+    {
+      ttlMs: LEADERBOARD_CACHE_TTL_MS,
+      force,
+      shouldCache: (val) => Array.isArray(val) && val.length > 0,
+      metricComponent: 'ArcadeLeaderboard',
+      metricCategory: 'Leaderboards',
+      estimatedDocs: 30,
+    }
+  );
 }
 
 /**
@@ -159,7 +183,14 @@ export async function submitArcadeScore(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return {
+    recordFirestoreOp({
+      component: 'ArcadeLeaderboard',
+      category: 'Leaderboards',
+      op: 'write',
+      count: 1,
+      detail: `Submitted ${params.game} score`,
+    });
+    const createdEntry: ArcadeScoreEntry = {
       id,
       game: params.game,
       nickname,
@@ -168,6 +199,11 @@ export async function submitArcadeScore(
       detailLabel,
       createdAtMs: Date.now(),
     };
+    const cached = getCachedValue<ArcadeScoreEntry[]>(LEADERBOARD_CACHE_KEY);
+    if (cached) {
+      setCachedValue(LEADERBOARD_CACHE_KEY, [createdEntry, ...cached].slice(0, 60), LEADERBOARD_CACHE_TTL_MS);
+    }
+    return createdEntry;
   } catch {
     return null;
   }

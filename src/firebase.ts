@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { recordFirestoreOp } from './services/firestoreMetrics';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -61,9 +62,31 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+const CONNECTION_CHECK_KEY = 'cbd_fb_conn_verified_v1';
+
 async function testConnection() {
   try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(CONNECTION_CHECK_KEY)) {
+      recordFirestoreOp({
+        component: 'Firebase / ConnectionCheck',
+        category: 'System',
+        op: 'cache_hit',
+        estimatedSavedReads: 1,
+        detail: 'Skipped (verified this session)',
+      });
+      return;
+    }
     await getDocFromServer(doc(db, 'test', 'connection'));
+    recordFirestoreOp({
+      component: 'Firebase / ConnectionCheck',
+      category: 'System',
+      op: 'read',
+      count: 1,
+      detail: 'getDocFromServer(test/connection)',
+    });
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(CONNECTION_CHECK_KEY, '1');
+    }
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');

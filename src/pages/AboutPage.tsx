@@ -1,6 +1,30 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Heart, Shield, Globe, Users, Star, Zap, MapPin, GitCompare, Brain, Mail, ArrowRight } from 'lucide-react';
+import {
+  Trophy,
+  Heart,
+  Shield,
+  Globe,
+  Users,
+  Star,
+  Zap,
+  MapPin,
+  GitCompare,
+  Brain,
+  Mail,
+  ArrowRight,
+  Search,
+  X,
+  Swords,
+  Flame,
+  Award,
+  Handshake,
+  Shirt,
+  Landmark,
+  ScrollText,
+  Gamepad2,
+  Calendar,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -9,10 +33,14 @@ import { getHistoryYearsSpan } from '../services/players';
 import CorrectionModal from '../components/CorrectionModal';
 import SEOHead from '../components/SEOHead';
 
+type ArchiveGroup = 'all' | 'stats' | 'vaults' | 'play';
+
 export default function AboutPage() {
   const { players, milestones, quizQuestions } = useData();
   const { lang, t } = useLanguage();
   const [contributorOpen, setContributorOpen] = useState(false);
+  const [archiveGroup, setArchiveGroup] = useState<ArchiveGroup>('all');
+  const [directoryQuery, setDirectoryQuery] = useState('');
 
   const districtCount = new Set(players.map((p) => p.district).filter(Boolean)).size;
   const yearsSpan = getHistoryYearsSpan(milestones);
@@ -31,6 +59,44 @@ export default function AboutPage() {
     lang === 'bn'
       ? `বাংলাদেশ ক্রিকেটের ${formatNumber(milestones.length, lang)}টি ঐতিহাসিক মুহূর্ত কালানুক্রমিক টাইমলাইনে দেখুন।`
       : `${milestones.length} historic moments in Bangladesh cricket documented in a beautiful chronological timeline.`;
+
+  const allArchiveHubs = useMemo(
+    () => [
+      { group: 'stats' as const, icon: Users, to: '/players', color: 'bg-flag-500', labelEn: 'Players Directory', labelBn: 'ক্রিকেটার তালিকা', descEn: profilesDesc, descBn: profilesDesc },
+      { group: 'stats' as const, icon: GitCompare, to: '/compare', color: 'bg-flag-red-500', labelEn: 'Head-to-Head Compare', labelBn: 'খেলোয়াড় তুলনা', descEn: t.aboutPage.featCompareDesc, descBn: t.aboutPage.featCompareDesc },
+      { group: 'stats' as const, icon: Trophy, to: '/records', color: 'bg-amber-500', labelEn: 'Records & Leaders', labelBn: 'রেকর্ড ও শীর্ষ তালিকা', descEn: 'All-time batting, bowling, and format leaders across Bangladesh history.', descBn: 'টেস্ট, ওয়ানডে ও টি-টোয়েন্টির সর্বকালের ব্যাটিং-বোলিং রেকর্ড।' },
+      { group: 'stats' as const, icon: Award, to: '/captains', color: 'bg-emerald-600', labelEn: 'Captains Archive', labelBn: 'অধিনায়ক আর্কাইভ', descEn: 'Every Men’s and Women’s skipper ranked by matches, wins, and win %.', descBn: 'পুরুষ ও নারী দলের সব অধিনায়কের ম্যাচ, জয় ও জয়ের হার।' },
+      { group: 'stats' as const, icon: Star, to: '/tigresses', color: 'bg-rose-600', labelEn: 'Tigresses Hub', labelBn: 'টাইগ্রেস হাব', descEn: 'Dedicated archive for Bangladesh Women’s cricket stars and trophies.', descBn: 'বাংলাদেশ নারী ক্রিকেট দলের তারকা ও ঐতিহাসিক সাফল্যের আর্কাইভ।' },
+      { group: 'stats' as const, icon: Landmark, to: '/domestic', color: 'bg-teal-600', labelEn: 'Domestic & BPL', labelBn: 'ঘরোয়া ও বিপিএল', descEn: 'BPL seasons, NCL history, and domestic district talent pipeline.', descBn: 'বিপিএল মৌসুম, এনসিএল ও ঘরোয়া ক্রিকেটের প্রতিভার তালিকা।' },
+      { group: 'stats' as const, icon: MapPin, to: '/districts', color: 'bg-flag-red-500', labelEn: '64 Districts Map', labelBn: '৬৪ জেলা মানচিত্র', descEn: t.aboutPage.featDistrictsDesc, descBn: t.aboutPage.featDistrictsDesc },
+      { group: 'stats' as const, icon: Calendar, to: '/fixtures', color: 'bg-sky-600', labelEn: 'Live & Fixtures', labelBn: 'লাইভ স্কোর ও সূচি', descEn: 'Live Bangladesh matches, upcoming fixtures, and recent results.', descBn: 'লাইভ ম্যাচ স্কোর, আসন্ন সূচি ও সাম্প্রতিক ফলাফল।' },
+      { group: 'vaults' as const, icon: ScrollText, to: '/matches', color: 'bg-flag-600', labelEn: 'Classic Scorecards', labelBn: 'ঐতিহাসিক স্কোরকার্ড', descEn: 'Full innings memory scorecards and shareable match recap cards.', descBn: 'স্মরণীয় ম্যাচের পূর্ণাঙ্গ স্কোরকার্ড ও শেয়ারযোগ্য রিক্যাপ কার্ড।' },
+      { group: 'vaults' as const, icon: Swords, to: '/rivalries', color: 'bg-rose-700', labelEn: 'Rivalries Dossiers', labelBn: 'প্রতিদ্বন্দ্বিতা ডসিয়ার', descEn: 'Complete head-to-head ledgers vs 10 Test nations plus Tigresses.', descBn: '১০টি টেস্ট দেশ ও টাইগ্রেসদের স্মরণীয় প্রতিদ্বন্দ্বিতার পূর্ণাঙ্গ রেকর্ড।' },
+      { group: 'vaults' as const, icon: Flame, to: '/thrillers', color: 'bg-amber-600', labelEn: 'Hat-Tricks & Thrillers', labelBn: 'হ্যাটট্রিক ও থ্রিলার', descEn: 'Ball-by-ball strips and drama ratings for last-over classics.', descBn: 'শেষ ওভারের রোমাঞ্চকর জয় ও হ্যাটট্রিকের বল-বাই-বল আর্কাইভ।' },
+      { group: 'vaults' as const, icon: Award, to: '/honors', color: 'bg-flag-500', labelEn: '100s & 5-Fers Registry', labelBn: 'সেঞ্চুরি ও ৫ উইকেট', descEn: 'Iconic double tons, centuries, and match-winning five-wicket hauls.', descBn: 'স্মরণীয় ডাবল সেঞ্চুরি, শতক ও ম্যাচজয়ী ৫ উইকেট স্পেল।' },
+      { group: 'vaults' as const, icon: Handshake, to: '/partnerships', color: 'bg-emerald-700', labelEn: 'Partnerships Vault', labelBn: 'জুটি ও যুগলবন্দি', descEn: 'Greatest batting stands, bowling tandems, and contribution splits.', descBn: 'সর্বকালের সেরা ব্যাটিং ও বোলিং জুটির অবদান বিভাজনসহ আর্কাইভ।' },
+      { group: 'vaults' as const, icon: Trophy, to: '/cabinet', color: 'bg-amber-500', labelEn: 'Trophy Cabinet', labelBn: 'ট্রফি ক্যাবিনেট', descEn: 'Illustrated museum shelves for global titles, Banglawash, and Test wins.', descBn: 'বৈশ্বিক শিরোপা, বাংলাওয়াশ ও ঐতিহাসিক টেস্ট জয়ের ডিজিটাল জাদুঘর।' },
+      { group: 'vaults' as const, icon: Shirt, to: '/jerseys', color: 'bg-flag-600', labelEn: 'Jerseys Archive', labelBn: 'জার্সি বিবর্তন', descEn: 'Interactive front/back kit gallery spanning 1997 to 2024.', descBn: '১৯৯৭ থেকে ২০২৪ পর্যন্ত বাংলাদেশের আইকনিক জার্সি গ্যালারি।' },
+      { group: 'vaults' as const, icon: Shield, to: '/venues', color: 'bg-teal-700', labelEn: 'Stadiums & Pitches', labelBn: 'স্টেডিয়াম ও পিচ', descEn: 'Pitch DNA ratings, capacities, floodlights, and historic grounds.', descBn: 'ভেন্যুর পিচ রেটিং, ধারণক্ষমতা, ফ্লাডলাইট ও ঐতিহাসিক ম্যাচ।' },
+      { group: 'vaults' as const, icon: Star, to: '/milestones', color: 'bg-flag-500', labelEn: 'Timeline & Tournaments', labelBn: 'টাইমলাইন ও টুর্নামেন্ট', descEn: milestonesDesc, descBn: milestonesDesc },
+      { group: 'play' as const, icon: Brain, to: '/quiz', color: 'bg-flag-gold-400', labelEn: 'Cricket Quiz', labelBn: 'ক্রিকেট কুইজ', descEn: quizDesc, descBn: quizDesc },
+      { group: 'play' as const, icon: Gamepad2, to: '/games', color: 'bg-emerald-600', labelEn: 'Mini Games', labelBn: 'মিনি গেমস', descEn: 'Fun bilingual cricket trivia, guessing, and streak challenges.', descBn: 'বাংলাদেশ ক্রিকেট নিয়ে মজার কুইজ ও গেমিং চ্যালেঞ্জ।' },
+      { group: 'play' as const, icon: Heart, to: '/fanzone', color: 'bg-flag-red-500', labelEn: 'Fan Zone & Debates', labelBn: 'ফ্যান জোন ও বিতর্ক', descEn: t.aboutPage.featFanZoneDesc, descBn: t.aboutPage.featFanZoneDesc },
+    ],
+    [profilesDesc, quizDesc, milestonesDesc, t.aboutPage.featCompareDesc, t.aboutPage.featDistrictsDesc, t.aboutPage.featFanZoneDesc]
+  );
+
+  const filteredHubs = useMemo(() => {
+    const q = directoryQuery.trim().toLowerCase();
+    return allArchiveHubs.filter((hub) => {
+      if (archiveGroup !== 'all' && hub.group !== archiveGroup) return false;
+      if (q) {
+        const hay = `${hub.labelEn} ${hub.labelBn} ${hub.descEn} ${hub.descBn} ${hub.to}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allArchiveHubs, archiveGroup, directoryQuery]);
 
   return (
     <div className="pb-20 bg-white dark:bg-slate-950">
@@ -151,43 +217,107 @@ export default function AboutPage() {
         </div>
       </section>
 
-      {/* SECTION 4 — Features Showcase */}
+      {/* SECTION 4 — Interactive Archive Directory */}
       <section className="bg-gray-50 dark:bg-slate-900/50 py-14 md:py-16 border-y border-gray-100 dark:border-slate-800/80">
         <div className="max-w-7xl mx-auto px-4">
-          <div className="text-center mb-10">
+          <div className="text-center mb-8">
             <span className="text-xs font-bold uppercase tracking-wider text-flag-500 dark:text-emerald-400 mb-3 block">{t.aboutPage.whatWeOffer}</span>
             <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight">
               {t.aboutPage.exploreFeaturesPrefix} <span className="text-flag-500 dark:text-emerald-400">{t.aboutPage.exploreFeaturesHighlight}</span>
             </h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[
-              { icon: Users, label: t.aboutPage.featProfiles, desc: profilesDesc, link: '/players', linkLabel: t.aboutPage.featProfilesLink, color: 'bg-flag-500' },
-              { icon: GitCompare, label: t.aboutPage.featCompare, desc: t.aboutPage.featCompareDesc, link: '/compare', linkLabel: t.aboutPage.featCompareLink, color: 'bg-flag-red-500' },
-              { icon: Brain, label: t.aboutPage.featQuiz, desc: quizDesc, link: '/quiz', linkLabel: t.aboutPage.featQuizLink, color: 'bg-flag-gold-400' },
-              { icon: Trophy, label: t.aboutPage.featMilestones, desc: milestonesDesc, link: '/milestones', linkLabel: t.aboutPage.featMilestonesLink, color: 'bg-flag-500' },
-              { icon: MapPin, label: t.aboutPage.featDistricts, desc: t.aboutPage.featDistrictsDesc, link: '/districts', linkLabel: t.aboutPage.featDistrictsLink, color: 'bg-flag-red-500' },
-              { icon: Heart, label: t.aboutPage.featFanZone, desc: t.aboutPage.featFanZoneDesc, link: '/fanzone', linkLabel: t.aboutPage.featFanZoneLink, color: 'bg-flag-gold-400' },
-            ].map((feature, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.1 }}
-                className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm hover:shadow-lg transition-all group"
-              >
-                <div className={`w-11 h-11 ${feature.color} rounded-xl flex items-center justify-center mb-4 group-hover:scale-105 transition-transform`}>
-                  <feature.icon className="w-5 h-5 text-white" />
-                </div>
-                <h3 className="font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight mb-2">{feature.label}</h3>
-                <p className="text-sm text-gray-600 dark:text-slate-400 leading-relaxed mb-4">{feature.desc}</p>
-                <Link to={feature.link} className="text-xs font-bold text-flag-500 dark:text-emerald-400 uppercase tracking-wider hover:text-flag-600 dark:hover:text-emerald-300 flex items-center gap-1 group/link">
-                  {feature.linkLabel} <ArrowRight className="w-3 h-3 group-hover/link:translate-x-1 transition-transform" />
-                </Link>
-              </motion.div>
-            ))}
+
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-4 mb-8 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', en: `All (${allArchiveHubs.length})`, bn: `সব (${formatNumber(allArchiveHubs.length, 'bn')})` },
+                  { id: 'stats', en: 'Stats & Profiles', bn: 'পরিসংখ্যান ও তারকা' },
+                  { id: 'vaults', en: 'Heritage Vaults', bn: 'ঐতিহাসিক ভল্ট' },
+                  { id: 'play', en: 'Play & Fan Zone', bn: 'কুইজ ও ফ্যান জোন' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={archiveGroup === tab.id}
+                  onClick={() => setArchiveGroup(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    archiveGroup === tab.id
+                      ? 'bg-flag-500 text-white'
+                      : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {lang === 'bn' ? tab.bn : tab.en}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full md:w-72 shrink-0">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <input
+                type="text"
+                value={directoryQuery}
+                onChange={(e) => setDirectoryQuery(e.target.value)}
+                placeholder={lang === 'bn' ? 'যেকোনো বিভাগ খুঁজুন...' : 'Find any Cricketer.bd hub...'}
+                className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-900 dark:text-slate-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500"
+              />
+              {directoryQuery && (
+                <button
+                  type="button"
+                  onClick={() => setDirectoryQuery('')}
+                  aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
+
+          {filteredHubs.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-gray-300 dark:border-slate-700 p-10 text-center">
+              <p className="text-sm font-bold text-gray-600 dark:text-slate-300">
+                {lang === 'bn' ? 'এই সার্চে কোনো বিভাগ পাওয়া যায়নি।' : 'No archive hubs match your search.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setArchiveGroup('all');
+                  setDirectoryQuery('');
+                }}
+                className="mt-3 text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                {lang === 'bn' ? 'সব বিভাগ দেখান' : 'Show all hubs'}
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              {filteredHubs.map((feature) => (
+                <Link
+                  key={feature.to}
+                  to={feature.to}
+                  className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-flag-400 dark:hover:border-emerald-600 transition-all group flex flex-col justify-between"
+                >
+                  <div>
+                    <div className={`w-10 h-10 ${feature.color} rounded-xl flex items-center justify-center mb-3.5 group-hover:scale-105 transition-transform`}>
+                      <feature.icon className="w-5 h-5 text-white" />
+                    </div>
+                    <h3 className="font-extrabold text-gray-900 dark:text-slate-100 tracking-tight mb-1.5">
+                      {lang === 'bn' ? feature.labelBn : feature.labelEn}
+                    </h3>
+                    <p className="text-xs text-gray-600 dark:text-slate-400 leading-relaxed mb-4">
+                      {lang === 'bn' ? feature.descBn : feature.descEn}
+                    </p>
+                  </div>
+                  <span className="text-xs font-bold text-flag-500 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
+                    <span>{lang === 'bn' ? 'দেখুন' : 'Explore'}</span>
+                    <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

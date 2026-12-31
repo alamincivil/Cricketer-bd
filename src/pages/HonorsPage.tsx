@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
   Check,
+  Clock,
   Flame,
   ImageDown,
+  LayoutGrid,
   MapPin,
   ScrollText,
+  Search,
   Sparkles,
   ThumbsUp,
   Trophy,
   Vote,
+  X,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -28,7 +32,7 @@ import {
   getSavedLocalHonorVote,
   saveLocalHonorVote,
 } from '../services/honorVotes';
-import { formatNumber } from '../i18n/translations';
+import { formatNumber, getLocalizedPlayerName } from '../i18n/translations';
 import PlayerAvatar from '../components/PlayerAvatar';
 import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
@@ -36,6 +40,25 @@ import { HonorCardPayload } from '../utils/statCardCanvas';
 
 type CategoryFilter = 'all' | HonorCategory;
 type FormatFilter = 'All' | 'Test' | 'ODI' | 'T20I' | 'Women';
+type DecadeFilter = 'all' | 'early' | '2010s' | '2020s';
+type HonorSort = 'curated' | 'votes' | 'newest' | 'oldest';
+type HonorView = 'cards' | 'timeline';
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function normalizeDigits(str: string): string {
+  return str.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+}
+
+function extractYear(label: string): number {
+  const m = normalizeDigits(label).match(/\d{4}/);
+  return m ? Number(m[0]) : 0;
+}
+
+const VALID_CATS: CategoryFilter[] = ['all', 'double-tons', 'centuries', 'five-fers', 'tigresses'];
+const VALID_FMTS: FormatFilter[] = ['All', 'Test', 'ODI', 'T20I', 'Women'];
+const VALID_DECADES: DecadeFilter[] = ['all', 'early', '2010s', '2020s'];
+const VALID_SORTS: HonorSort[] = ['curated', 'votes', 'newest', 'oldest'];
+const VALID_VIEWS: HonorView[] = ['cards', 'timeline'];
 
 const CATEGORY_TABS: Array<{ id: CategoryFilter; en: string; bn: string }> = [
   { id: 'all', en: 'All Honors', bn: 'সব কীর্তি' },
@@ -69,9 +92,69 @@ function getCategoryLabel(category: HonorCategory, lang: 'en' | 'bn'): string {
 export default function HonorsPage() {
   const { players } = useData();
   const { lang } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [formatFilter, setFormatFilter] = useState<FormatFilter>('All');
+  const rawCat = searchParams.get('category') as CategoryFilter | null;
+  const rawFmt = searchParams.get('format') as FormatFilter | null;
+  const rawDecade = searchParams.get('decade') as DecadeFilter | null;
+  const rawSort = searchParams.get('sort') as HonorSort | null;
+  const rawView = searchParams.get('view') as HonorView | null;
+
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
+    rawCat && VALID_CATS.includes(rawCat) ? rawCat : 'all'
+  );
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>(
+    rawFmt && VALID_FMTS.includes(rawFmt) ? rawFmt : 'All'
+  );
+  const [decadeFilter, setDecadeFilter] = useState<DecadeFilter>(
+    rawDecade && VALID_DECADES.includes(rawDecade) ? rawDecade : 'all'
+  );
+  const [sortBy, setSortBy] = useState<HonorSort>(
+    rawSort && VALID_SORTS.includes(rawSort) ? rawSort : 'curated'
+  );
+  const [viewMode, setViewMode] = useState<HonorView>(
+    rawView && VALID_VIEWS.includes(rawView) ? rawView : 'cards'
+  );
+  const [scorecardOnly, setScorecardOnly] = useState<boolean>(
+    searchParams.get('scorecard') === '1'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const updateFilterParams = (updates: {
+    category?: CategoryFilter;
+    format?: FormatFilter;
+    decade?: DecadeFilter;
+    sort?: HonorSort;
+    view?: HonorView;
+    scorecard?: boolean;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.category !== undefined) {
+      if (updates.category === 'all') next.delete('category');
+      else next.set('category', updates.category);
+    }
+    if (updates.format !== undefined) {
+      if (updates.format === 'All') next.delete('format');
+      else next.set('format', updates.format);
+    }
+    if (updates.decade !== undefined) {
+      if (updates.decade === 'all') next.delete('decade');
+      else next.set('decade', updates.decade);
+    }
+    if (updates.sort !== undefined) {
+      if (updates.sort === 'curated') next.delete('sort');
+      else next.set('sort', updates.sort);
+    }
+    if (updates.view !== undefined) {
+      if (updates.view === 'cards') next.delete('view');
+      else next.set('view', updates.view);
+    }
+    if (updates.scorecard !== undefined) {
+      if (!updates.scorecard) next.delete('scorecard');
+      else next.set('scorecard', '1');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [votesById, setVotesById] = useState<Record<string, number>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
@@ -159,15 +242,84 @@ export default function HonorsPage() {
   );
 
   const filteredEntries = useMemo(() => {
-    return HONOR_VAULT.filter((entry) => {
+    const q = normalizeDigits(searchQuery.trim()).toLowerCase();
+    const list = HONOR_VAULT.filter((entry) => {
       if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false;
-      if (formatFilter === 'All') return true;
       if (formatFilter === 'Women') {
-        return entry.format === 'W-ODI' || entry.format === 'W-T20I';
+        if (entry.format !== 'W-ODI' && entry.format !== 'W-T20I') return false;
+      } else if (formatFilter !== 'All' && entry.format !== formatFilter) {
+        return false;
       }
-      return entry.format === formatFilter;
+      const yr = extractYear(entry.yearLabelEn);
+      if (decadeFilter === 'early' && yr >= 2010) return false;
+      if (decadeFilter === '2010s' && (yr < 2010 || yr >= 2020)) return false;
+      if (decadeFilter === '2020s' && yr < 2020) return false;
+      if (scorecardOnly && !entry.matchId) return false;
+      if (q) {
+        const hay = normalizeDigits(
+          [
+            entry.playerNameEn,
+            entry.playerNameBn,
+            entry.headlineEn,
+            entry.headlineBn,
+            entry.opponentEn,
+            entry.opponentBn,
+            entry.venueEn,
+            entry.venueBn,
+            entry.figureEn,
+            entry.figureBn,
+            entry.yearLabelEn,
+            entry.yearLabelBn,
+            entry.format,
+          ].join(' ')
+        ).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
-  }, [categoryFilter, formatFilter]);
+
+    if (sortBy === 'votes') {
+      return [...list].sort((a, b) => (votesById[b.id] ?? 0) - (votesById[a.id] ?? 0));
+    }
+    if (sortBy === 'newest') {
+      return [...list].sort((a, b) => extractYear(b.yearLabelEn) - extractYear(a.yearLabelEn));
+    }
+    if (sortBy === 'oldest') {
+      return [...list].sort((a, b) => extractYear(a.yearLabelEn) - extractYear(b.yearLabelEn));
+    }
+    return list;
+  }, [categoryFilter, formatFilter, decadeFilter, scorecardOnly, searchQuery, sortBy, votesById]);
+
+  const timelineEntries = useMemo(() => {
+    return [...filteredEntries].sort((a, b) => {
+      const diff = extractYear(a.yearLabelEn) - extractYear(b.yearLabelEn);
+      return sortBy === 'newest' ? -diff : diff;
+    });
+  }, [filteredEntries, sortBy]);
+
+  const hasHonorFilters =
+    categoryFilter !== 'all' ||
+    formatFilter !== 'All' ||
+    decadeFilter !== 'all' ||
+    scorecardOnly ||
+    sortBy !== 'curated' ||
+    searchQuery.trim() !== '';
+
+  const resetHonorFilters = () => {
+    setCategoryFilter('all');
+    setFormatFilter('All');
+    setDecadeFilter('all');
+    setScorecardOnly(false);
+    setSortBy('curated');
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('category');
+    next.delete('format');
+    next.delete('decade');
+    next.delete('sort');
+    next.delete('scorecard');
+    setSearchParams(next, { replace: true });
+  };
 
   const handleVote = async (entry: HonorEntry) => {
     const isBatting = entry.pollGroup === 'batting';
@@ -485,7 +637,7 @@ export default function HonorsPage() {
                     />
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                        {player.knownAs}
+                        {getLocalizedPlayerName(player, lang, 'short')}
                       </p>
                       <p className="text-[11px] text-gray-500 dark:text-slate-400 tabular-nums">
                         {lang === 'bn'
@@ -534,7 +686,7 @@ export default function HonorsPage() {
                     />
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                        {player.knownAs}
+                        {getLocalizedPlayerName(player, lang, 'short')}
                       </p>
                       <p className="text-[11px] text-gray-500 dark:text-slate-400 tabular-nums">
                         {lang === 'bn'
@@ -554,47 +706,190 @@ export default function HonorsPage() {
 
         {/* Filter Bar */}
         <section className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-200 dark:border-slate-800 pb-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {CATEGORY_TABS.map((tab) => {
-                const active = categoryFilter === tab.id;
-                return (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 space-y-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {CATEGORY_TABS.map((tab) => {
+                  const active = categoryFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setCategoryFilter(tab.id);
+                        updateFilterParams({ category: tab.id });
+                      }}
+                      aria-pressed={active}
+                      className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                        active
+                          ? 'bg-flag-600 text-white border-flag-600 shadow-xs'
+                          : 'bg-stone-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
+                      }`}
+                    >
+                      {lang === 'bn' ? tab.bn : tab.en}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full lg:w-72 shrink-0">
+                <Search
+                  className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    lang === 'bn'
+                      ? 'খেলোয়াড়, প্রতিপক্ষ, ভেন্যু বা সাল...'
+                      : 'Search player, opponent, venue, or year...'
+                  }
+                  className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-gray-900 dark:text-slate-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500"
+                />
+                {searchQuery && (
                   <button
-                    key={tab.id}
                     type="button"
-                    onClick={() => setCategoryFilter(tab.id)}
-                    aria-pressed={active}
-                    className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
-                      active
-                        ? 'bg-flag-600 text-white border-flag-600 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-800 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
-                    }`}
+                    onClick={() => setSearchQuery('')}
+                    aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
                   >
-                    {lang === 'bn' ? tab.bn : tab.en}
+                    <X className="w-4 h-4" />
                   </button>
-                );
-              })}
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {FORMAT_FILTERS.map((fmt) => {
-                const active = formatFilter === fmt.id;
-                return (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {FORMAT_FILTERS.map((fmt) => {
+                  const active = formatFilter === fmt.id;
+                  return (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      onClick={() => {
+                        setFormatFilter(fmt.id);
+                        updateFilterParams({ format: fmt.id });
+                      }}
+                      aria-pressed={active}
+                      className={`px-3 py-1.5 min-h-[32px] rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                        active
+                          ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
+                          : 'bg-stone-50 dark:bg-slate-800 text-gray-600 dark:text-slate-400 border-stone-200 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      {lang === 'bn' ? fmt.bn : fmt.en}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  aria-pressed={scorecardOnly}
+                  onClick={() => {
+                    const next = !scorecardOnly;
+                    setScorecardOnly(next);
+                    updateFilterParams({ scorecard: next });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[32px] rounded-lg text-xs font-bold border whitespace-nowrap cursor-pointer transition-colors ${
+                    scorecardOnly
+                      ? 'bg-flag-600 text-white border-flag-600'
+                      : 'bg-stone-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                  }`}
+                >
+                  <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'স্কোরকার্ড সহ' : 'With Scorecard'}</span>
+                </button>
+
+                <select
+                  aria-label={lang === 'bn' ? 'কীর্তি সাজান' : 'Sort honors'}
+                  value={sortBy}
+                  onChange={(e) => {
+                    const val = e.target.value as HonorSort;
+                    setSortBy(val);
+                    updateFilterParams({ sort: val });
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-gray-800 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-flag-500"
+                >
+                  <option value="curated">{lang === 'bn' ? 'নির্বাচিত ক্রম' : 'Curated Order'}</option>
+                  <option value="votes">{lang === 'bn' ? 'সর্বাধিক ভোট' : 'Most Voted'}</option>
+                  <option value="newest">{lang === 'bn' ? 'নতুন → পুরাতন' : 'Newest First'}</option>
+                  <option value="oldest">{lang === 'bn' ? 'পুরাতন → নতুন' : 'Oldest First'}</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', en: 'All Eras', bn: 'সব যুগ' },
+                    { id: 'early', en: '1990s–2009', bn: '১৯৯০–২০০৯' },
+                    { id: '2010s', en: '2010s', bn: '২০১০ দশক' },
+                    { id: '2020s', en: '2020s', bn: '২০২০ দশক' },
+                  ] as const
+                ).map((d) => (
                   <button
-                    key={fmt.id}
+                    key={d.id}
                     type="button"
-                    onClick={() => setFormatFilter(fmt.id)}
-                    aria-pressed={active}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
-                      active
-                        ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
-                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-400 border-stone-200 dark:border-slate-800 hover:border-gray-400 dark:hover:border-slate-600'
+                    aria-pressed={decadeFilter === d.id}
+                    onClick={() => {
+                      setDecadeFilter(d.id);
+                      updateFilterParams({ decade: d.id });
+                    }}
+                    className={`px-2.5 py-1.5 min-h-[32px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                      decadeFilter === d.id
+                        ? 'bg-flag-600 text-white border-flag-600'
+                        : 'bg-stone-50 dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-flag-500/50'
                     }`}
                   >
-                    {lang === 'bn' ? fmt.bn : fmt.en}
+                    {lang === 'bn' ? d.bn : d.en}
                   </button>
-                );
-              })}
+                ))}
+              </div>
+
+              <div
+                className="inline-flex items-center p-1 bg-stone-100 dark:bg-slate-800 rounded-xl"
+                role="group"
+                aria-label={lang === 'bn' ? 'প্রদর্শনের ধরন' : 'View mode'}
+              >
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'cards'}
+                  onClick={() => {
+                    setViewMode('cards');
+                    updateFilterParams({ view: 'cards' });
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                    viewMode === 'cards'
+                      ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-xs'
+                      : 'text-gray-600 dark:text-slate-300'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'কার্ড' : 'Cards'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'timeline'}
+                  onClick={() => {
+                    setViewMode('timeline');
+                    updateFilterParams({ view: 'timeline' });
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                    viewMode === 'timeline'
+                      ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-xs'
+                      : 'text-gray-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'টাইমলাইন' : 'Timeline'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -604,13 +899,10 @@ export default function HonorsPage() {
                 ? `${formatNumber(filteredEntries.length, lang)}টি ঐতিহাসিক পারফরম্যান্স দেখানো হচ্ছে`
                 : `Showing ${filteredEntries.length} archival performances`}
             </span>
-            {(categoryFilter !== 'all' || formatFilter !== 'All') && (
+            {hasHonorFilters && (
               <button
                 type="button"
-                onClick={() => {
-                  setCategoryFilter('all');
-                  setFormatFilter('All');
-                }}
+                onClick={resetHonorFilters}
                 className="text-flag-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
               >
                 {lang === 'bn' ? 'ফিল্টার রিসেট করুন' : 'Reset filters'}
@@ -619,26 +911,131 @@ export default function HonorsPage() {
           </div>
         </section>
 
-        {/* Registry Cards Grid */}
+        {/* Registry Cards Grid or Chronological Timeline */}
         {filteredEntries.length === 0 ? (
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-stone-200 dark:border-slate-800 p-12 text-center">
             <Flame className="w-8 h-8 mx-auto text-gray-400 dark:text-slate-600 mb-3" aria-hidden="true" />
             <p className="text-base font-bold text-gray-900 dark:text-white">
               {lang === 'bn'
                 ? 'এই ফিল্টারে কোনো মাইলফলক পাওয়া যায়নি।'
-                : 'No honors match the selected filters.'}
+                : 'No honors match your current filters or search.'}
             </p>
             <button
               type="button"
-              onClick={() => {
-                setCategoryFilter('all');
-                setFormatFilter('All');
-              }}
+              onClick={resetHonorFilters}
               className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-flag-600 text-white text-xs font-bold cursor-pointer hover:bg-flag-700"
             >
               {lang === 'bn' ? 'সবগুলো দেখুন' : 'View All Honors'}
             </button>
           </div>
+        ) : viewMode === 'timeline' ? (
+          <section className="relative pl-6 sm:pl-10 space-y-4 before:content-[''] before:absolute before:left-[9px] sm:before:left-[13px] before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-flag-600 before:via-flag-gold-400 before:to-flag-red-600">
+            {timelineEntries.map((entry) => {
+              const isBowling = entry.pollGroup === 'bowling';
+              const playerObj = playersById.get(entry.playerId);
+              const votes = votesById[entry.id] ?? 0;
+              const lockedId = isBowling ? votedBowlingId : votedBattingId;
+              const isVoted = lockedId === entry.id;
+              const isVoteDisabled = Boolean(lockedId) || votingId === entry.id;
+
+              return (
+                <article
+                  key={entry.id}
+                  id={`htl-${entry.id}`}
+                  className="relative bg-white dark:bg-slate-900 rounded-2xl border border-stone-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs"
+                >
+                  <span
+                    className={`absolute -left-6 sm:-left-10 top-6 w-5 h-5 sm:w-6 sm:h-6 rounded-full ring-4 ring-stone-50 dark:ring-slate-950 flex items-center justify-center ${
+                      isBowling ? 'bg-flag-red-600' : 'bg-flag-600'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                  </span>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p
+                        className={`text-[11px] font-black uppercase tracking-wider tabular-nums ${
+                          isBowling
+                            ? 'text-flag-red-600 dark:text-rose-400'
+                            : 'text-flag-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {lang === 'bn' ? entry.yearLabelBn : entry.yearLabelEn} · {entry.format} ·{' '}
+                        {lang === 'bn' ? entry.opponentBn : entry.opponentEn}
+                      </p>
+                      <h3 className="text-lg font-black text-gray-900 dark:text-white leading-snug">
+                        {lang === 'bn' ? entry.headlineBn : entry.headlineEn}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-gray-600 dark:text-slate-300">
+                        <Link
+                          to={`/players/${entry.playerId}`}
+                          className="inline-flex items-center gap-2 font-bold text-gray-900 dark:text-white hover:text-flag-600 dark:hover:text-emerald-400"
+                        >
+                          <PlayerAvatar name={entry.playerNameEn} imageUrl={playerObj?.imageUrl} size="sm" />
+                          <span>{lang === 'bn' ? entry.playerNameBn : entry.playerNameEn}</span>
+                        </Link>
+                        <span className="text-gray-400" aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-gray-500 dark:text-slate-400">
+                          <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          {lang === 'bn' ? entry.venueBn : entry.venueEn}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                      <div
+                        className={`text-3xl sm:text-4xl font-black tabular-nums leading-none ${
+                          isBowling
+                            ? 'text-flag-red-600 dark:text-rose-400'
+                            : 'text-flag-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {lang === 'bn' ? entry.figureBn : entry.figureEn}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isVoteDisabled}
+                          onClick={() => void handleVote(entry)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:cursor-default tabular-nums ${
+                            isVoted
+                              ? 'bg-flag-600 text-white'
+                              : lockedId
+                                ? 'bg-stone-100 dark:bg-slate-800 text-gray-500'
+                                : isBowling
+                                  ? 'bg-flag-red-600 hover:bg-flag-red-700 text-white'
+                                  : 'bg-flag-600 hover:bg-flag-700 text-white'
+                          }`}
+                        >
+                          {isVoted ? <Check className="w-3 h-3" /> : <ThumbsUp className="w-3 h-3" />}
+                          <span>{formatNumber(votes, lang)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openShareCard(entry)}
+                          aria-label={lang === 'bn' ? 'মাইলফলক কার্ড' : 'Milestone Card'}
+                          className="p-1.5 rounded-lg bg-stone-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 cursor-pointer"
+                        >
+                          <ImageDown className="w-3.5 h-3.5" />
+                        </button>
+                        {entry.matchId && (
+                          <Link
+                            to={`/matches/${entry.matchId}`}
+                            aria-label={lang === 'bn' ? 'স্কোরকার্ড' : 'Scorecard'}
+                            className="p-1.5 rounded-lg border border-stone-200 dark:border-slate-700 text-gray-700 dark:text-slate-200"
+                          >
+                            <ScrollText className="w-3.5 h-3.5" />
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
         ) : (
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {filteredEntries.map((entry) => {

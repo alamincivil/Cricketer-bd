@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Trophy, Calendar, MapPin, Award, Star, ExternalLink, Languages, Medal, GitCompare, BookmarkCheck, Download, ImageDown, Crown } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Trophy, Calendar, MapPin, Award, Star, ExternalLink, Languages, Medal, BookmarkCheck, Download, ImageDown, Crown, GitCompare, BarChart3, History, Users, Radio, Check, Plus } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useCompareTray } from '../services/compareTray';
+import { useRadio } from '../contexts/RadioContext';
+import { buildPlayerMilestoneRadioQueue } from '../utils/radioCommentary';
 import {
   computeCareerDeeperStats,
   getCanonicalDistrictDisplay,
@@ -28,6 +31,8 @@ import PlayerCareerCharts from '../components/PlayerCareerCharts';
 import PlayerCareerTimeline from '../components/PlayerCareerTimeline';
 import PlayerCaptaincySection from '../components/PlayerCaptaincySection';
 import PlayerMilestonesSection from '../components/PlayerMilestonesSection';
+import PlayerNextMilestoneCard from '../components/PlayerNextMilestoneCard';
+import PlayerRivalCompareCard from '../components/PlayerRivalCompareCard';
 import PlayerHistoricMatchesSection from '../components/PlayerHistoricMatchesSection';
 import PlayerDomesticHeritageSection from '../components/PlayerDomesticHeritageSection';
 import ConnectedTigersSection from '../components/ConnectedTigersSection';
@@ -53,9 +58,11 @@ export default function PlayerDetailPage() {
   const { id } = useParams();
   const { players, captains, milestones, eras } = useData();
   const { lang, t } = useLanguage();
+  const { playStream } = useRadio();
   const { track } = useTrackEvent();
   const { addRecent } = useRecentlyViewed();
   const { isSavedOffline, toggleOfflinePlayer } = useOfflineReading();
+  const { isInTray, toggle: toggleTray } = useCompareTray();
   const [statCardOpen, setStatCardOpen] = useState(false);
   const [selectedCapCertificate, setSelectedCapCertificate] =
     useState<CapCertificatePayload | null>(null);
@@ -95,6 +102,61 @@ export default function PlayerDetailPage() {
         : { sameDistrict: [], teammatesAndSimilar: [], combined: [], totalSameDistrictCount: 0 },
     [player, players, milestones]
   );
+
+  const adjacentPlayers = useMemo(() => {
+    if (!player) return { prev: null, next: null };
+    const div = getPlayerDivision(player);
+    const sameDiv = players.filter((p) => getPlayerDivision(p) === div);
+    const pool = sameDiv.length > 1 ? sameDiv : players;
+    const idx = pool.findIndex((p) => p.id === player.id);
+    if (idx === -1 || pool.length < 2) return { prev: null, next: null };
+    return {
+      prev: pool[(idx - 1 + pool.length) % pool.length],
+      next: pool[(idx + 1) % pool.length],
+    };
+  }, [player, players]);
+
+  const peerRanks = useMemo(() => {
+    if (!player) return null;
+    const myAgg = computeCareerDeeperStats(player.statsSummary);
+    if (myAgg.matches <= 0) return null;
+    const div = getPlayerDivision(player);
+    const sameDivAggs = players
+      .filter((p) => getPlayerDivision(p) === div)
+      .map((p) => ({
+        id: p.id,
+        district: p.district ? getCanonicalDistrictDisplay(p.district) : '',
+        agg: computeCareerDeeperStats(p.statsSummary),
+      }));
+
+    const computeRank = (items: typeof sameDivAggs, getter: (a: (typeof sameDivAggs)[number]['agg']) => number) => {
+      const myVal = getter(myAgg);
+      if (myVal <= 0) return null;
+      let better = 0;
+      for (const item of items) {
+        if (getter(item.agg) > myVal) better += 1;
+      }
+      return { rank: better + 1, total: items.filter((i) => getter(i.agg) > 0).length };
+    };
+
+    const myDistrict = player.district ? getCanonicalDistrictDisplay(player.district) : '';
+    const sameDistItems = myDistrict
+      ? sameDivAggs.filter((item) => item.district === myDistrict)
+      : [];
+
+    return {
+      runs: computeRank(sameDivAggs, (a) => a.runs),
+      wickets: computeRank(sameDivAggs, (a) => a.wickets),
+      matches: computeRank(sameDivAggs, (a) => a.matches),
+      districtRuns:
+        myDistrict && sameDistItems.length >= 2
+          ? {
+              district: myDistrict,
+              ...(computeRank(sameDistItems, (a) => a.runs) || { rank: 0, total: 0 }),
+            }
+          : null,
+    };
+  }, [player, players]);
 
   useEffect(() => {
     if (player?.id) {
@@ -255,6 +317,103 @@ export default function PlayerDetailPage() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 -mt-20 md:-mt-28 relative z-10">
+          {/* Mobile-First Quick-Jump Section Bar */}
+          <nav
+            aria-label={lang === 'bn' ? 'প্রোফাইল দ্রুত নেভিগেশন' : 'Profile quick navigation'}
+            className="mb-6 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl border border-gray-200 dark:border-slate-800 shadow-md p-2 flex items-center gap-1.5 overflow-x-auto"
+          >
+            <a
+              href="#player-bio"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Star className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.playerDetail.biography}</span>
+            </a>
+            <a
+              href="#player-stats"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Trophy className="w-3.5 h-3.5 text-flag-red-500 dark:text-rose-400" aria-hidden="true" />
+              <span>{t.playerDetail.careerStats}</span>
+            </a>
+            <a
+              href="#player-charts"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-flag-500 dark:text-emerald-400" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'চার্ট' : 'Charts'}</span>
+            </a>
+            <a
+              href="#player-timeline"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <History className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'টাইমলাইন' : 'Timeline'}</span>
+            </a>
+            {player.awards && player.awards.length > 0 && (
+              <a
+                href="#player-awards"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Award className="w-3.5 h-3.5 text-flag-gold-500" aria-hidden="true" />
+                <span>{t.playerDetail.awards}</span>
+              </a>
+            )}
+            <a
+              href="#player-connected"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Users className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'সতীর্থ' : 'Connected'}</span>
+            </a>
+            <button
+              type="button"
+              onClick={() =>
+                playStream(
+                  buildPlayerMilestoneRadioQueue(player),
+                  `${player.knownAs} · Radio`,
+                  `${getLocalizedPlayerName(player, 'bn', 'short')} · রেডিও`
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-flag-red-600 hover:bg-flag-red-700 text-white whitespace-nowrap shrink-0 transition-colors ml-auto cursor-pointer"
+            >
+              <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'ধারাভাষ্য' : 'Listen'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleTray(player.id)}
+              aria-pressed={isInTray(player.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                isInTray(player.id)
+                  ? 'bg-flag-600 text-white'
+                  : 'bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 border border-flag-200 dark:border-emerald-800/70 hover:bg-flag-100 dark:hover:bg-emerald-900/60'
+              }`}
+            >
+              {isInTray(player.id) ? (
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>
+                {isInTray(player.id)
+                  ? lang === 'bn'
+                    ? 'ট্রেতে যুক্ত'
+                    : 'In Tray'
+                  : lang === 'bn'
+                    ? 'তুলনায় যোগ'
+                    : 'Add to Tray'}
+              </span>
+            </button>
+            <Link
+              to={`/compare?a=${encodeURIComponent(player.id)}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-gray-900 dark:bg-slate-800 text-white hover:bg-black dark:hover:bg-slate-700 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <GitCompare className="w-3.5 h-3.5 text-flag-gold-400" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'তুলনা করুন' : 'Compare'}</span>
+            </Link>
+          </nav>
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Left Column: Profile Image & Basic Info */}
             <div className="lg:col-span-1">
@@ -453,7 +612,7 @@ export default function PlayerDetailPage() {
             {/* Right Column: Bio & Stats */}
             <div className="lg:col-span-2 space-y-8">
               {/* Biography */}
-              <div className="bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800">
+              <div id="player-bio" className="scroll-mt-24 bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800">
                 <div className="flex items-center justify-between mb-6">
                   <h2 className="text-2xl font-bold text-gray-900 dark:text-slate-100 flex items-center">
                     <Star className="w-6 h-6 mr-2 text-flag-gold-400 fill-flag-gold-400" />
@@ -491,7 +650,7 @@ export default function PlayerDetailPage() {
 
               {/* Awards & Accolades */}
               {player.awards && player.awards.length > 0 && (
-                <div className="bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800">
+                <div id="player-awards" className="scroll-mt-24 bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800">
                   <h2 className="text-2xl font-bold text-gray-900 dark:text-slate-100 mb-6 flex items-center">
                     <Award className="w-6 h-6 mr-2 text-flag-500 dark:text-emerald-400" />
                     {t.playerDetail.awards}
@@ -518,29 +677,14 @@ export default function PlayerDetailPage() {
                 </div>
               )}
 
-              {/* Compare CTA */}
-              <div className="bg-gradient-to-r from-flag-500 to-flag-600 dark:from-[#043628] dark:to-[#06523C] p-6 rounded-2xl text-white flex items-center justify-between gap-4 border border-transparent dark:border-emerald-800/60">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-white/60 mb-1">{t.playerDetail.headToHead}</p>
-                  <h3 className="text-xl font-black uppercase tracking-tight">
-                    {t.playerDetail.comparePlayer} {displayName}
-                  </h3>
-                  <p className="text-white/70 text-sm mt-1">
-                    {t.playerDetail.compareDescPrefix} {displayName}{lang === 'bn' ? '' : ' '}
-                    {t.playerDetail.compareDescSuffix}
-                  </p>
-                </div>
-                <Link
-                  to={`/compare?a=${player.id}`}
-                  className="flex-shrink-0 bg-white text-flag-500 px-5 py-3 rounded-xl font-bold text-sm hover:bg-flag-50 transition-colors flex items-center gap-2"
-                >
-                  <GitCompare className="w-4 h-4" />
-                  {t.nav.compare}
-                </Link>
-              </div>
+              {/* Next Milestones & Rank Overtake Tracker */}
+              <PlayerNextMilestoneCard player={player} allPlayers={players} />
+
+              {/* Head-to-Head Compare & Smart Rivals */}
+              <PlayerRivalCompareCard player={player} allPlayers={players} />
 
               {/* Career Stats */}
-              <div className="bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden">
+              <div id="player-stats" className="scroll-mt-24 bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                   <h2 className="text-2xl font-bold text-gray-900 dark:text-slate-100 flex items-center">
                     <Trophy className="w-6 h-6 mr-2 text-flag-red-500 dark:text-rose-400" />
@@ -555,7 +699,51 @@ export default function PlayerDetailPage() {
                     <span>{t.statCard.openBtn}</span>
                   </button>
                 </div>
-                
+
+                {/* All-Time Division & District Rank Snapshot (zero Firestore) */}
+                {peerRanks && (peerRanks.runs || peerRanks.wickets || peerRanks.matches) && (
+                  <div className="flex flex-wrap items-center gap-2 mb-5 pb-4 border-b border-gray-100 dark:border-slate-800">
+                    {peerRanks.runs && (
+                      <Link
+                        to="/leaders"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-flag-50 dark:bg-emerald-950/60 border border-flag-200/80 dark:border-emerald-800/60 text-xs font-bold text-flag-700 dark:text-emerald-300 hover:border-flag-500 transition-colors tabular-nums"
+                      >
+                        <span className="font-black">#{formatNumber(peerRanks.runs.rank, lang)}</span>
+                        <span>{lang === 'bn' ? 'রান' : 'Runs'}</span>
+                        <span className="opacity-65 font-semibold">· {translateDivision(division, lang)}</span>
+                      </Link>
+                    )}
+                    {peerRanks.wickets && (
+                      <Link
+                        to="/leaders"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 text-xs font-bold text-rose-700 dark:text-rose-300 hover:border-rose-500 transition-colors tabular-nums"
+                      >
+                        <span className="font-black">#{formatNumber(peerRanks.wickets.rank, lang)}</span>
+                        <span>{lang === 'bn' ? 'উইকেট' : 'Wkts'}</span>
+                        <span className="opacity-65 font-semibold">· {translateDivision(division, lang)}</span>
+                      </Link>
+                    )}
+                    {peerRanks.matches && (
+                      <Link
+                        to="/leaders"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-800 dark:text-slate-200 hover:border-gray-400 transition-colors tabular-nums"
+                      >
+                        <span className="font-black">#{formatNumber(peerRanks.matches.rank, lang)}</span>
+                        <span>{lang === 'bn' ? 'ম্যাচ' : 'Matches'}</span>
+                      </Link>
+                    )}
+                    {peerRanks.districtRuns && peerRanks.districtRuns.rank > 0 && (
+                      <Link
+                        to={`/districts/${encodeURIComponent(peerRanks.districtRuns.district)}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-xs font-bold text-amber-800 dark:text-amber-300 hover:border-amber-500 transition-colors tabular-nums"
+                      >
+                        <span className="font-black">#{formatNumber(peerRanks.districtRuns.rank, lang)}</span>
+                        <span>{translateDistrict(peerRanks.districtRuns.district, lang)}</span>
+                      </Link>
+                    )}
+                  </div>
+                )}
+
                 <PlayerStatsTable
                   stats={player.statsSummary}
                   role={player.role}
@@ -566,15 +754,19 @@ export default function PlayerDetailPage() {
               </div>
 
               {/* Visual Career Charts (Format Breakdown & Impact Radar) */}
-              <PlayerCareerCharts player={player} />
+              <div id="player-charts" className="scroll-mt-24">
+                <PlayerCareerCharts player={player} />
+              </div>
 
               {/* Chronological Career Form & Milestone Timeline */}
-              <PlayerCareerTimeline
-                player={player}
-                officialCaps={officialCaps}
-                captaincy={playerCaptaincy}
-                milestones={playerMilestones}
-              />
+              <div id="player-timeline" className="scroll-mt-24">
+                <PlayerCareerTimeline
+                  player={player}
+                  officialCaps={officialCaps}
+                  captaincy={playerCaptaincy}
+                  milestones={playerMilestones}
+                />
+              </div>
 
               {/* Captaincy Record (automatically populated from captains.json / live catalog) */}
               <PlayerCaptaincySection records={playerCaptaincy} />
@@ -614,20 +806,79 @@ export default function PlayerDetailPage() {
               </div>
 
               {/* Share Buttons */}
-              <ShareButtons 
+              <ShareButtons
                 title={
                   lang === 'bn'
                     ? `${displayFullName} - বাংলাদেশ ক্রিকেটার প্রোফাইল`
                     : `${player.fullName} - Bangladesh Cricketer Profile`
                 }
-                url={window.location.href} 
+                url={window.location.href}
                 playerName={displayFullName}
+                onOpenStatCard={() => setStatCardOpen(true)}
               />
             </div>
           </div>
 
           {/* Teammates & Same-District Tigers (shown on every profile page) */}
-          <ConnectedTigersSection currentPlayer={player} bundle={connectedBundle} />
+          <div id="player-connected" className="scroll-mt-24">
+            <ConnectedTigersSection currentPlayer={player} bundle={connectedBundle} />
+          </div>
+
+          {/* Quick Previous / Next Player Switcher */}
+          {(adjacentPlayers.prev || adjacentPlayers.next) && (
+            <nav
+              aria-label={lang === 'bn' ? 'অন্যান্য ক্রিকেটার দেখুন' : 'Browse adjacent players'}
+              className="mt-10 grid grid-cols-1 sm:grid-cols-2 gap-4"
+            >
+              {adjacentPlayers.prev ? (
+                <Link
+                  to={`/players/${adjacentPlayers.prev.id}`}
+                  className="group bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-500 rounded-2xl p-4 flex items-center gap-3.5 transition-colors"
+                >
+                  <ArrowLeft className="w-5 h-5 text-gray-400 group-hover:text-flag-600 dark:group-hover:text-emerald-400 shrink-0 transition-colors" aria-hidden="true" />
+                  <PlayerAvatar
+                    name={adjacentPlayers.prev.fullName}
+                    imageUrl={adjacentPlayers.prev.imageUrl}
+                    division={getPlayerDivision(adjacentPlayers.prev)}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500">
+                      {lang === 'bn' ? 'আগের ক্রিকেটার' : 'Previous Tiger'}
+                    </p>
+                    <p className="text-sm font-bold text-gray-900 dark:text-slate-100 group-hover:text-flag-600 dark:group-hover:text-emerald-400 truncate transition-colors">
+                      {getLocalizedPlayerName(adjacentPlayers.prev, lang, 'short')}
+                    </p>
+                  </div>
+                </Link>
+              ) : (
+                <div />
+              )}
+
+              {adjacentPlayers.next && (
+                <Link
+                  to={`/players/${adjacentPlayers.next.id}`}
+                  className="group bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-500 rounded-2xl p-4 flex items-center justify-end gap-3.5 text-right transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500">
+                      {lang === 'bn' ? 'পরবর্তী ক্রিকেটার' : 'Next Tiger'}
+                    </p>
+                    <p className="text-sm font-bold text-gray-900 dark:text-slate-100 group-hover:text-flag-600 dark:group-hover:text-emerald-400 truncate transition-colors">
+                      {getLocalizedPlayerName(adjacentPlayers.next, lang, 'short')}
+                    </p>
+                  </div>
+                  <PlayerAvatar
+                    name={adjacentPlayers.next.fullName}
+                    imageUrl={adjacentPlayers.next.imageUrl}
+                    division={getPlayerDivision(adjacentPlayers.next)}
+                    size="sm"
+                  />
+                  <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-flag-600 dark:group-hover:text-emerald-400 shrink-0 transition-colors" aria-hidden="true" />
+                </Link>
+              )}
+            </nav>
+          )}
         </div>
 
         {/* Feedback Button */}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
@@ -11,6 +11,8 @@ import {
   Flame,
   Heart,
   ImageDown,
+  LayoutGrid,
+  List,
   Lock,
   Medal,
   Scale,
@@ -19,6 +21,7 @@ import {
   Swords,
   Trophy,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
@@ -41,6 +44,7 @@ import {
   computeFanActivitySnapshot,
   evaluateTigerBadges,
 } from '../utils/fanPassport';
+import { normalizeBnDigits } from '../services/recordsBookmarks';
 import { FanPassportCardPayload } from '../utils/statCardCanvas';
 import FanAccountCard from '../components/FanAccountCard';
 import PlayerAvatar from '../components/PlayerAvatar';
@@ -49,6 +53,9 @@ import StatCardModal from '../components/StatCardModal';
 
 type CategoryFilter = 'all' | BadgeCategory;
 type StatusFilter = 'all' | 'unlocked' | 'locked';
+type BadgeSort = 'default' | 'progress' | 'xp' | 'xp-asc' | 'unlocked-first';
+type BadgeViewMode = 'cards' | 'table';
+type LedgerFilter = 'all' | 'done' | 'todo';
 
 const FORMAT_OPTIONS: PassportFavoriteFormat[] = ['Test', 'ODI', 'T20I', 'All'];
 
@@ -100,6 +107,7 @@ export default function PassportPage() {
   const { favoriteIds } = useFavorites();
   const { passport, isSignedIn, syncStatus, updatePassport } = useFanSync();
   const { track } = useTrackEvent();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const editorRef = useRef<HTMLDivElement | null>(null);
 
@@ -111,9 +119,61 @@ export default function PassportPage() {
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const rawCat = searchParams.get('cat');
+  const categoryFilter: CategoryFilter =
+    rawCat === 'identity' ||
+    rawCat === 'collector' ||
+    rawCat === 'knowledge' ||
+    rawCat === 'community'
+      ? rawCat
+      : 'all';
+
+  const rawStatus = searchParams.get('status');
+  const statusFilter: StatusFilter =
+    rawStatus === 'unlocked' || rawStatus === 'locked' ? rawStatus : 'all';
+
+  const rawSort = searchParams.get('sort');
+  const badgeSort: BadgeSort =
+    rawSort === 'progress' ||
+    rawSort === 'xp' ||
+    rawSort === 'xp-asc' ||
+    rawSort === 'unlocked-first'
+      ? rawSort
+      : 'default';
+
+  const rawView = searchParams.get('view');
+  const badgeView: BadgeViewMode = rawView === 'table' ? 'table' : 'cards';
+
+  const [badgeQuery, setBadgeQuery] = useState('');
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [targetTierLevel, setTargetTierLevel] = useState<number | null>(null);
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>('all');
+
+  const updateBadgeParams = (next: {
+    cat?: CategoryFilter;
+    status?: StatusFilter;
+    sort?: BadgeSort;
+    view?: BadgeViewMode;
+  }) => {
+    const params = new URLSearchParams(searchParams);
+    if (next.cat !== undefined) {
+      if (next.cat === 'all') params.delete('cat');
+      else params.set('cat', next.cat);
+    }
+    if (next.status !== undefined) {
+      if (next.status === 'all') params.delete('status');
+      else params.set('status', next.status);
+    }
+    if (next.sort !== undefined) {
+      if (next.sort === 'default') params.delete('sort');
+      else params.set('sort', next.sort);
+    }
+    if (next.view !== undefined) {
+      if (next.view === 'cards') params.delete('view');
+      else params.set('view', next.view);
+    }
+    setSearchParams(params, { replace: true });
+  };
 
   // Sync form inputs whenever cloud merge updates the stored passport
   useEffect(() => {
@@ -153,13 +213,15 @@ export default function PassportPage() {
       if (bCaps !== aCaps) return bCaps - aCaps;
       return a.knownAs.localeCompare(b.knownAs);
     });
-    const q = legendQuery.trim().toLowerCase();
+    const q = normalizeBnDigits(legendQuery.trim().toLowerCase());
     if (!q) return sorted.slice(0, 80);
     return sorted
       .filter(
         (p) =>
           p.knownAs.toLowerCase().includes(q) ||
           p.fullName.toLowerCase().includes(q) ||
+          (p.nameBn && p.nameBn.toLowerCase().includes(q)) ||
+          (p.fullNameBn && p.fullNameBn.toLowerCase().includes(q)) ||
           (p.district && p.district.toLowerCase().includes(q))
       )
       .slice(0, 60);
@@ -179,14 +241,60 @@ export default function PassportPage() {
 
   const evaluation = useMemo(() => evaluateTigerBadges(activity), [activity]);
 
+  const closestLockedBadge = useMemo(() => {
+    const locked = evaluation.badges.filter((b) => !b.unlocked);
+    if (locked.length === 0) return null;
+    return [...locked].sort(
+      (a, b) => b.progressPct - a.progressPct || b.xp - a.xp
+    )[0];
+  }, [evaluation.badges]);
+
   const filteredBadges = useMemo(() => {
-    return evaluation.badges.filter((badge) => {
+    const q = normalizeBnDigits(badgeQuery.trim().toLowerCase());
+    const list = evaluation.badges.filter((badge) => {
       if (categoryFilter !== 'all' && badge.category !== categoryFilter) return false;
       if (statusFilter === 'unlocked' && !badge.unlocked) return false;
       if (statusFilter === 'locked' && badge.unlocked) return false;
-      return true;
+      if (!q) return true;
+      const haystack = normalizeBnDigits(
+        [badge.titleEn, badge.titleBn, badge.descEn, badge.descBn, badge.category]
+          .join(' ')
+          .toLowerCase()
+      );
+      return haystack.includes(q);
     });
-  }, [evaluation.badges, categoryFilter, statusFilter]);
+    if (badgeSort === 'default') return list;
+    return [...list].sort((a, b) => {
+      if (badgeSort === 'xp') return b.xp - a.xp || b.progressPct - a.progressPct;
+      if (badgeSort === 'xp-asc') return a.xp - b.xp || b.progressPct - a.progressPct;
+      if (badgeSort === 'unlocked-first') {
+        if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+        return b.xp - a.xp || b.progressPct - a.progressPct;
+      }
+      if (a.unlocked !== b.unlocked) return a.unlocked ? 1 : -1;
+      return b.progressPct - a.progressPct || b.xp - a.xp;
+    });
+  }, [evaluation.badges, categoryFilter, statusFilter, badgeQuery, badgeSort]);
+
+  const badgeCategoryCounts = useMemo(() => {
+    const counts: Record<CategoryFilter, number> = {
+      all: evaluation.badges.length,
+      identity: 0,
+      collector: 0,
+      knowledge: 0,
+      community: 0,
+    };
+    evaluation.badges.forEach((b) => {
+      counts[b.category] += 1;
+    });
+    return counts;
+  }, [evaluation.badges]);
+
+  const hasActiveBadgeFilters =
+    categoryFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    badgeSort !== 'default' ||
+    badgeQuery.trim().length > 0;
 
   const hasUnsavedChanges =
     fanNameInput.trim() !== passport.fanName ||
@@ -538,9 +646,48 @@ export default function PassportPage() {
       </section>
 
       {/* Main Content Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10 sm:space-y-12">
+        {/* Mobile-First Quick-Jump Strip */}
+        <nav
+          aria-label={lang === 'bn' ? 'পাসপোর্ট দ্রুত নেভিগেশন' : 'Passport quick navigation'}
+          className="bg-white dark:bg-[#13191e] rounded-2xl border border-slate-200 dark:border-slate-800 p-2 flex items-center gap-1.5 overflow-x-auto"
+        >
+          <a
+            href="#passport-editor"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'কাস্টমাইজ' : 'Customize'}</span>
+          </a>
+          <a
+            href="#passport-ranks"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Award className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+            <span>{lang === 'bn' ? '৫টি র‍্যাঙ্ক' : 'Rank Ladder'}</span>
+          </a>
+          <a
+            href="#passport-badges"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors tabular-nums"
+          >
+            <Trophy className="w-3.5 h-3.5 text-flag-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>
+              {lang === 'bn'
+                ? `ব্যাজ (${formatNumber(evaluation.unlockedCount, 'bn')}/${formatNumber(evaluation.badges.length, 'bn')})`
+                : `Badges (${evaluation.unlockedCount}/${evaluation.badges.length})`}
+            </span>
+          </a>
+          <Link
+            to="/fanzone"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <span>{lang === 'bn' ? 'ফ্যান জোন' : 'Fan Zone'}</span>
+            <ArrowRight className="w-3 h-3 opacity-70" aria-hidden="true" />
+          </Link>
+        </nav>
+
         {/* Section 1: Personalize Passport + Cloud Sync */}
-        <section ref={editorRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section id="passport-editor" ref={editorRef} className="scroll-mt-24 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Identity Customizer Form */}
           <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13191e] border border-slate-200 dark:border-slate-800 p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -777,7 +924,7 @@ export default function PassportPage() {
         </section>
 
         {/* Section 2: 5-Tier Official Fan Rank Ladder */}
-        <section>
+        <section id="passport-ranks" className="scroll-mt-24">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
             <div>
               <div className="text-xs font-bold uppercase tracking-[0.16em] text-flag-600 dark:text-emerald-400">
@@ -798,15 +945,23 @@ export default function PassportPage() {
             {FAN_RANKS.map((tier) => {
               const isCurrent = tier.level === evaluation.rank.level;
               const isAchieved = evaluation.totalXp >= tier.minXp;
+              const isTarget =
+                (targetTierLevel ?? evaluation.nextRank?.level ?? evaluation.rank.level) ===
+                tier.level;
               return (
-                <div
+                <button
                   key={tier.level}
-                  className={`rounded-xl p-4 border transition-colors ${
+                  type="button"
+                  onClick={() => setTargetTierLevel(tier.level)}
+                  aria-pressed={isTarget}
+                  className={`text-left rounded-xl p-4 border transition-colors cursor-pointer ${
                     isCurrent
                       ? 'bg-flag-600 dark:bg-[#053528] text-white border-amber-400 ring-1 ring-amber-400/40'
-                      : isAchieved
-                        ? 'bg-white dark:bg-[#13191e] text-slate-900 dark:text-white border-emerald-300 dark:border-emerald-800/70'
-                        : 'bg-white/70 dark:bg-[#13191e]/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                      : isTarget
+                        ? 'bg-white dark:bg-[#13191e] text-slate-900 dark:text-white border-flag-500 dark:border-emerald-400 ring-1 ring-flag-500/30'
+                        : isAchieved
+                          ? 'bg-white dark:bg-[#13191e] text-slate-900 dark:text-white border-emerald-300 dark:border-emerald-800/70'
+                          : 'bg-white/70 dark:bg-[#13191e]/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-400'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-2.5">
@@ -848,89 +1003,285 @@ export default function PassportPage() {
                   </p>
 
                   <div
-                    className={`mt-3 pt-2.5 border-t text-xs font-bold tabular-nums ${
+                    className={`mt-3 pt-2.5 border-t text-xs font-bold tabular-nums flex items-center justify-between gap-2 ${
                       isCurrent
                         ? 'border-white/15 text-amber-300'
                         : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    {formatNumber(tier.minXp, lang)}+ XP
+                    <span>{formatNumber(tier.minXp, lang)}+ XP</span>
+                    {isTarget && !isCurrent && (
+                      <span className="text-[10px] uppercase tracking-wider text-flag-600 dark:text-emerald-400">
+                        {lang === 'bn' ? 'লক্ষ্য' : 'Target'}
+                      </span>
+                    )}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
+
+          {(() => {
+            const activeTarget =
+              FAN_RANKS.find(
+                (r) =>
+                  r.level ===
+                  (targetTierLevel ?? evaluation.nextRank?.level ?? evaluation.rank.level)
+              ) ?? evaluation.rank;
+            const xpNeeded = Math.max(0, activeTarget.minXp - evaluation.totalXp);
+            const pct =
+              activeTarget.minXp === 0
+                ? 100
+                : Math.min(100, Math.round((evaluation.totalXp / activeTarget.minXp) * 100));
+            return (
+              <div className="mt-4 rounded-xl bg-white dark:bg-[#13191e] border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                    <span className="text-slate-900 dark:text-white">
+                      {lang === 'bn'
+                        ? `র‍্যাঙ্ক তুলনা: আপনি বনাম ${activeTarget.titleBn}`
+                        : `Rank Comparison: You vs ${activeTarget.titleEn}`}
+                    </span>
+                    <span className="text-flag-700 dark:text-emerald-400 tabular-nums">
+                      {xpNeeded === 0
+                        ? lang === 'bn'
+                          ? 'অর্জিত!'
+                          : 'Achieved!'
+                        : lang === 'bn'
+                          ? `আরো ${formatNumber(xpNeeded, 'bn')} XP প্রয়োজন`
+                          : `${formatNumber(xpNeeded, 'en')} XP to go`}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-flag-600 dark:bg-emerald-500 transition-all duration-300"
+                      style={{ width: `${Math.max(3, pct)}%` }}
+                    />
+                  </div>
+                </div>
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                  {formatNumber(evaluation.totalXp, lang)} / {formatNumber(activeTarget.minXp, lang)} XP ({formatNumber(pct, lang)}%)
+                </span>
+              </div>
+            );
+          })()}
         </section>
 
         {/* Section 3: 12 Cross-Portal Unlockable Tiger Badges */}
-        <section>
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
-            <div>
-              <div className="text-xs font-bold uppercase tracking-[0.16em] text-flag-600 dark:text-emerald-400">
-                {lang === 'bn' ? 'আর্কাইভ অর্জন' : 'Cross-Portal Achievements'}
+        <section id="passport-badges" className="scroll-mt-24">
+          <div className="flex flex-col gap-4 mb-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-[0.16em] text-flag-600 dark:text-emerald-400">
+                  {lang === 'bn' ? 'আর্কাইভ অর্জন' : 'Cross-Portal Achievements'}
+                </div>
+                <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                  {lang === 'bn'
+                    ? '১২টি আনলকযোগ্য টাইগার ব্যাজ'
+                    : '12 Unlockable Tiger Badges'}
+                </h2>
               </div>
-              <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-                {lang === 'bn'
-                  ? '১২টি আনলকযোগ্য টাইগার ব্যাজ'
-                  : '12 Unlockable Tiger Badges'}
-              </h2>
+
+              {/* Search + Sort Bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                  <input
+                    type="text"
+                    value={badgeQuery}
+                    onChange={(e) => setBadgeQuery(e.target.value)}
+                    placeholder={
+                      lang === 'bn' ? 'ব্যাজ খুঁজুন...' : 'Search badges...'
+                    }
+                    className="w-full sm:w-56 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13191e] pl-9 pr-8 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-flag-600 dark:focus:ring-emerald-500"
+                  />
+                  {badgeQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setBadgeQuery('')}
+                      aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={badgeSort}
+                  onChange={(e) => updateBadgeParams({ sort: e.target.value as BadgeSort })}
+                  aria-label={lang === 'bn' ? 'ব্যাজ সাজান' : 'Sort badges'}
+                  className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13191e] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-flag-600 dark:focus:ring-emerald-500 cursor-pointer"
+                >
+                  <option value="default">{lang === 'bn' ? 'ডিফল্ট ক্রম' : 'Default Order'}</option>
+                  <option value="progress">{lang === 'bn' ? 'আনলকের কাছাকাছি' : 'Closest to Unlock'}</option>
+                  <option value="unlocked-first">{lang === 'bn' ? 'অর্জিত আগে' : 'Unlocked First'}</option>
+                  <option value="xp">{lang === 'bn' ? 'সর্বাধিক এক্সপি' : 'Highest XP'}</option>
+                  <option value="xp-asc">{lang === 'bn' ? 'সর্বনিম্ন এক্সপি' : 'Lowest XP'}</option>
+                </select>
+
+                <div
+                  className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 shrink-0"
+                  role="group"
+                  aria-label={lang === 'bn' ? 'ব্যাজ ভিউ মোড' : 'Badge view mode'}
+                >
+                  <button
+                    type="button"
+                    onClick={() => updateBadgeParams({ view: 'cards' })}
+                    aria-pressed={badgeView === 'cards'}
+                    aria-label={lang === 'bn' ? 'কার্ড ভিউ' : 'Cards view'}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-md inline-flex items-center gap-1 text-xs font-bold transition-colors cursor-pointer ${
+                      badgeView === 'cards'
+                        ? 'bg-white dark:bg-[#13191e] text-flag-700 dark:text-emerald-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">{lang === 'bn' ? 'কার্ড' : 'Cards'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateBadgeParams({ view: 'table' })}
+                    aria-pressed={badgeView === 'table'}
+                    aria-label={lang === 'bn' ? 'তালিকা ভিউ' : 'Table view'}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-md inline-flex items-center gap-1 text-xs font-bold transition-colors cursor-pointer ${
+                      badgeView === 'table'
+                        ? 'bg-white dark:bg-[#13191e] text-flag-700 dark:text-emerald-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">{lang === 'bn' ? 'তালিকা' : 'Table'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Category & Status Filter Controls */}
-            <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'identity', 'collector', 'knowledge', 'community'] as CategoryFilter[]).map(
-                (cat) => {
-                  const active = categoryFilter === cat;
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['all', 'identity', 'collector', 'knowledge', 'community'] as CategoryFilter[]).map(
+                  (cat) => {
+                    const active = categoryFilter === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => updateBadgeParams({ cat })}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                          active
+                            ? 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-500'
+                            : 'bg-white dark:bg-[#13191e] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-flag-500'
+                        }`}
+                      >
+                        {lang === 'bn' ? categoryLabels[cat].bn : categoryLabels[cat].en} ({formatNumber(badgeCategoryCounts[cat], lang)})
+                      </button>
+                    );
+                  }
+                )}
+
+                <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-0.5 hidden sm:block" />
+
+                {(['all', 'unlocked', 'locked'] as StatusFilter[]).map((st) => {
+                  const active = statusFilter === st;
+                  const count =
+                    st === 'all'
+                      ? evaluation.badges.length
+                      : st === 'unlocked'
+                        ? evaluation.unlockedCount
+                        : evaluation.badges.length - evaluation.unlockedCount;
+                  const label =
+                    st === 'all'
+                      ? lang === 'bn'
+                        ? 'সব'
+                        : 'All'
+                      : st === 'unlocked'
+                        ? lang === 'bn'
+                          ? 'অর্জিত'
+                          : 'Unlocked'
+                        : lang === 'bn'
+                          ? 'বাকি আছে'
+                          : 'Locked';
                   return (
                     <button
-                      key={cat}
+                      key={st}
                       type="button"
-                      onClick={() => setCategoryFilter(cat)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      onClick={() => updateBadgeParams({ status: st })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                         active
-                          ? 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-500'
-                          : 'bg-white dark:bg-[#13191e] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-flag-500'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-slate-900 dark:border-white'
+                          : 'bg-white dark:bg-[#13191e] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-400'
                       }`}
                     >
-                      {lang === 'bn' ? categoryLabels[cat].bn : categoryLabels[cat].en}
+                      {label} ({formatNumber(count, lang)})
                     </button>
                   );
-                }
+                })}
+              </div>
+
+              {hasActiveBadgeFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBadgeQuery('');
+                    updateBadgeParams({ cat: 'all', status: 'all', sort: 'default' });
+                  }}
+                  className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                </button>
               )}
-
-              <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-0.5 hidden sm:block" />
-
-              {(['all', 'unlocked', 'locked'] as StatusFilter[]).map((st) => {
-                const active = statusFilter === st;
-                const label =
-                  st === 'all'
-                    ? lang === 'bn'
-                      ? 'সব'
-                      : 'All'
-                    : st === 'unlocked'
-                      ? lang === 'bn'
-                        ? 'অর্জিত'
-                        : 'Unlocked'
-                      : lang === 'bn'
-                        ? 'বাকি আছে'
-                        : 'Locked';
-                return (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setStatusFilter(st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-slate-900 dark:border-white'
-                        : 'bg-white dark:bg-[#13191e] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-400'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
             </div>
           </div>
+
+          {closestLockedBadge && !hasActiveBadgeFilters && (
+            <div className="mb-5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-amber-400/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  {renderBadgeIcon(closestLockedBadge.icon, 'w-5 h-5')}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300 tabular-nums">
+                    {lang === 'bn'
+                      ? `সবচেয়ে কাছের ব্যাজ · +${formatNumber(closestLockedBadge.xp, 'bn')} XP`
+                      : `Closest Badge to Unlock · +${closestLockedBadge.xp} XP`}
+                  </div>
+                  <div className="font-serif text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                    {lang === 'bn' ? closestLockedBadge.titleBn : closestLockedBadge.titleEn}
+                  </div>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    <div className="flex-1 h-2 rounded-full bg-amber-200/70 dark:bg-amber-900/60 overflow-hidden max-w-xs">
+                      <div
+                        className="h-full rounded-full bg-amber-500 dark:bg-amber-400 transition-all duration-500"
+                        style={{ width: `${Math.max(4, closestLockedBadge.progressPct)}%` }}
+                      />
+                    </div>
+                    <span className="text-xs font-bold text-amber-900 dark:text-amber-200 tabular-nums">
+                      {formatNumber(closestLockedBadge.current, lang)}/{formatNumber(closestLockedBadge.target, lang)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              {closestLockedBadge.actionPath === '/passport' ? (
+                <button
+                  type="button"
+                  onClick={scrollToEditor}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>{lang === 'bn' ? closestLockedBadge.actionLabelBn : closestLockedBadge.actionLabelEn}</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <Link
+                  to={closestLockedBadge.actionPath}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>{lang === 'bn' ? closestLockedBadge.actionLabelBn : closestLockedBadge.actionLabelEn}</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+          )}
 
           {filteredBadges.length === 0 ? (
             <div className="rounded-xl bg-white dark:bg-[#13191e] border border-slate-200 dark:border-slate-800 p-8 text-center">
@@ -942,13 +1293,109 @@ export default function PassportPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setCategoryFilter('all');
-                  setStatusFilter('all');
+                  setBadgeQuery('');
+                  updateBadgeParams({ cat: 'all', status: 'all', sort: 'default' });
                 }}
                 className="mt-3 text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
               >
                 {lang === 'bn' ? 'সব ব্যাজ দেখুন' : 'Show all 12 badges'}
               </button>
+            </div>
+          ) : badgeView === 'table' ? (
+            <div className="rounded-xl bg-white dark:bg-[#13191e] border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1115] text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-4">{lang === 'bn' ? 'ব্যাজ' : 'Badge'}</th>
+                      <th className="py-3 px-3 hidden sm:table-cell">{lang === 'bn' ? 'বিভাগ' : 'Category'}</th>
+                      <th className="py-3 px-3">{lang === 'bn' ? 'অগ্রগতি' : 'Progress'}</th>
+                      <th className="py-3 px-3 text-right">XP</th>
+                      <th className="py-3 px-4 text-right">{lang === 'bn' ? 'অবস্থা' : 'Status'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs sm:text-sm">
+                    {filteredBadges.map((badge) => {
+                      const isEditSelf = badge.actionPath === '/passport';
+                      return (
+                        <tr key={badge.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5 min-w-[160px]">
+                              <div
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                  badge.unlocked
+                                    ? 'bg-flag-600 dark:bg-emerald-600 text-amber-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {renderBadgeIcon(badge.icon, 'w-4 h-4')}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 dark:text-white truncate">
+                                  {lang === 'bn' ? badge.titleBn : badge.titleEn}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 sm:hidden">
+                                  {lang === 'bn'
+                                    ? categoryLabels[badge.category].bn
+                                    : categoryLabels[badge.category].en}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 hidden sm:table-cell text-xs font-semibold text-slate-600 dark:text-slate-400">
+                            {lang === 'bn'
+                              ? categoryLabels[badge.category].bn
+                              : categoryLabels[badge.category].en}
+                          </td>
+                          <td className="py-3 px-3 tabular-nums">
+                            <div className="flex items-center gap-2 min-w-[100px]">
+                              <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden max-w-[80px]">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    badge.unlocked
+                                      ? 'bg-emerald-600 dark:bg-emerald-500'
+                                      : 'bg-amber-500 dark:bg-amber-400'
+                                  }`}
+                                  style={{ width: `${badge.progressPct}%` }}
+                                />
+                              </div>
+                              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                {formatNumber(badge.current, lang)}/{formatNumber(badge.target, lang)}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right font-bold tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            +{formatNumber(badge.xp, lang)}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {badge.unlocked ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{lang === 'bn' ? 'অর্জিত' : 'Unlocked'}</span>
+                              </span>
+                            ) : isEditSelf ? (
+                              <button
+                                type="button"
+                                onClick={scrollToEditor}
+                                className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                              >
+                                {lang === 'bn' ? badge.actionLabelBn : badge.actionLabelEn}
+                              </button>
+                            ) : (
+                              <Link
+                                to={badge.actionPath}
+                                className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline"
+                              >
+                                {lang === 'bn' ? badge.actionLabelBn : badge.actionLabelEn}
+                              </Link>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1085,48 +1532,55 @@ export default function PassportPage() {
             </button>
           </div>
 
-          <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-            {[
+          {(() => {
+            const ledgerItems = [
               {
                 labelEn: 'Saved Favorites',
                 labelBn: 'প্রিয় খেলোয়াড়',
                 value: formatNumber(activity.favoritesCount, lang),
+                done: activity.favoritesCount > 0,
                 to: '/players',
               },
               {
                 labelEn: 'Offline Bios Saved',
                 labelBn: 'অফলাইন সংরক্ষণ',
                 value: formatNumber(activity.offlineSavedCount, lang),
+                done: activity.offlineSavedCount > 0,
                 to: '/players',
               },
               {
                 labelEn: 'Daily Tiger Solves',
                 labelBn: 'দৈনিক সমাধান',
                 value: `${formatNumber(activity.dailySolves, lang)} (${formatNumber(activity.dailyBestStreak, lang)}d)`,
+                done: activity.dailySolves > 0,
                 to: '/daily',
               },
               {
                 labelEn: 'Trivia Quiz Best',
                 labelBn: 'কুইজ সেরা স্কোর',
                 value: `${formatNumber(activity.quizBestPct, lang)}%`,
+                done: activity.quizBestPct > 0,
                 to: '/quiz',
               },
               {
                 labelEn: 'Stat Duel Best Streak',
                 labelBn: 'স্ট্যাট ডুয়েল ধারা',
                 value: formatNumber(activity.duelBestStreak, lang),
+                done: activity.duelBestStreak > 0,
                 to: '/games',
               },
               {
                 labelEn: 'Debate Arena Verdicts',
                 labelBn: 'বিতর্ক মঞ্চের ভোট',
                 value: formatNumber(activity.debateVotesCount, lang),
+                done: activity.debateVotesCount > 0,
                 to: '/debates',
               },
               {
                 labelEn: 'Matchday Predictions',
                 labelBn: 'ম্যাচডে প্রেডিকশন',
                 value: formatNumber(activity.matchdayPredictionsCount, lang),
+                done: activity.matchdayPredictionsCount > 0,
                 to: '/fixtures',
               },
               {
@@ -1139,23 +1593,84 @@ export default function PassportPage() {
                   : lang === 'bn'
                     ? 'বাকি আছে'
                     : 'Not Yet',
+                done: activity.hasRecordVote,
                 to: '/records',
               },
-            ].map((item) => (
-              <Link
-                key={item.labelEn}
-                to={item.to}
-                className="group rounded-xl bg-slate-50 dark:bg-[#0d1115] border border-slate-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-500 p-4 transition-colors"
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  {lang === 'bn' ? item.labelBn : item.labelEn}
+            ];
+            const completedCount = ledgerItems.filter((i) => i.done).length;
+            const visibleItems = ledgerItems.filter((item) => {
+              if (ledgerFilter === 'done') return item.done;
+              if (ledgerFilter === 'todo') return !item.done;
+              return true;
+            });
+            return (
+              <>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', en: `All (${ledgerItems.length})`, bn: `সব (${formatNumber(ledgerItems.length, 'bn')})` },
+                        { id: 'done', en: `Active (${completedCount})`, bn: `সক্রিয় (${formatNumber(completedCount, 'bn')})` },
+                        {
+                          id: 'todo',
+                          en: `To Try (${ledgerItems.length - completedCount})`,
+                          bn: `বাকি (${formatNumber(ledgerItems.length - completedCount, 'bn')})`,
+                        },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setLedgerFilter(f.id)}
+                        aria-pressed={ledgerFilter === f.id}
+                        className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer tabular-nums ${
+                          ledgerFilter === f.id
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-slate-900 dark:border-white'
+                            : 'bg-slate-50 dark:bg-[#0d1115] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-400'
+                        }`}
+                      >
+                        {lang === 'bn' ? f.bn : f.en}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                    {lang === 'bn'
+                      ? `${formatNumber(Math.round((completedCount / ledgerItems.length) * 100), 'bn')}% বিভাগ সক্রিয়`
+                      : `${Math.round((completedCount / ledgerItems.length) * 100)}% areas explored`}
+                  </span>
                 </div>
-                <div className="mt-1.5 text-xl font-bold tabular-nums text-slate-900 dark:text-white group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors">
-                  {item.value}
-                </div>
-              </Link>
-            ))}
-          </div>
+
+                {visibleItems.length === 0 ? (
+                  <p className="mt-5 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 py-4">
+                    {lang === 'bn'
+                      ? 'এই ফিল্টারে কোনো কার্যক্রম নেই।'
+                      : 'No activity items match this filter.'}
+                  </p>
+                ) : (
+                  <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                    {visibleItems.map((item) => (
+                      <Link
+                        key={item.labelEn}
+                        to={item.to}
+                        className={`group rounded-xl border p-4 transition-colors ${
+                          item.done
+                            ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60 hover:border-flag-500'
+                            : 'bg-slate-50 dark:bg-[#0d1115] border-slate-200 dark:border-slate-800 hover:border-flag-500 dark:hover:border-emerald-500'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          {lang === 'bn' ? item.labelBn : item.labelEn}
+                        </div>
+                        <div className="mt-1.5 text-xl font-bold tabular-nums text-slate-900 dark:text-white group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors">
+                          {item.value}
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </section>
       </div>
 

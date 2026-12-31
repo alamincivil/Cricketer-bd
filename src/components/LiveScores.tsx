@@ -9,6 +9,8 @@ import {
   Clock,
   MapPin,
   RefreshCw,
+  Swords,
+  Zap,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useData } from '../contexts/DataContext';
@@ -25,9 +27,11 @@ import {
   LiveApiMatch,
   fetchLiveScoresShared,
   formatLiveScoreLine,
+  formatRelativeUpdateLabel,
   getCachedLiveScores,
   inferApiFormat,
   inferApiTeamScope,
+  subscribeLiveScores,
 } from '../services/liveScores';
 import { FixtureReminderButton } from './FixtureReminderButton';
 
@@ -99,6 +103,30 @@ function formatDateBst(iso: string, lang: 'en' | 'bn', includeTime: boolean): st
   }
 }
 
+const RIVALRY_IDS = [
+  'india',
+  'pakistan',
+  'sri-lanka',
+  'england',
+  'australia',
+  'new-zealand',
+  'south-africa',
+  'west-indies',
+  'zimbabwe',
+  'afghanistan',
+  'ireland',
+];
+
+function resolveRivalryLink(fixture: BangladeshFixture): string {
+  const hay = `${fixture.opponentEn} ${fixture.matchLabelEn}`.toLowerCase();
+  const matched = RIVALRY_IDS.find((id) => hay.includes(id.replace('-', ' ')));
+  if (!matched) return '/rivalries';
+  if (fixture.team === 'women' && ['india', 'pakistan', 'sri-lanka'].includes(matched)) {
+    return `/rivalries/tigresses-${matched}`;
+  }
+  return `/rivalries/${matched}`;
+}
+
 export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}) {
   const { lang, t } = useLanguage();
   const { fixtures } = useData();
@@ -106,6 +134,15 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
     useFixtureReminders();
   const [apiMatches, setApiMatches] = useState<LiveApiMatch[]>(
     () => getCachedLiveScores()?.matches || []
+  );
+  const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(
+    () => getCachedLiveScores()?.updatedAt || null
+  );
+  const [liveStale, setLiveStale] = useState<boolean>(
+    () => Boolean(getCachedLiveScores()?.stale)
+  );
+  const [liveConfigured, setLiveConfigured] = useState<boolean>(
+    () => getCachedLiveScores()?.configured !== false
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<MatchCenterTab>('upcoming');
@@ -122,6 +159,9 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
     try {
       const payload = await fetchLiveScoresShared(isManual);
       setApiMatches(payload.matches);
+      setLiveUpdatedAt(payload.updatedAt);
+      setLiveStale(payload.stale);
+      setLiveConfigured(payload.configured);
 
       const hasLiveNow = payload.matches.some((m) => m.matchStarted && !m.matchEnded);
       if (hasLiveNow && !userSelectedTabRef.current) {
@@ -133,7 +173,18 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
   }, []);
 
   useEffect(() => {
+    const unsubscribe = subscribeLiveScores((payload) => {
+      setApiMatches(payload.matches);
+      setLiveUpdatedAt(payload.updatedAt);
+      setLiveStale(payload.stale);
+      setLiveConfigured(payload.configured);
+      const hasLiveNow = payload.matches.some((m) => m.matchStarted && !m.matchEnded);
+      if (hasLiveNow && !userSelectedTabRef.current) {
+        setActiveTab('live');
+      }
+    });
     void fetchLiveScores(false);
+    return unsubscribe;
   }, [fetchLiveScores]);
 
   // 1-second live countdown ticker
@@ -166,6 +217,27 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
     () => apiMatches.filter((m) => m.matchStarted && !m.matchEnded).length,
     [apiMatches]
   );
+
+  // Auto-refresh every 5m while visible and a match is live or Live tab is active
+  useEffect(() => {
+    if (totalLiveCount === 0 && activeTab !== 'live') return;
+    const poll = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchLiveScores(false);
+      }
+    };
+    const timer = window.setInterval(poll, 5 * 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchLiveScores(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [activeTab, totalLiveCount, fetchLiveScores]);
 
   useEffect(() => {
     if (!onLiveMatchesChange) return;
@@ -457,17 +529,40 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
       {/* LIVE TAB */}
       {activeTab === 'live' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-bold text-gray-500 dark:text-slate-400">
-              {liveApiMatches.length > 0
-                ? `${formatNumber(liveApiMatches.length, lang)} ${t.home.liveSubtitle}`
-                : t.matchCenter.noLiveTitle}
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-xs font-bold text-gray-500 dark:text-slate-400">
+                {liveApiMatches.length > 0
+                  ? `${formatNumber(liveApiMatches.length, lang)} ${t.home.liveSubtitle}`
+                  : !liveConfigured
+                    ? lang === 'bn'
+                      ? 'লাইভ স্কোর ফিড এই মুহূর্তে সংযুক্ত নয়'
+                      : 'Live score feed is unavailable right now'
+                    : t.matchCenter.noLiveTitle}
+              </p>
+              {liveUpdatedAt && (
+                <p className="text-[11px] font-medium text-gray-500 dark:text-slate-400 tabular-nums">
+                  {formatRelativeUpdateLabel(liveUpdatedAt, nowMs, lang)}
+                  {liveStale
+                    ? lang === 'bn'
+                      ? ' · সর্বশেষ সংরক্ষিত স্কোর দেখানো হচ্ছে'
+                      : ' · Showing last saved update'
+                    : ''}
+                </p>
+              )}
+              {!liveUpdatedAt && liveStale && (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                  {lang === 'bn'
+                    ? 'ইন্টারনেট ধীর থাকায় এখন স্কোর আপডেট করা যায়নি'
+                    : 'Could not reach live scores right now — please try again shortly'}
+                </p>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => void fetchLiveScores(true)}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 hover:border-flag-500 dark:hover:border-emerald-500 text-xs font-bold text-gray-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 hover:border-flag-500 dark:hover:border-emerald-500 text-xs font-bold text-gray-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
@@ -504,20 +599,28 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
                     </h3>
 
                     <div className="space-y-1.5">
-                      {match.score?.map((s, idx) => (
-                        <p
-                          key={idx}
-                          className="text-sm text-gray-800 dark:text-slate-200 font-semibold tabular-nums"
-                        >
-                          {s.inning}:{' '}
-                          <span className="font-black text-gray-950 dark:text-white">
-                            {formatNumber(s.r, lang)}/{formatNumber(s.w, lang)}
-                          </span>{' '}
-                          <span className="text-gray-500 dark:text-slate-400">
-                            ({formatNumber(s.o, lang)} {t.home.oversShort})
-                          </span>
+                      {match.score?.length ? (
+                        match.score.map((s, idx) => (
+                          <p
+                            key={idx}
+                            className="text-sm text-gray-800 dark:text-slate-200 font-semibold tabular-nums"
+                          >
+                            {s.inning}:{' '}
+                            <span className="font-black text-gray-950 dark:text-white">
+                              {formatNumber(s.r, lang)}/{formatNumber(s.w, lang)}
+                            </span>{' '}
+                            <span className="text-gray-500 dark:text-slate-400">
+                              ({formatNumber(s.o, lang)} {t.home.oversShort})
+                            </span>
+                          </p>
+                        ))
+                      ) : (
+                        <p className="text-sm text-gray-500 dark:text-slate-400">
+                          {lang === 'bn'
+                            ? 'টস বা প্রথম ইনিংসের অপেক্ষায়'
+                            : 'Waiting for innings score'}
                         </p>
-                      ))}
+                      )}
                     </div>
                   </div>
 
@@ -539,16 +642,24 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200/80 dark:border-slate-800 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
               <div className="max-w-xl">
                 <h3 className="text-lg font-black text-gray-900 dark:text-white">
-                  {t.matchCenter.noLiveTitle}
+                  {!liveConfigured
+                    ? lang === 'bn'
+                      ? 'লাইভ স্কোর এখন সংযুক্ত নয়'
+                      : 'Live scores are temporarily paused'
+                    : t.matchCenter.noLiveTitle}
                 </h3>
                 <p className="text-sm text-gray-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-                  {t.matchCenter.noLiveDesc}
+                  {!liveConfigured
+                    ? lang === 'bn'
+                      ? 'নিচে বাংলাদেশের আসন্ন ম্যাচের সময়সূচি, কাউন্টডাউন ও সাম্প্রতিক ফলাফল দেখুন।'
+                      : 'Check upcoming Bangladesh fixtures, countdowns, and recent results while the live feed reconnects.'
+                    : t.matchCenter.noLiveDesc}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => handleSelectTab('upcoming')}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>{t.matchCenter.viewUpcomingBtn}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -597,6 +708,31 @@ export default function LiveScores({ onLiveMatchesChange }: LiveScoresProps = {}
                       <MapPin className="w-4 h-4 text-flag-gold-300 shrink-0" aria-hidden="true" />
                       <span>{lang === 'bn' ? nextFixture.venueBn : nextFixture.venueEn}</span>
                     </span>
+                  </div>
+
+                  {/* Matchday Companion Quick Links */}
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <Link
+                      to="/predictor"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/22 border border-white/15 text-xs font-bold text-white transition-colors whitespace-nowrap"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-flag-gold-300 shrink-0" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'ম্যাচ প্রেডিক্টর' : 'Predictor'}</span>
+                    </Link>
+                    <Link
+                      to={resolveRivalryLink(nextFixture)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/22 border border-white/15 text-xs font-bold text-white transition-colors whitespace-nowrap"
+                    >
+                      <Swords className="w-3.5 h-3.5 text-flag-gold-300 shrink-0" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'মুখোমুখি রেকর্ড' : 'Rivalry H2H'}</span>
+                    </Link>
+                    <Link
+                      to={nextFixture.venueLink || '/venues'}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/22 border border-white/15 text-xs font-bold text-white transition-colors whitespace-nowrap"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-flag-gold-300 shrink-0" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'ভেন্যু গাইড' : 'Venue Guide'}</span>
+                    </Link>
                   </div>
                 </div>
 

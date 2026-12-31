@@ -1,15 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   ArrowRight,
+  Bookmark,
   Check,
   Filter,
   ImageDown,
   Loader2,
   Scale,
+  Search,
   Sparkles,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -30,6 +34,7 @@ import {
   loadLocalDebateVotes,
   saveLocalDebateVote,
 } from '../services/debateVotes';
+import { useDebateBookmarks } from '../services/fanActivityProgress';
 import { Player } from '../types/player';
 import { DebateVerdictCardPayload } from '../utils/statCardCanvas';
 import PlayerAvatar from '../components/PlayerAvatar';
@@ -37,6 +42,8 @@ import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
 
 type CategoryFilter = 'all' | DebateCategory;
+type DebateSort = 'curated' | 'most-voted' | 'least-voted' | 'closest' | 'decisive';
+type ConsensusFilter = 'all' | 'unvoted' | 'voted' | 'majority' | 'underdog';
 
 const CATEGORY_ORDER: DebateCategory[] = [
   'era-battles',
@@ -45,14 +52,62 @@ const CATEGORY_ORDER: DebateCategory[] = [
   'tigresses',
 ];
 
+const BN_DIGITS: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+function normalizeDigits(value: string): string {
+  return value.replace(/[০-৯]/g, (d) => BN_DIGITS[d] ?? d);
+}
+
 export default function DebatesPage() {
   const { lang } = useLanguage();
   const { players, debates } = useData();
   const { track } = useTrackEvent();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [category, setCategory] = useState<CategoryFilter>('all');
-  const [unvotedOnly, setUnvotedOnly] = useState(false);
+  const rawCat = searchParams.get('cat');
+  const category: CategoryFilter =
+    rawCat === 'era-battles' ||
+    rawCat === 'player-duels' ||
+    rawCat === 'greatest-wins' ||
+    rawCat === 'tigresses'
+      ? rawCat
+      : 'all';
+
+  const rawConsensus = searchParams.get('consensus');
+  const unvotedOnly = searchParams.get('unvoted') === '1';
+  const consensusFilter: ConsensusFilter =
+    rawConsensus === 'voted' ||
+    rawConsensus === 'majority' ||
+    rawConsensus === 'underdog' ||
+    rawConsensus === 'unvoted'
+      ? rawConsensus
+      : unvotedOnly
+        ? 'unvoted'
+        : 'all';
+  const savedOnly = searchParams.get('saved') === '1';
+
+  const rawSort = searchParams.get('sort');
+  const sortBy: DebateSort =
+    rawSort === 'most-voted' ||
+    rawSort === 'least-voted' ||
+    rawSort === 'closest' ||
+    rawSort === 'decisive'
+      ? rawSort
+      : 'curated';
+
+  const [searchQuery, setSearchQuery] = useState('');
   const [tallies, setTallies] = useState<Record<string, DebateVoteTally>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
   const [localVotes, setLocalVotes] = useState<Record<string, DebateSideKey>>(() =>
@@ -60,6 +115,44 @@ export default function DebatesPage() {
   );
   const [submittingMap, setSubmittingMap] = useState<Record<string, DebateSideKey | null>>({});
   const [shareCardPayload, setShareCardPayload] = useState<DebateVerdictCardPayload | null>(null);
+  const {
+    ids: savedDebateIds,
+    count: savedDebateCount,
+    isSaved: isDebateSaved,
+    toggle: toggleDebateSaved,
+  } = useDebateBookmarks();
+
+  const updateDebateParams = (next: {
+    cat?: CategoryFilter;
+    unvoted?: boolean;
+    consensus?: ConsensusFilter;
+    saved?: boolean;
+    sort?: DebateSort;
+  }) => {
+    const params = new URLSearchParams(searchParams);
+    if (next.cat !== undefined) {
+      if (next.cat === 'all') params.delete('cat');
+      else params.set('cat', next.cat);
+    }
+    if (next.consensus !== undefined) {
+      params.delete('unvoted');
+      if (next.consensus === 'all') params.delete('consensus');
+      else params.set('consensus', next.consensus);
+    } else if (next.unvoted !== undefined) {
+      params.delete('consensus');
+      if (!next.unvoted) params.delete('unvoted');
+      else params.set('unvoted', '1');
+    }
+    if (next.saved !== undefined) {
+      if (!next.saved) params.delete('saved');
+      else params.set('saved', '1');
+    }
+    if (next.sort !== undefined) {
+      if (next.sort === 'curated') params.delete('sort');
+      else params.set('sort', next.sort);
+    }
+    setSearchParams(params, { replace: true });
+  };
 
   const playerMap = useMemo(() => {
     const map = new Map<string, Player>();
@@ -109,13 +202,96 @@ export default function DebatesPage() {
     return counts;
   }, [debates]);
 
-  const filteredDebates = useMemo(() => {
-    return debates.filter((debate) => {
-      if (category !== 'all' && debate.category !== category) return false;
-      if (unvotedOnly && localVotes[debate.id]) return false;
-      return true;
+  const userAlignmentStats = useMemo(() => {
+    let voted = 0;
+    let majority = 0;
+    let underdog = 0;
+    let tied = 0;
+    debates.forEach((d) => {
+      const vote = localVotes[d.id];
+      if (!vote) return;
+      voted += 1;
+      const t = tallies[d.id] || createEmptyDebateTally(d.id);
+      if (t.sideAVotes === t.sideBVotes) {
+        tied += 1;
+        return;
+      }
+      const leading: DebateSideKey = t.sideAVotes > t.sideBVotes ? 'sideA' : 'sideB';
+      if (vote === leading) majority += 1;
+      else underdog += 1;
     });
-  }, [debates, category, unvotedOnly, localVotes]);
+    const compared = majority + underdog;
+    const agreementPct = compared > 0 ? Math.round((majority / compared) * 100) : 0;
+    return { voted, majority, underdog, tied, compared, agreementPct };
+  }, [debates, localVotes, tallies]);
+
+  const filteredDebates = useMemo(() => {
+    const q = normalizeDigits(searchQuery.trim().toLowerCase());
+    const list = debates.filter((debate) => {
+      if (category !== 'all' && debate.category !== category) return false;
+      const userVote = localVotes[debate.id];
+      if (consensusFilter === 'unvoted' && userVote) return false;
+      if (consensusFilter === 'voted' && !userVote) return false;
+      if (consensusFilter === 'majority' || consensusFilter === 'underdog') {
+        if (!userVote) return false;
+        const t = tallies[debate.id] || createEmptyDebateTally(debate.id);
+        if (t.sideAVotes === t.sideBVotes) return false;
+        const leading: DebateSideKey = t.sideAVotes > t.sideBVotes ? 'sideA' : 'sideB';
+        if (consensusFilter === 'majority' && userVote !== leading) return false;
+        if (consensusFilter === 'underdog' && userVote === leading) return false;
+      }
+      if (savedOnly && !savedDebateIds.includes(debate.id)) return false;
+      if (!q) return true;
+      const sidePlayerNames = [...debate.sideA.playerIds, ...debate.sideB.playerIds]
+        .map((id) => playerMap.get(id))
+        .filter((p): p is Player => Boolean(p))
+        .flatMap((p) => [p.knownAs, p.fullName, p.nameBn, p.fullNameBn]);
+      const haystack = normalizeDigits(
+        [
+          debate.titleEn,
+          debate.titleBn,
+          debate.questionEn,
+          debate.questionBn,
+          debate.sideA.nameEn,
+          debate.sideA.nameBn,
+          debate.sideB.nameEn,
+          debate.sideB.nameBn,
+          debate.sideA.taglineEn,
+          debate.sideA.taglineBn,
+          debate.sideB.taglineEn,
+          debate.sideB.taglineBn,
+          ...sidePlayerNames,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+      );
+      return haystack.includes(q);
+    });
+
+    if (sortBy === 'curated') return list;
+    return [...list].sort((a, b) => {
+      const ta = tallies[a.id] || createEmptyDebateTally(a.id);
+      const tb = tallies[b.id] || createEmptyDebateTally(b.id);
+      const totalA = ta.sideAVotes + ta.sideBVotes;
+      const totalB = tb.sideAVotes + tb.sideBVotes;
+      if (sortBy === 'most-voted') return totalB - totalA;
+      if (sortBy === 'least-voted') return totalA - totalB;
+      const gapA = totalA === 0 ? 100 : Math.abs(Math.round((ta.sideAVotes / totalA) * 100) - 50);
+      const gapB = totalB === 0 ? 100 : Math.abs(Math.round((tb.sideAVotes / totalB) * 100) - 50);
+      if (sortBy === 'closest') return gapA - gapB || totalB - totalA;
+      const decA = totalA === 0 ? -1 : gapA;
+      const decB = totalB === 0 ? -1 : gapB;
+      return decB - decA || totalB - totalA;
+    });
+  }, [debates, category, consensusFilter, savedOnly, savedDebateIds, localVotes, searchQuery, playerMap, sortBy, tallies]);
+
+  const hasActiveFilters =
+    category !== 'all' ||
+    consensusFilter !== 'all' ||
+    savedOnly ||
+    sortBy !== 'curated' ||
+    searchQuery.trim().length > 0;
 
   const totalCommunityBallots = useMemo(() => {
     return Object.values(tallies).reduce(
@@ -124,9 +300,27 @@ export default function DebatesPage() {
     );
   }, [tallies]);
 
-  const settledByUserCount = useMemo(() => {
-    return debates.filter((d) => Boolean(localVotes[d.id])).length;
-  }, [debates, localVotes]);
+  const settledByUserCount = userAlignmentStats.voted;
+
+  const verdictProgressPct =
+    debates.length > 0 ? Math.round((settledByUserCount / debates.length) * 100) : 0;
+
+  const nextUnvotedDebate = useMemo(
+    () => debates.find((d) => !localVotes[d.id]) ?? null,
+    [debates, localVotes]
+  );
+
+  const handleJumpToNextUnvoted = () => {
+    if (!nextUnvotedDebate) return;
+    if (consensusFilter !== 'all' || savedOnly || category !== 'all' || searchQuery.trim()) {
+      setSearchQuery('');
+      updateDebateParams({ cat: 'all', consensus: 'all', saved: false });
+    }
+    window.setTimeout(() => {
+      const el = document.getElementById(nextUnvotedDebate.id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
 
   const getDebatePercentages = (debateId: string) => {
     const tally = tallies[debateId] || createEmptyDebateTally(debateId);
@@ -503,86 +697,315 @@ export default function DebatesPage() {
 
       {/* Filter Toolbar */}
       <div className="sticky top-16 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-gray-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setCategory('all')}
-              aria-pressed={category === 'all'}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all border whitespace-nowrap shrink-0 cursor-pointer ${
-                category === 'all'
-                  ? 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-600 shadow-xs'
-                  : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
-              }`}
-            >
-              {lang === 'bn' ? 'সব বিতর্ক' : 'All Debates'}{' '}
-              <span className="opacity-75 tabular-nums">
-                ({formatNumber(categoryCounts.all, lang)})
-              </span>
-            </button>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => updateDebateParams({ cat: 'all' })}
+                aria-pressed={category === 'all'}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all border whitespace-nowrap shrink-0 cursor-pointer ${
+                  category === 'all'
+                    ? 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-600 shadow-xs'
+                    : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
+                }`}
+              >
+                {lang === 'bn' ? 'সব বিতর্ক' : 'All Debates'}{' '}
+                <span className="opacity-75 tabular-nums">
+                  ({formatNumber(categoryCounts.all, lang)})
+                </span>
+              </button>
 
-            {CATEGORY_ORDER.map((cat) => {
-              const meta = DEBATE_CATEGORY_META[cat];
-              const isActive = category === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategory(cat)}
-                  aria-pressed={isActive}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all border whitespace-nowrap shrink-0 cursor-pointer ${
-                    isActive
-                      ? cat === 'tigresses'
-                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                        : 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-600 shadow-xs'
-                      : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
-                  }`}
-                >
-                  {lang === 'bn' ? meta.labelBn : meta.labelEn}{' '}
-                  <span className="opacity-75 tabular-nums">
-                    ({formatNumber(categoryCounts[cat], lang)})
-                  </span>
-                </button>
-              );
-            })}
+              {CATEGORY_ORDER.map((cat) => {
+                const meta = DEBATE_CATEGORY_META[cat];
+                const isActive = category === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => updateDebateParams({ cat })}
+                    aria-pressed={isActive}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all border whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? cat === 'tigresses'
+                          ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                          : 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-600 shadow-xs'
+                        : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
+                    }`}
+                  >
+                    {lang === 'bn' ? meta.labelBn : meta.labelEn}{' '}
+                    <span className="opacity-75 tabular-nums">
+                      ({formatNumber(categoryCounts[cat], lang)})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 overflow-x-auto pb-0.5 sm:pb-0">
+              <button
+                type="button"
+                onClick={() => updateDebateParams({ saved: !savedOnly })}
+                aria-pressed={savedOnly}
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                  savedOnly
+                    ? 'bg-amber-500 text-slate-950 border-amber-500'
+                    : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-amber-400'
+                }`}
+              >
+                <Bookmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {lang === 'bn'
+                    ? `সংরক্ষিত (${formatNumber(savedDebateCount, 'bn')})`
+                    : `Saved (${savedDebateCount})`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  updateDebateParams({
+                    consensus: consensusFilter === 'unvoted' ? 'all' : 'unvoted',
+                  })
+                }
+                aria-pressed={consensusFilter === 'unvoted'}
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  consensusFilter === 'unvoted'
+                    ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
+                    : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-500'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{lang === 'bn' ? 'অবশিষ্ট ভোট' : 'Unvoted'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  updateDebateParams({
+                    consensus: consensusFilter === 'voted' ? 'all' : 'voted',
+                  })
+                }
+                aria-pressed={consensusFilter === 'voted'}
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  consensusFilter === 'voted'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-emerald-500'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{lang === 'bn' ? 'আমার রায়' : 'My Votes'}</span>
+              </button>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setUnvotedOnly((prev) => !prev)}
-            aria-pressed={unvotedOnly}
-            className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              unvotedOnly
-                ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
-                : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-500'
-            }`}
-          >
-            <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{lang === 'bn' ? 'শুধু অবশিষ্ট ভোট' : 'Unvoted Only'}</span>
-          </button>
+          {/* Personal Verdict Progress Bar + Next Unvoted Quick Jump */}
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex-1 min-w-[160px] flex items-center gap-2.5">
+              <div className="flex-1 h-2 rounded-full bg-gray-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-flag-500 dark:bg-emerald-500 transition-all duration-500"
+                  style={{ width: `${verdictProgressPct}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-bold text-gray-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                {lang === 'bn'
+                  ? `${formatNumber(settledByUserCount, 'bn')}/${formatNumber(debates.length, 'bn')} রায় সম্পন্ন`
+                  : `${settledByUserCount}/${debates.length} settled`}
+              </span>
+            </div>
+            {nextUnvotedDebate && (
+              <button
+                type="button"
+                onClick={handleJumpToNextUnvoted}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>{lang === 'bn' ? 'পরবর্তী অবশিষ্ট বিতর্ক' : 'Next Unvoted'}</span>
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  lang === 'bn'
+                    ? 'খেলোয়াড়, যুগ বা বিতর্কের নাম খুঁজুন...'
+                    : 'Search debates by player, era, or topic...'
+                }
+                className="w-full pl-9 pr-8 py-2 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs sm:text-sm text-gray-900 dark:text-slate-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={sortBy}
+                onChange={(e) => updateDebateParams({ sort: e.target.value as DebateSort })}
+                aria-label={lang === 'bn' ? 'বিতর্ক সাজান' : 'Sort debates'}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-flag-500 cursor-pointer"
+              >
+                <option value="curated">{lang === 'bn' ? 'সম্পাদনা ক্রম' : 'Curated Order'}</option>
+                <option value="most-voted">{lang === 'bn' ? 'সর্বাধিক ভোট' : 'Most Ballots'}</option>
+                <option value="least-voted">{lang === 'bn' ? 'সবচেয়ে কম ভোট' : 'Needs Votes'}</option>
+                <option value="closest">{lang === 'bn' ? 'হাড্ডাহাড্ডি লড়াই' : 'Closest Race'}</option>
+                <option value="decisive">{lang === 'bn' ? 'একতরফা রায়' : 'Most Decisive'}</option>
+              </select>
+
+              <span className="text-xs font-bold text-gray-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                {formatNumber(filteredDebates.length, lang)}/{formatNumber(debates.length, lang)}
+              </span>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    updateDebateParams({ cat: 'all', consensus: 'all', saved: false, sort: 'curated' });
+                  }}
+                  className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
       {/* Debate Cards Feed */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6 sm:space-y-8">
+        {/* You vs Community Alignment Comparison Strip (zero-Firestore) */}
+        {userAlignmentStats.voted > 0 && (
+          <section className="rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-[0.14em] text-flag-600 dark:text-emerald-400">
+                  {lang === 'bn' ? 'আপনি বনাম কমিউনিটি' : 'You vs Community'}
+                </div>
+                <p className="text-xs sm:text-sm font-bold text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums">
+                  {userAlignmentStats.compared > 0
+                    ? lang === 'bn'
+                      ? `${formatNumber(userAlignmentStats.agreementPct, 'bn')}% ক্ষেত্রে সংখ্যাগরিষ্ঠের সঙ্গে একমত (${formatNumber(userAlignmentStats.majority, 'bn')} মিল · ${formatNumber(userAlignmentStats.underdog, 'bn')} ভিন্নমত)`
+                      : `${userAlignmentStats.agreementPct}% aligned with the majority (${userAlignmentStats.majority} majority · ${userAlignmentStats.underdog} bold picks)`
+                    : lang === 'bn'
+                      ? `${formatNumber(userAlignmentStats.voted, 'bn')}টি রায় দেওয়া হয়েছে (সবগুলো সমানে সমান)`
+                      : `${userAlignmentStats.voted} verdict${userAlignmentStats.voted === 1 ? '' : 's'} cast (currently tied)`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', en: 'All', bn: 'সব' },
+                    {
+                      id: 'majority',
+                      en: `Majority (${userAlignmentStats.majority})`,
+                      bn: `সংখ্যাগরিষ্ঠ (${formatNumber(userAlignmentStats.majority, 'bn')})`,
+                    },
+                    {
+                      id: 'underdog',
+                      en: `Bold Picks (${userAlignmentStats.underdog})`,
+                      bn: `ভিন্নমত (${formatNumber(userAlignmentStats.underdog, 'bn')})`,
+                    },
+                  ] as const
+                ).map((chip) => {
+                  const active = consensusFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() =>
+                        updateDebateParams({
+                          consensus: active ? 'all' : chip.id,
+                        })
+                      }
+                      aria-pressed={active}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer tabular-nums whitespace-nowrap ${
+                        active
+                          ? 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-600'
+                          : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500'
+                      }`}
+                    >
+                      {lang === 'bn' ? chip.bn : chip.en}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {userAlignmentStats.compared > 0 && (
+              <div className="h-2 w-full rounded-full bg-gray-100 dark:bg-slate-800 overflow-hidden flex">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${userAlignmentStats.agreementPct}%` }}
+                />
+                <div
+                  className="h-full bg-amber-400 transition-all duration-300"
+                  style={{ width: `${Math.max(0, 100 - userAlignmentStats.agreementPct)}%` }}
+                />
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Quick-Jump Debate Chips */}
+        {filteredDebates.length > 1 && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {filteredDebates.map((d) => {
+              const voted = Boolean(localVotes[d.id]);
+              return (
+                <a
+                  key={`jump-${d.id}`}
+                  href={`#${d.id}`}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap shrink-0 transition-colors ${
+                    voted
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-800 text-gray-700 dark:text-slate-300 hover:border-flag-500'
+                  }`}
+                >
+                  {voted && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                  <span>{lang === 'bn' ? d.titleBn : d.titleEn}</span>
+                </a>
+              );
+            })}
+          </div>
+        )}
+
         {filteredDebates.length === 0 ? (
           <div className="rounded-3xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-10 text-center">
             <Trophy className="w-10 h-10 text-flag-gold-500 mx-auto mb-3" aria-hidden="true" />
             <h2 className="text-lg font-black text-gray-900 dark:text-slate-100">
-              {lang === 'bn'
-                ? 'এই বিভাগের সব বিতর্কে আপনার ভোট দেওয়া হয়ে গেছে!'
-                : 'You have settled every debate in this view!'}
+              {searchQuery.trim()
+                ? lang === 'bn'
+                  ? 'এই সার্চে কোনো বিতর্ক পাওয়া যায়নি।'
+                  : 'No debates match your search.'
+                : lang === 'bn'
+                  ? 'এই ফিল্টারে কোনো বিতর্ক পাওয়া যায়নি।'
+                  : 'No debates match this filter view.'}
             </h2>
             <p className="text-sm text-gray-600 dark:text-slate-400 mt-1.5">
               {lang === 'bn'
-                ? 'সব বিতর্কের ফলাফল ও PNG রায় কার্ড দেখতে ফিল্টার বন্ধ করুন।'
-                : 'Show all debates to revisit live community percentages and share your PNG Verdict Cards.'}
+                ? 'সব বিতর্কের ফলাফল ও PNG রায় কার্ড দেখতে ফিল্টার রিসেট করুন।'
+                : 'Reset filters to revisit live community percentages and share your PNG Verdict Cards.'}
             </p>
             <button
               type="button"
               onClick={() => {
-                setCategory('all');
-                setUnvotedOnly(false);
+                setSearchQuery('');
+                updateDebateParams({ cat: 'all', consensus: 'all', saved: false, sort: 'curated' });
               }}
               className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-flag-600 hover:bg-flag-700 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
             >
@@ -625,13 +1048,50 @@ export default function DebatesPage() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-slate-400 tabular-nums">
-                      <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        {lang === 'bn'
-                          ? `${formatNumber(stats.total, 'bn')} ফ্যান ভোট`
-                          : `${formatNumber(stats.total, 'en')} ballots cast`}
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-slate-400 tabular-nums">
+                        <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {lang === 'bn'
+                            ? `${formatNumber(stats.total, 'bn')} ফ্যান ভোট`
+                            : `${formatNumber(stats.total, 'en')} ballots cast`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleDebateSaved(debate.id)}
+                        aria-pressed={isDebateSaved(debate.id)}
+                        aria-label={
+                          isDebateSaved(debate.id)
+                            ? lang === 'bn'
+                              ? 'বুকমার্ক সরান'
+                              : 'Remove bookmark'
+                            : lang === 'bn'
+                              ? 'বিতর্কটি সংরক্ষণ করুন'
+                              : 'Save debate'
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          isDebateSaved(debate.id)
+                            ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
+                            : 'bg-gray-50 dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-500 dark:text-slate-400 hover:border-amber-400'
+                        }`}
+                      >
+                        <Bookmark
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isDebateSaved(debate.id) ? 'fill-amber-500 text-amber-500' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="hidden sm:inline">
+                          {isDebateSaved(debate.id)
+                            ? lang === 'bn'
+                              ? 'সংরক্ষিত'
+                              : 'Saved'
+                            : lang === 'bn'
+                              ? 'সেভ'
+                              : 'Save'}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
@@ -720,6 +1180,52 @@ export default function DebatesPage() {
                     {/* Bottom Action Strip */}
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-3">
+                        {stats.total > 0 && (() => {
+                          const margin = Math.abs(stats.sideAPct - stats.sideBPct);
+                          const isTied = stats.sideAVotes === stats.sideBVotes;
+                          const leading: DebateSideKey = stats.sideAVotes > stats.sideBVotes ? 'sideA' : 'sideB';
+                          const agreed = userVote && !isTied ? userVote === leading : null;
+                          return (
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-lg tabular-nums ${
+                                margin <= 10
+                                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                                  : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {isTied
+                                ? lang === 'bn'
+                                  ? 'সমানে সমান লড়াই'
+                                  : 'Deadlock'
+                                : lang === 'bn'
+                                  ? `${margin <= 10 ? 'হাড্ডাহাড্ডি' : 'ব্যবধান'} ${formatNumber(margin, 'bn')}%`
+                                  : `${margin <= 10 ? 'Close' : 'Lead'} +${margin}%`}
+                              {agreed !== null && (
+                                <span className="ml-1.5 opacity-85">
+                                  ·{' '}
+                                  {agreed
+                                    ? lang === 'bn'
+                                      ? 'সংখ্যাগরিষ্ঠের পক্ষে'
+                                      : 'With majority'
+                                    : lang === 'bn'
+                                      ? 'ভিন্নমত'
+                                      : 'Bold pick'}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })()}
+                        {debate.sideA.playerIds[0] &&
+                          debate.sideB.playerIds[0] &&
+                          debate.sideA.playerIds[0] !== debate.sideB.playerIds[0] && (
+                            <Link
+                              to={`/compare?a=${encodeURIComponent(debate.sideA.playerIds[0])}&b=${encodeURIComponent(debate.sideB.playerIds[0])}`}
+                              className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
+                            >
+                              <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>{lang === 'bn' ? 'পরিসংখ্যান তুলনা' : 'Compare Stats'}</span>
+                            </Link>
+                          )}
                         {debate.exploreLink && (
                           <Link
                             to={debate.exploreLink.to}
@@ -732,13 +1238,6 @@ export default function DebatesPage() {
                             </span>
                             <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           </Link>
-                        )}
-                        {userVote && (
-                          <span className="text-xs font-medium text-gray-500 dark:text-slate-400">
-                            {lang === 'bn'
-                              ? 'আপনার রায় সংরক্ষিত হয়েছে — কার্ড ডাউনলোড করে বন্ধুদের চ্যালেঞ্জ করুন।'
-                              : 'Your verdict is locked in—share your PNG card to challenge friends.'}
-                          </span>
                         )}
                       </div>
 

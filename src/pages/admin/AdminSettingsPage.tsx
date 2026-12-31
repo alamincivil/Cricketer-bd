@@ -43,6 +43,9 @@ import AdminRbacManager from '../../components/admin/AdminRbacManager';
 import AdminIpWhitelistManager from '../../components/admin/AdminIpWhitelistManager';
 import AdminSecurityAlertsManager from '../../components/admin/AdminSecurityAlertsManager';
 import AdminSwStoragePanel from '../../components/admin/AdminSwStoragePanel';
+import AdminLiveScoresTester from '../../components/admin/AdminLiveScoresTester';
+import AdminTelemetryRetentionPanel from '../../components/admin/AdminTelemetryRetentionPanel';
+import AdminQuotaWebhookPanel from '../../components/admin/AdminQuotaWebhookPanel';
 import { ROLE_META } from '../../utils/rbac';
 
 function formatSyncError(err: unknown, fallback: string): string {
@@ -94,6 +97,7 @@ export default function AdminSettingsPage() {
   const canManageRbac = hasPermission('manage_rbac');
   const canManageData = hasPermission('manage_data_tools');
   const canViewAudit = hasPermission('view_audit_logs');
+  const canViewAnalytics = hasPermission('view_analytics');
 
   const tabs = useMemo(() => {
     const items: Array<{
@@ -904,6 +908,17 @@ export default function AdminSettingsPage() {
           </div>
         ) : null}
       </div>
+
+      {/* Firestore Telemetry Retention Policy */}
+      <AdminTelemetryRetentionPanel canExecuteFirestore={canViewAnalytics} />
+
+      {/* Firestore Quota Alert Webhooks (Slack & Discord) */}
+      <AdminQuotaWebhookPanel
+        canDispatch={canManageRbac}
+        onOpenSecurityAlerts={
+          canManageRbac ? () => handleSelectTab('security-alerts') : undefined
+        }
+      />
         </div>
       )}
 
@@ -1052,6 +1067,9 @@ export default function AdminSettingsPage() {
         )}
       </div>
 
+      {/* Live Cricket Scores API Tester */}
+      <AdminLiveScoresTester />
+
       {/* Service Worker Storage & Cache Manager */}
       <AdminSwStoragePanel onCacheCleared={() => void handleRunHealthCheck()} />
 
@@ -1134,8 +1152,8 @@ export default function AdminSettingsPage() {
               ok: Boolean(healthReport?.api.liveScoresConfigured),
               statusLabel: healthReport?.api.liveScoresConfigured ? 'Configured' : 'Optional',
               detail: healthReport?.api.liveScoresConfigured
-                ? 'Server-side CRICAPI_KEY secret is set; /api/live-scores is active with 60s caching.'
-                : 'Optional: Add CRICAPI_KEY in AI Studio Secrets if you want the live match score strip enabled.',
+                ? 'Server-side CRICAPI_KEY secret is set; /api/live-scores uses /v1/currentMatches with 15m caching (100 hits/day free tier friendly).'
+                : 'Optional: Add CRICAPI_KEY in AI Studio Secrets or Vercel Environment Variables to enable live match scores.',
             },
           ].map((item) => (
             <div

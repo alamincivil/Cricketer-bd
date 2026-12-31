@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Eye,
@@ -14,9 +14,22 @@ import {
   MapPin,
   Share2,
   ImageDown,
+  Download,
+  ChevronDown,
+  Check,
+  FileSpreadsheet,
+  FileJson,
 } from 'lucide-react';
 import { useData } from '../../contexts/DataContext';
 import { AnalyticsDailyRecord, fetchAnalyticsDaily } from '../../services/analytics';
+import {
+  downloadFirestoreMetricsCsv,
+  downloadFirestoreMetricsJson,
+} from '../../services/firestoreMetrics';
+import FirestoreUsageWidget from '../../components/admin/FirestoreUsageWidget';
+import FirestoreQuotaBanner from '../../components/admin/FirestoreQuotaBanner';
+import FirestoreCostProjectionChart from '../../components/admin/FirestoreCostProjectionChart';
+import FirestoreReadLogTable from '../../components/admin/FirestoreReadLogTable';
 
 function formatQueryAsPlayerName(rawTerm: string): string {
   return rawTerm
@@ -51,14 +64,15 @@ const PAGE_LABELS: Record<string, string> = {
 export default function AdminAnalyticsPage() {
   const { allPlayers, captains } = useData();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab: 'engagement' | 'content' =
-    searchParams.get('tab') === 'content' ? 'content' : 'engagement';
+  const rawTab = searchParams.get('tab');
+  const activeTab: 'engagement' | 'content' | 'firestore' =
+    rawTab === 'content' ? 'content' : rawTab === 'firestore' ? 'firestore' : 'engagement';
   const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(14);
 
-  const handleTabChange = (tab: 'engagement' | 'content') => {
+  const handleTabChange = (tab: 'engagement' | 'content' | 'firestore') => {
     const next = new URLSearchParams(searchParams);
-    if (tab === 'content') {
-      next.set('tab', 'content');
+    if (tab === 'content' || tab === 'firestore') {
+      next.set('tab', tab);
     } else {
       next.delete('tab');
     }
@@ -67,12 +81,44 @@ export default function AdminAnalyticsPage() {
   const [rows, setRows] = useState<AnalyticsDailyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<'csv' | 'json' | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const loadAnalytics = async (days: number) => {
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [exportMenuOpen]);
+
+  const handleExportTelemetry = (format: 'csv' | 'json') => {
+    if (format === 'csv') {
+      downloadFirestoreMetricsCsv();
+    } else {
+      downloadFirestoreMetricsJson();
+    }
+    setExportMenuOpen(false);
+    setExportFeedback(format);
+    window.setTimeout(() => setExportFeedback(null), 2000);
+  };
+
+  const loadAnalytics = async (days: number, force = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchAnalyticsDaily(days);
+      const data = await fetchAnalyticsDaily(days, force);
       setRows(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load analytics.');
@@ -82,7 +128,7 @@ export default function AdminAnalyticsPage() {
   };
 
   useEffect(() => {
-    void loadAnalytics(rangeDays);
+    void loadAnalytics(rangeDays, false);
   }, [rangeDays]);
 
   const playerMap = useMemo(() => {
@@ -298,6 +344,16 @@ export default function AdminAnalyticsPage() {
             >
               Content & Cricket Data
             </button>
+            <button
+              onClick={() => handleTabChange('firestore')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'firestore'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Firestore Usage
+            </button>
           </div>
 
           {activeTab === 'engagement' && (
@@ -316,7 +372,7 @@ export default function AdminAnalyticsPage() {
                 </button>
               ))}
               <button
-                onClick={() => loadAnalytics(rangeDays)}
+                onClick={() => loadAnalytics(rangeDays, true)}
                 title="Refresh analytics"
                 className="p-1.5 text-slate-600 hover:text-slate-900"
               >
@@ -324,10 +380,79 @@ export default function AdminAnalyticsPage() {
               </button>
             </div>
           )}
+
+          {/* Export Firestore Telemetry Dropdown */}
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {exportFeedback ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="text-emerald-700">
+                    {exportFeedback.toUpperCase()} Exported
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>Export Logs</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </>
+              )}
+            </button>
+
+            {exportMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-1.5 w-48 rounded-xl border border-slate-200 bg-white shadow-lg py-1 z-30"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => handleExportTelemetry('csv')}
+                  className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <div>
+                    <p className="font-semibold text-slate-900">Download CSV</p>
+                    <p className="text-[10px] text-slate-400">Daily quota &amp; events sheet</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => handleExportTelemetry('json')}
+                  className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <FileJson className="w-4 h-4 text-blue-600 shrink-0" />
+                  <div>
+                    <p className="font-semibold text-slate-900">Download JSON</p>
+                    <p className="text-[10px] text-slate-400">Full structured log snapshot</p>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {activeTab === 'engagement' ? (
+      <FirestoreQuotaBanner
+        showInspectButton={activeTab !== 'firestore'}
+        onInspectUsage={() => handleTabChange('firestore')}
+      />
+
+      {activeTab === 'firestore' ? (
+        <div className="space-y-6">
+          <FirestoreUsageWidget />
+          <FirestoreCostProjectionChart />
+          <FirestoreReadLogTable />
+        </div>
+      ) : activeTab === 'engagement' ? (
         <div className="space-y-6">
           {error && (
             <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 flex items-center gap-2">

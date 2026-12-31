@@ -1,21 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
+  ArrowUpDown,
   ArrowUpRight,
   Check,
+  Clock,
   Flame,
   Handshake,
   ImageDown,
+  LayoutGrid,
   Loader2,
   MapPin,
   ScrollText,
+  Search,
   Trophy,
   Vote,
+  X,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import { formatNumber } from '../i18n/translations';
+import { normalizeBnDigits } from '../services/recordsBookmarks';
 import {
   PARTNERSHIP_VAULT,
   PartnershipCategory,
@@ -35,6 +41,20 @@ import StatCardModal from '../components/StatCardModal';
 
 type CategoryFilter = 'all' | PartnershipCategory;
 type FormatFilter = 'ALL' | 'Test' | 'ODI' | 'T20I';
+type PartnershipSort = 'curated' | 'highest' | 'votes' | 'newest' | 'oldest';
+type DecadeFilter = 'all' | '2000s' | '2010s' | '2020s';
+type ViewMode = 'cards' | 'timeline';
+
+function extractYear(label: string): number {
+  const m = normalizeBnDigits(label).match(/\d{4}/);
+  return m ? Number(m[0]) : 0;
+}
+
+const VALID_CATEGORIES: CategoryFilter[] = ['all', 'batting', 'bowling', 'tigresses'];
+const VALID_FORMATS: FormatFilter[] = ['ALL', 'Test', 'ODI', 'T20I'];
+const VALID_SORTS: PartnershipSort[] = ['curated', 'highest', 'votes', 'newest', 'oldest'];
+const VALID_DECADES: DecadeFilter[] = ['all', '2000s', '2010s', '2020s'];
+const VALID_VIEWS: ViewMode[] = ['cards', 'timeline'];
 
 function matchesFormatFilter(entry: PartnershipEntry, fmt: FormatFilter): boolean {
   if (fmt === 'ALL') return true;
@@ -47,9 +67,69 @@ export default function PartnershipsPage() {
   const { lang } = useLanguage();
   const { players } = useData();
   const { track } = useTrackEvent();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [formatFilter, setFormatFilter] = useState<FormatFilter>('ALL');
+  const rawCat = searchParams.get('category') as CategoryFilter | null;
+  const rawFmt = searchParams.get('format') as FormatFilter | null;
+  const rawSort = searchParams.get('sort') as PartnershipSort | null;
+  const rawDecade = searchParams.get('decade') as DecadeFilter | null;
+  const rawView = searchParams.get('view') as ViewMode | null;
+
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
+    rawCat && VALID_CATEGORIES.includes(rawCat) ? rawCat : 'all'
+  );
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>(
+    rawFmt && VALID_FORMATS.includes(rawFmt) ? rawFmt : 'ALL'
+  );
+  const [sortBy, setSortBy] = useState<PartnershipSort>(
+    rawSort && VALID_SORTS.includes(rawSort) ? rawSort : 'curated'
+  );
+  const [decadeFilter, setDecadeFilter] = useState<DecadeFilter>(
+    rawDecade && VALID_DECADES.includes(rawDecade) ? rawDecade : 'all'
+  );
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    rawView && VALID_VIEWS.includes(rawView) ? rawView : 'cards'
+  );
+  const [scorecardOnly, setScorecardOnly] = useState<boolean>(
+    searchParams.get('scorecard') === '1'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const updateFilterParams = (updates: {
+    category?: CategoryFilter;
+    format?: FormatFilter;
+    sort?: PartnershipSort;
+    decade?: DecadeFilter;
+    view?: ViewMode;
+    scorecard?: boolean;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.category !== undefined) {
+      if (updates.category === 'all') next.delete('category');
+      else next.set('category', updates.category);
+    }
+    if (updates.format !== undefined) {
+      if (updates.format === 'ALL') next.delete('format');
+      else next.set('format', updates.format);
+    }
+    if (updates.sort !== undefined) {
+      if (updates.sort === 'curated') next.delete('sort');
+      else next.set('sort', updates.sort);
+    }
+    if (updates.decade !== undefined) {
+      if (updates.decade === 'all') next.delete('decade');
+      else next.set('decade', updates.decade);
+    }
+    if (updates.view !== undefined) {
+      if (updates.view === 'cards') next.delete('view');
+      else next.set('view', updates.view);
+    }
+    if (updates.scorecard !== undefined) {
+      if (!updates.scorecard) next.delete('scorecard');
+      else next.set('scorecard', '1');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [tallies, setTallies] = useState<Record<string, number>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
@@ -96,12 +176,96 @@ export default function PartnershipsPage() {
   );
 
   const filteredEntries = useMemo(() => {
-    return PARTNERSHIP_VAULT.filter((entry) => {
+    const q = normalizeBnDigits(searchQuery.trim()).toLowerCase();
+    const list = PARTNERSHIP_VAULT.filter((entry) => {
       if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false;
       if (!matchesFormatFilter(entry, formatFilter)) return false;
+      if (scorecardOnly && !entry.matchId) return false;
+      const yr = extractYear(entry.yearLabelEn);
+      if (decadeFilter === '2000s' && (yr < 2000 || yr > 2009)) return false;
+      if (decadeFilter === '2010s' && (yr < 2010 || yr > 2019)) return false;
+      if (decadeFilter === '2020s' && yr < 2020) return false;
+      if (q) {
+        const hay = normalizeBnDigits(
+          [
+            entry.titleEn,
+            entry.titleBn,
+            entry.playerA.labelEn,
+            entry.playerA.labelBn,
+            entry.playerB.labelEn,
+            entry.playerB.labelBn,
+            entry.opponentEn,
+            entry.opponentBn,
+            entry.venueEn,
+            entry.venueBn,
+            entry.yearLabelEn,
+            entry.yearLabelBn,
+            entry.format,
+            entry.headlineStatEn,
+            entry.headlineStatBn,
+          ].join(' ')
+        ).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [categoryFilter, formatFilter]);
+
+    if (sortBy === 'highest') return [...list].sort((a, b) => b.totalValue - a.totalValue);
+    if (sortBy === 'votes') {
+      return [...list].sort((a, b) => (tallies[b.id] || 0) - (tallies[a.id] || 0) || b.totalValue - a.totalValue);
+    }
+    if (sortBy === 'newest') {
+      return [...list].sort((a, b) => extractYear(b.yearLabelEn) - extractYear(a.yearLabelEn));
+    }
+    if (sortBy === 'oldest') {
+      return [...list].sort((a, b) => extractYear(a.yearLabelEn) - extractYear(b.yearLabelEn));
+    }
+    if (viewMode === 'timeline') {
+      return [...list].sort((a, b) => extractYear(a.yearLabelEn) - extractYear(b.yearLabelEn));
+    }
+    return list;
+  }, [categoryFilter, formatFilter, decadeFilter, scorecardOnly, searchQuery, sortBy, viewMode, tallies]);
+
+  const timelineYears = useMemo(() => {
+    const seen = new Set<number>();
+    const list: Array<{ year: number; yearBn: string; anchorId: string }> = [];
+    for (const entry of filteredEntries) {
+      const yr = extractYear(entry.yearLabelEn);
+      if (yr > 0 && !seen.has(yr)) {
+        seen.add(yr);
+        list.push({
+          year: yr,
+          yearBn: formatNumber(yr, 'bn'),
+          anchorId: `pt-${entry.id}`,
+        });
+      }
+    }
+    return list;
+  }, [filteredEntries]);
+
+  const hasFilters =
+    categoryFilter !== 'all' ||
+    formatFilter !== 'ALL' ||
+    decadeFilter !== 'all' ||
+    scorecardOnly ||
+    sortBy !== 'curated' ||
+    searchQuery.trim() !== '';
+
+  const resetFilters = () => {
+    setCategoryFilter('all');
+    setFormatFilter('ALL');
+    setDecadeFilter('all');
+    setScorecardOnly(false);
+    setSortBy('curated');
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('category');
+    next.delete('format');
+    next.delete('decade');
+    next.delete('sort');
+    next.delete('scorecard');
+    setSearchParams(next, { replace: true });
+  };
 
   const leaderboard = useMemo(() => {
     const ranked = PARTNERSHIP_VAULT.map((entry) => ({
@@ -291,7 +455,10 @@ export default function PartnershipsPage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setCategoryFilter(tab.id)}
+                    onClick={() => {
+                      setCategoryFilter(tab.id);
+                      updateFilterParams({ category: tab.id });
+                    }}
                     className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                       active
                         ? 'bg-flag-gold-400 text-gray-950 border-flag-gold-400'
@@ -331,7 +498,10 @@ export default function PartnershipsPage() {
                     key={fmt}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setFormatFilter(fmt)}
+                    onClick={() => {
+                      setFormatFilter(fmt);
+                      updateFilterParams({ format: fmt });
+                    }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                       active
                         ? 'bg-white text-flag-700 border-white'
@@ -484,6 +654,176 @@ export default function PartnershipsPage() {
 
         {/* Partnerships Vault Grid */}
         <section>
+          {/* Interactive Search, Decade, Scorecard, Sort & View Toolbar */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 mb-5 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search
+                  className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    lang === 'bn'
+                      ? 'খেলোয়াড়, প্রতিপক্ষ, ভেন্যু বা সাল খুঁজুন...'
+                      : 'Search partner, opponent, venue, or year...'
+                  }
+                  className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-gray-900 dark:text-slate-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={scorecardOnly}
+                  onClick={() => {
+                    const next = !scorecardOnly;
+                    setScorecardOnly(next);
+                    updateFilterParams({ scorecard: next });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[34px] rounded-xl text-xs font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    scorecardOnly
+                      ? 'bg-flag-600 text-white border-flag-600'
+                      : 'bg-stone-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-flag-500/60'
+                  }`}
+                >
+                  <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'স্কোরকার্ড সহ' : 'With Scorecard'}</span>
+                </button>
+
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-bold bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-gray-800 dark:text-slate-200">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-gray-400 shrink-0" aria-hidden="true" />
+                  <select
+                    aria-label={lang === 'bn' ? 'জুটি সাজান' : 'Sort partnerships'}
+                    value={sortBy}
+                    onChange={(e) => {
+                      const val = e.target.value as PartnershipSort;
+                      setSortBy(val);
+                      updateFilterParams({ sort: val });
+                    }}
+                    className="bg-transparent focus:outline-none cursor-pointer font-bold"
+                  >
+                    <option value="curated" className="dark:bg-slate-900">{lang === 'bn' ? 'নির্বাচিত ক্রম' : 'Curated Order'}</option>
+                    <option value="highest" className="dark:bg-slate-900">{lang === 'bn' ? 'সর্বোচ্চ রান / উইকেট' : 'Highest Value'}</option>
+                    <option value="votes" className="dark:bg-slate-900">{lang === 'bn' ? 'সর্বাধিক ভোট' : 'Most Voted'}</option>
+                    <option value="newest" className="dark:bg-slate-900">{lang === 'bn' ? 'নতুন → পুরাতন' : 'Newest First'}</option>
+                    <option value="oldest" className="dark:bg-slate-900">{lang === 'bn' ? 'পুরাতন → নতুন' : 'Oldest First'}</option>
+                  </select>
+                </label>
+
+                <div
+                  className="inline-flex items-center p-0.5 rounded-xl bg-stone-100 dark:bg-slate-800 border border-stone-200 dark:border-slate-700"
+                  role="group"
+                  aria-label={lang === 'bn' ? 'প্রদর্শনের ধরন' : 'Partnerships view mode'}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === 'cards'}
+                    onClick={() => {
+                      setViewMode('cards');
+                      updateFilterParams({ view: 'cards' });
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[32px] ${
+                      viewMode === 'cards'
+                        ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'কার্ড' : 'Cards'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === 'timeline'}
+                    onClick={() => {
+                      setViewMode('timeline');
+                      updateFilterParams({ view: 'timeline' });
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[32px] ${
+                      viewMode === 'timeline'
+                        ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'টাইমলাইন' : 'Timeline'}</span>
+                  </button>
+                </div>
+
+                {hasFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer px-1 min-h-[34px]"
+                  >
+                    {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Decade Filter Chips */}
+            <div className="pt-3 border-t border-stone-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'bn' ? 'দশক ফিল্টার' : 'Filter by decade'}>
+                {(
+                  [
+                    { id: 'all', en: 'All Eras', bn: 'সকল সময়' },
+                    { id: '2000s', en: '2000s', bn: '২০০০ দশক' },
+                    { id: '2010s', en: '2010s', bn: '২০১০ দশক' },
+                    { id: '2020s', en: '2020s', bn: '২০২০ দশক' },
+                  ] as const
+                ).map((dec) => (
+                  <button
+                    key={dec.id}
+                    type="button"
+                    aria-pressed={decadeFilter === dec.id}
+                    onClick={() => {
+                      setDecadeFilter(dec.id);
+                      updateFilterParams({ decade: dec.id });
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[32px] border ${
+                      decadeFilter === dec.id
+                        ? 'bg-flag-gold-400 text-gray-950 border-flag-gold-400'
+                        : 'bg-stone-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-amber-500/60'
+                    }`}
+                  >
+                    {lang === 'bn' ? dec.bn : dec.en}
+                  </button>
+                ))}
+              </div>
+
+              {viewMode === 'timeline' && timelineYears.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500 shrink-0">
+                    {lang === 'bn' ? 'সাল:' : 'Jump:'}
+                  </span>
+                  {timelineYears.map((item) => (
+                    <a
+                      key={item.year}
+                      href={`#${item.anchorId}`}
+                      className="px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums bg-stone-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-flag-600 hover:text-white transition-colors whitespace-nowrap shrink-0 min-h-[28px] inline-flex items-center"
+                    >
+                      {lang === 'bn' ? item.yearBn : item.year}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <h2 className="text-lg sm:text-xl font-black tracking-tight text-gray-900 dark:text-white">
               {lang === 'bn'
@@ -505,19 +845,160 @@ export default function PartnershipsPage() {
             <div className="bg-white dark:bg-slate-900 rounded-3xl border border-stone-200 dark:border-slate-800 p-10 text-center">
               <p className="text-sm font-bold text-gray-600 dark:text-slate-300">
                 {lang === 'bn'
-                  ? 'এই ফরম্যাটে এই বিভাগে কোনো জুটি পাওয়া যায়নি।'
-                  : 'No partnerships match this category and format combination.'}
+                  ? 'এই ফিল্টারে কোনো জুটি পাওয়া যায়নি।'
+                  : 'No partnerships match your current filters or search.'}
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setCategoryFilter('all');
-                  setFormatFilter('ALL');
-                }}
+                onClick={resetFilters}
                 className="mt-4 px-4 py-2 rounded-xl bg-flag-500 text-white text-xs font-bold hover:bg-flag-600 transition-colors cursor-pointer"
               >
                 {lang === 'bn' ? 'সব জুটি দেখান' : 'Reset Filters'}
               </button>
+            </div>
+          ) : viewMode === 'timeline' ? (
+            <div className="relative pl-6 sm:pl-10 space-y-5 before:content-[''] before:absolute before:left-[11px] sm:before:left-[19px] before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-flag-600 before:via-flag-gold-400 before:to-flag-red-500">
+              {filteredEntries.map((entry) => {
+                const { pctA, pctB } = computePartnershipSplit(entry);
+                const votes = tallies[entry.id] || 0;
+                const isUserPick = votedId === entry.id;
+                const isSubmitting = submittingId === entry.id;
+                const unit = getMetricUnit(entry);
+                const dotColor =
+                  entry.category === 'tigresses'
+                    ? 'bg-rose-600 ring-rose-500/30'
+                    : entry.category === 'bowling'
+                      ? 'bg-slate-700 dark:bg-slate-300 ring-slate-500/30'
+                      : 'bg-flag-600 dark:bg-emerald-400 ring-flag-500/30';
+
+                return (
+                  <article
+                    key={entry.id}
+                    id={`pt-${entry.id}`}
+                    className={`relative scroll-mt-24 bg-white dark:bg-slate-900 rounded-2xl border p-5 sm:p-6 shadow-xs transition-colors ${
+                      isUserPick
+                        ? 'border-flag-500 dark:border-emerald-500'
+                        : 'border-stone-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -left-[22px] sm:-left-[30px] top-6 w-4 h-4 rounded-full border-2 border-white dark:border-slate-950 ring-2 ${dotColor}`}
+                    />
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="text-lg sm:text-xl font-black tabular-nums text-gray-900 dark:text-white leading-none">
+                            {lang === 'bn' ? entry.yearLabelBn : entry.yearLabelEn}
+                          </span>
+                          <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-flag-600 dark:text-emerald-400">
+                            {getCategoryLabel(entry.category)} · {entry.format} ·{' '}
+                            {lang === 'bn' ? entry.opponentBn : entry.opponentEn}
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-black tracking-tight text-gray-900 dark:text-white leading-snug">
+                          {lang === 'bn' ? entry.titleBn : entry.titleEn}
+                        </h3>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="text-2xl sm:text-3xl font-black tabular-nums text-flag-600 dark:text-flag-gold-400 leading-none">
+                          {lang === 'bn' ? entry.headlineStatBn : entry.headlineStatEn}
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400">
+                          {unit}
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="mt-2 text-sm text-gray-600 dark:text-slate-300 leading-relaxed">
+                      {lang === 'bn' ? entry.storyBn : entry.storyEn}
+                    </p>
+
+                    {/* Compact Contribution Split Bar */}
+                    <div className="mt-3.5 max-w-xl">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold tabular-nums mb-1">
+                        <Link
+                          to={`/players/${entry.playerA.playerId}`}
+                          className="text-flag-600 dark:text-emerald-400 hover:underline truncate"
+                        >
+                          {lang === 'bn' ? entry.playerA.labelBn : entry.playerA.labelEn} (
+                          {formatNumber(entry.playerA.value, lang)}
+                          {entry.playerA.suffix || ''}, {formatNumber(pctA, lang)}%)
+                        </Link>
+                        <Link
+                          to={`/players/${entry.playerB.playerId}`}
+                          className="text-amber-700 dark:text-flag-gold-400 hover:underline truncate text-right"
+                        >
+                          {lang === 'bn' ? entry.playerB.labelBn : entry.playerB.labelEn} (
+                          {formatNumber(entry.playerB.value, lang)}
+                          {entry.playerB.suffix || ''}, {formatNumber(pctB, lang)}%)
+                        </Link>
+                      </div>
+                      <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-stone-200 dark:bg-slate-800">
+                        <div className="h-full bg-flag-500 dark:bg-emerald-500" style={{ width: `${pctA}%` }} />
+                        <div className="h-full bg-flag-gold-400 border-l-2 border-white dark:border-slate-900" style={{ width: `${pctB}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-stone-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(votedId) || Boolean(submittingId)}
+                          onClick={() => void handleCastVote(entry)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer border disabled:cursor-default min-h-[34px] ${
+                            isUserPick
+                              ? 'bg-flag-500 text-white border-flag-500'
+                              : votedId
+                                ? 'bg-stone-50 dark:bg-slate-800/50 text-gray-500 dark:text-slate-400 border-stone-200 dark:border-slate-700'
+                                : 'bg-flag-50 dark:bg-emerald-950/40 text-flag-700 dark:text-emerald-300 border-flag-500/30 dark:border-emerald-500/40 hover:bg-flag-500 hover:text-white'
+                          }`}
+                        >
+                          {isSubmitting ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : isUserPick ? (
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <Vote className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {isUserPick
+                              ? lang === 'bn'
+                                ? 'ভোটকৃত'
+                                : 'Voted'
+                              : lang === 'bn'
+                                ? 'ভোট দিন'
+                                : 'Vote'}
+                          </span>
+                          <span className="tabular-nums opacity-80">
+                            ({loadingVotes ? '—' : formatNumber(votes, lang)})
+                          </span>
+                        </button>
+
+                        {entry.matchId && (
+                          <Link
+                            to={`/matches/${entry.matchId}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-800 dark:text-slate-200 hover:border-flag-500/50 min-h-[34px]"
+                          >
+                            <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{lang === 'bn' ? 'স্কোরকার্ড' : 'Scorecard'}</span>
+                          </Link>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openShareCard(entry)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-black dark:hover:bg-white transition-colors cursor-pointer min-h-[34px]"
+                      >
+                        <ImageDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{lang === 'bn' ? 'PNG কার্ড' : 'PNG Card'}</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Calendar, ArrowRight, ScrollText } from 'lucide-react';
+import { Trophy, Calendar, ArrowRight, ScrollText, Bookmark } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -25,9 +25,18 @@ interface MilestoneCardProps {
     era: string;
   };
   index: number;
+  isSaved?: boolean;
+  onToggleSave?: (id: string) => void;
+  isHighlighted?: boolean;
 }
 
-export default function MilestoneCard({ milestone, index }: MilestoneCardProps) {
+export default function MilestoneCard({
+  milestone,
+  index,
+  isSaved = false,
+  onToggleSave,
+  isHighlighted = false,
+}: MilestoneCardProps) {
   const { players } = useData();
   const { lang, t } = useLanguage();
   const parsedMatch = milestone.date.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
@@ -68,22 +77,60 @@ export default function MilestoneCard({ milestone, index }: MilestoneCardProps) 
       </div>
 
       {/* Content Card */}
-      <div className="w-full md:w-[45%] ml-16 md:ml-0 group">
-        <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 hover:shadow-xl hover:shadow-flag-500/10 hover:border-flag-200 dark:hover:border-emerald-800 transition-all duration-300 relative overflow-hidden">
+      <div
+        id={`milestone-card-${milestone.id}`}
+        className="w-full md:w-[45%] ml-16 md:ml-0 group scroll-mt-28"
+      >
+        <div
+          className={`bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border transition-all duration-300 relative overflow-hidden ${
+            isHighlighted
+              ? 'border-flag-500 ring-2 ring-flag-500/40 dark:ring-emerald-400/40 shadow-xl shadow-flag-500/15'
+              : 'border-gray-100 dark:border-slate-800 hover:shadow-xl hover:shadow-flag-500/10 hover:border-flag-200 dark:hover:border-emerald-800'
+          }`}
+        >
           {/* Background Accent */}
           <div className="absolute top-0 right-0 p-6 opacity-5 pointer-events-none group-hover:scale-110 transition-transform duration-700">
             <Trophy className="w-28 h-28 text-flag-500 dark:text-emerald-400" />
           </div>
 
           <div className="relative z-10">
-            <div className="flex items-center gap-2 mb-4 flex-wrap">
-              <span className="px-3 py-1 bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-300 rounded-full text-[11px] font-bold uppercase tracking-wider flex items-center">
-                <Calendar className="w-3 h-3 mr-1.5" />
-                {formattedDate}
-              </span>
-              <span className="px-3 py-1 bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 rounded-full text-[11px] font-bold uppercase tracking-wider">
-                {translateEraTag(milestone.era, lang)}
-              </span>
+            <div className="flex items-start justify-between gap-2 mb-4">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-3 py-1 bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-300 rounded-full text-[11px] font-bold uppercase tracking-wider flex items-center">
+                  <Calendar className="w-3 h-3 mr-1.5" />
+                  {formattedDate}
+                </span>
+                <span className="px-3 py-1 bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 rounded-full text-[11px] font-bold uppercase tracking-wider">
+                  {translateEraTag(milestone.era, lang)}
+                </span>
+              </div>
+
+              {onToggleSave && (
+                <button
+                  type="button"
+                  onClick={() => onToggleSave(milestone.id)}
+                  aria-pressed={isSaved}
+                  aria-label={
+                    isSaved
+                      ? lang === 'bn'
+                        ? 'সংরক্ষিত মাইলফলক থেকে সরান'
+                        : 'Remove saved milestone'
+                      : lang === 'bn'
+                        ? 'মাইলফলক সংরক্ষণ করুন'
+                        : 'Save milestone'
+                  }
+                  className={`min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
+                    isSaved
+                      ? 'bg-flag-gold-400 border-flag-gold-400 text-gray-950'
+                      : 'bg-gray-50 dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-400 hover:text-flag-600 dark:hover:text-emerald-400 hover:border-flag-500/50'
+                  }`}
+                >
+                  <Bookmark
+                    className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
             </div>
 
             <h3 className="text-xl md:text-2xl font-extrabold text-gray-900 dark:text-slate-100 mb-3 uppercase tracking-tight leading-snug group-hover:text-flag-500 dark:group-hover:text-emerald-400 transition-colors">

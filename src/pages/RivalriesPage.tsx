@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Check,
@@ -7,10 +7,12 @@ import {
   ImageDown,
   Loader2,
   ScrollText,
+  Search,
   Shield,
   Swords,
   ThumbsUp,
   Trophy,
+  X,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -37,25 +39,58 @@ import { RivalryCardFormatRow, RivalryCardPayload } from '../utils/statCardCanva
 import PlayerAvatar from '../components/PlayerAvatar';
 import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
+import RivalryCompareExplorer from '../components/RivalryCompareExplorer';
 
 type DivisionFilter = 'all' | RivalryDivision;
+type RivalrySort = 'curated' | 'wins' | 'winpct' | 'played' | 'votes' | 'oldest';
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function normalizeDigits(str: string): string {
+  return str.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+}
+
+const VALID_DIVS: DivisionFilter[] = ['all', 'men', 'women'];
+const VALID_SORTS: RivalrySort[] = ['curated', 'wins', 'winpct', 'played', 'votes', 'oldest'];
 
 export default function RivalriesPage() {
   const { rivalId } = useParams<{ rivalId?: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { lang } = useLanguage();
   const { players } = useData();
   const { track } = useTrackEvent();
 
   const dossierRef = useRef<HTMLElement | null>(null);
 
-  const [divisionFilter, setDivisionFilter] = useState<DivisionFilter>('all');
+  const rawDiv = searchParams.get('division') as DivisionFilter | null;
+  const rawSort = searchParams.get('sort') as RivalrySort | null;
+
+  const [divisionFilter, setDivisionFilter] = useState<DivisionFilter>(
+    rawDiv && VALID_DIVS.includes(rawDiv) ? rawDiv : 'all'
+  );
+  const [sortBy, setSortBy] = useState<RivalrySort>(
+    rawSort && VALID_SORTS.includes(rawSort) ? rawSort : 'curated'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(() => {
     if (rivalId && RIVALRY_DOSSIERS.some((r) => r.id === rivalId)) {
       return rivalId;
     }
     return RIVALRY_DOSSIERS[0].id;
   });
+
+  const updateFilterParams = (updates: { division?: DivisionFilter; sort?: RivalrySort }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.division !== undefined) {
+      if (updates.division === 'all') next.delete('division');
+      else next.set('division', updates.division);
+    }
+    if (updates.sort !== undefined) {
+      if (updates.sort === 'curated') next.delete('sort');
+      else next.set('sort', updates.sort);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [tallies, setTallies] = useState<Record<string, RivalryVoteTally>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
@@ -98,9 +133,49 @@ export default function RivalriesPage() {
   }, [players]);
 
   const filteredDossiers = useMemo(() => {
-    if (divisionFilter === 'all') return RIVALRY_DOSSIERS;
-    return RIVALRY_DOSSIERS.filter((r) => r.division === divisionFilter);
-  }, [divisionFilter]);
+    const q = normalizeDigits(searchQuery.trim()).toLowerCase();
+    const list = RIVALRY_DOSSIERS.filter((r) => {
+      if (divisionFilter !== 'all' && r.division !== divisionFilter) return false;
+      if (q) {
+        const hay = normalizeDigits(
+          `${r.code} ${r.opponentEn} ${r.opponentBn} ${r.rivalryTitleEn} ${r.rivalryTitleBn} ${r.firstMeetingYear}`
+        ).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (sortBy === 'wins') {
+      return [...list].sort((a, b) => computeOverallH2H(b).won - computeOverallH2H(a).won);
+    }
+    if (sortBy === 'winpct') {
+      return [...list].sort((a, b) => computeOverallH2H(b).winPct - computeOverallH2H(a).winPct);
+    }
+    if (sortBy === 'played') {
+      return [...list].sort((a, b) => computeOverallH2H(b).played - computeOverallH2H(a).played);
+    }
+    if (sortBy === 'votes') {
+      return [...list].sort(
+        (a, b) => (tallies[b.id]?.greatestVotes || 0) - (tallies[a.id]?.greatestVotes || 0)
+      );
+    }
+    if (sortBy === 'oldest') {
+      return [...list].sort((a, b) => a.firstMeetingYear - b.firstMeetingYear);
+    }
+    return list;
+  }, [divisionFilter, searchQuery, sortBy, tallies]);
+
+  const hasDirFilters = divisionFilter !== 'all' || sortBy !== 'curated' || searchQuery.trim() !== '';
+
+  const resetDirFilters = () => {
+    setDivisionFilter('all');
+    setSortBy('curated');
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('division');
+    next.delete('sort');
+    setSearchParams(next, { replace: true });
+  };
 
   const activeDossier: RivalryDossier = useMemo(() => {
     return RIVALRY_DOSSIERS.find((r) => r.id === selectedId) || RIVALRY_DOSSIERS[0];
@@ -373,7 +448,10 @@ export default function RivalriesPage() {
                     <button
                       key={tab.key}
                       type="button"
-                      onClick={() => setDivisionFilter(tab.key)}
+                      onClick={() => {
+                        setDivisionFilter(tab.key);
+                        updateFilterParams({ division: tab.key });
+                      }}
                       className={`px-4 py-2 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         active
                           ? 'bg-amber-400 text-slate-950 border-amber-400'
@@ -417,6 +495,32 @@ export default function RivalriesPage() {
           </div>
         </div>
       </section>
+
+      {/* Quick Opponent Switcher Strip */}
+      <div className="bg-white dark:bg-[#13191e] border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center gap-2 overflow-x-auto">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 mr-1">
+            {lang === 'bn' ? 'প্রতিপক্ষ:' : 'Opponents:'}
+          </span>
+          {RIVALRY_DOSSIERS.filter((r) => divisionFilter === 'all' || r.division === divisionFilter).map((r) => {
+            const active = r.id === activeDossier.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => handleSelectRival(r.id, false)}
+                className={`px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-flag-600 dark:bg-emerald-600 text-white shadow-sm'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {lang === 'bn' ? r.opponentBn : r.opponentEn}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
         {/* Section 1: Active Opponent Deep-Dive Dossier */}
@@ -947,6 +1051,82 @@ export default function RivalriesPage() {
             </span>
           </div>
 
+          <div className="bg-white dark:bg-[#13191e] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search
+                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  lang === 'bn'
+                    ? 'প্রতিপক্ষ, কোড বা সাল খুঁজুন...'
+                    : 'Search opponent, code, or year...'
+                }
+                className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-slate-50 dark:bg-[#0d1115] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-flag-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label={lang === 'bn' ? 'প্রতিপক্ষ সাজান' : 'Sort opponents'}
+                value={sortBy}
+                onChange={(e) => {
+                  const val = e.target.value as RivalrySort;
+                  setSortBy(val);
+                  updateFilterParams({ sort: val });
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-50 dark:bg-[#0d1115] border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-flag-500"
+              >
+                <option value="curated">{lang === 'bn' ? 'নির্বাচিত ক্রম' : 'Curated Order'}</option>
+                <option value="wins">{lang === 'bn' ? 'সর্বাধিক বাংলাদেশ জয়' : 'Most BD Wins'}</option>
+                <option value="winpct">{lang === 'bn' ? 'সেরা জয়ের হার' : 'Best Win %'}</option>
+                <option value="played">{lang === 'bn' ? 'সর্বাধিক ম্যাচ' : 'Most Matches'}</option>
+                <option value="votes">{lang === 'bn' ? 'সর্বাধিক ভোট' : 'Most Voted'}</option>
+                <option value="oldest">{lang === 'bn' ? 'পুরাতন প্রতিদ্বন্দ্বিতা' : 'Oldest Rivalry'}</option>
+              </select>
+
+              {hasDirFilters && (
+                <button
+                  type="button"
+                  onClick={resetDirFilters}
+                  className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {filteredDossiers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#13191e] p-10 text-center">
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                {lang === 'bn'
+                  ? 'এই সার্চে কোনো প্রতিপক্ষ পাওয়া যায়নি।'
+                  : 'No rival dossiers match your current filter or search.'}
+              </p>
+              <button
+                type="button"
+                onClick={resetDirFilters}
+                className="mt-3 px-4 py-2 rounded-xl bg-flag-600 text-white text-xs font-bold cursor-pointer hover:bg-flag-700"
+              >
+                {lang === 'bn' ? 'সব প্রতিপক্ষ দেখুন' : 'Reset Filters'}
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredDossiers.map((dossier) => {
               const ov = computeOverallH2H(dossier);
@@ -1054,7 +1234,15 @@ export default function RivalriesPage() {
               );
             })}
           </div>
+          )}
         </section>
+
+        {/* Zero-Firestore Side-by-Side Opponent Comparison Explorer */}
+        <RivalryCompareExplorer
+          lang={lang}
+          activeRivalId={activeDossier.id}
+          onOpenDossier={(id) => handleSelectRival(id, true)}
+        />
       </div>
 
       {/* Bilingual PNG Rivalry Dossier Card Modal */}

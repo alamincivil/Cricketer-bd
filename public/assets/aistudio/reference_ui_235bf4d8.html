@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cricketer.bd · Bangladeshi cricket stats</title>
+<meta name="claude:search" content="Interactive stats explorer for Bangladeshi cricketers. Browse leaderboards, search men’s and women’s national players, compare two players, read full match scorecards, see Bangladesh’s win-loss record by year, opponent and ground, browse all-time records, switch to Bengali, save a share card for any player, and open career batting, bowling and fielding numbers for Test, ODI, T20I and the Bangladesh Premier League. Light and dark themes; similar to a cricket records database.">
+<meta name="theme-color" content="#006a4e"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Noto+Sans+Bengali:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f7f5;--ink:#0b1f17;--mut:#5a6b64;--card:#fff;--line:#dce7e1;--g:#006a4e;--g2:#2aa47d;--r:#f42a41;--gold:#f42a41;--hd:#006a4e;--sh:0 14px 34px -16px rgba(0,80,55,.35);color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0a1511;--ink:#ecf4f0;--mut:#93a89e;--card:#10211a;--line:#1f3a2f;--g:#19b383;--g2:#0e8a65;--r:#ff4d62;--gold:#ff4d62;--hd:#004d38;--sh:0 14px 34px -16px #000;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0a1511;--ink:#ecf4f0;--mut:#93a89e;--card:#10211a;--line:#1f3a2f;--g:#19b383;--g2:#0e8a65;--r:#ff4d62;--gold:#ff4d62;--hd:#004d38;--sh:0 14px 34px -16px #000;color-scheme:dark}
+html{scroll-padding-top:calc(76px + env(safe-area-inset-top,0px));scroll-behavior:smooth}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Bricolage Grotesque","Noto Sans Bengali",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--hd);z-index:30}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+.w{max-width:1100px;margin:auto;padding:0 20px}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--hd);color:#fff}
+header .w{display:flex;align-items:center;gap:18px;height:62px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.02em;text-decoration:none;color:#fff}
+.logo i{width:26px;height:26px;border-radius:50%;background:var(--r);box-shadow:0 0 0 4px #fff;display:block;margin:0 5px}
+nav{margin-left:auto;display:flex;gap:4px;align-items:center}
+nav a{padding:7px 12px;border-radius:99px;text-decoration:none;color:rgba(255,255,255,.82);font-weight:600;font-size:14px}
+nav a:hover{background:rgba(255,255,255,.16);color:#fff}
+#tg,#lg{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;font-weight:700;font-size:13px}
+.hero{position:relative;overflow:hidden;padding:56px 0 44px;background:linear-gradient(160deg,#006a4e,#004d38 70%);color:#fff}
+.hero h1{font-size:clamp(38px,7vw,78px);line-height:.98;letter-spacing:-.04em;font-weight:800;margin:0 0 16px;max-width:11em}
+.hero h1 em{font-style:normal;color:#8bf2c8}
+.hero h1 span{color:#ff9aa6}
+.hero p{max-width:34em;color:rgba(255,255,255,.85);font-size:18px;margin:0 0 26px}
+.gr{position:absolute;right:-90px;top:-40px;width:520px;height:520px;color:#fff;opacity:.13;pointer-events:none}
+.srch{position:relative;max-width:520px}
+.srch input{width:100%;height:56px;border-radius:18px;border:2px solid transparent;background:#fff;color:#0b1f17;padding:0 56px 0 20px;font:inherit;color:inherit;box-shadow:var(--sh);outline:0}
+.srch input:focus{border-color:var(--r)}
+.srch kbd{position:absolute;right:16px;top:16px;border:1px solid var(--line);border-radius:7px;padding:1px 8px;color:var(--mut);font:600 13px/22px inherit}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:34px}
+.kp div{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:18px;padding:16px 18px}
+.kp b{display:block;font-size:34px;line-height:1;letter-spacing:-.03em}
+.kp span{color:rgba(255,255,255,.78);font-size:13px;font-weight:600}
+.bar-c{position:sticky;top:calc(62px + env(safe-area-inset-top,0px));z-index:15;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar-c .w{display:flex;flex-wrap:wrap;gap:10px 18px;padding-top:10px;padding-bottom:10px;align-items:center}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:3px}
+.seg button{padding:6px 15px;border-radius:99px;font-weight:600;font-size:14px;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--g);color:#fff}
+:root[data-theme=dark] .seg button[aria-pressed=true]{color:#04140d}
+.seg button:disabled{opacity:.3;cursor:not-allowed}
+section{padding:46px 0 10px}
+h2{font-size:clamp(26px,4vw,38px);letter-spacing:-.03em;margin:0 0 6px;line-height:1.1}
+.mt{color:var(--mut);margin:0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 16px}
+.chips button{padding:7px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:14px}
+.chips button[aria-pressed=true]{border-color:var(--r);color:var(--r);box-shadow:inset 0 0 0 1px var(--r)}
+#lb{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:30px 40px minmax(90px,200px) 1fr auto;gap:12px;align-items:center;text-align:left;padding:10px 14px;border-radius:16px;background:var(--card);border:1px solid var(--line);transition:transform .2s,box-shadow .2s}
+.row:hover{transform:translateX(4px);box-shadow:var(--sh)}
+.rk{font-size:20px;color:var(--mut);letter-spacing:-.03em}
+.row:first-child .rk{color:var(--gold)}
+.nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:12px;border-radius:9px;background:var(--line);overflow:hidden}
+.bar u{display:block;height:100%;width:var(--w);border-radius:9px;background:linear-gradient(90deg,var(--g2),var(--g));transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.row:first-child .bar u{background:linear-gradient(90deg,#ff7a8a,var(--r))}
+.row em{font-style:normal;font-weight:800;font-size:19px;letter-spacing:-.02em;min-width:3.4em;text-align:right}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:14px;color:#fff;background:linear-gradient(135deg,hsl(var(--h) 60% 38%),hsl(calc(var(--h) + 50) 65% 30%))}
+.av.lg{width:58px;height:58px;font-size:20px}
+#gd{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;margin-top:20px}
+.card{display:flex;flex-direction:column;gap:8px;text-align:left;padding:18px;border-radius:22px;background:var(--card);border:1px solid var(--line);transition:transform .25s,box-shadow .25s}
+.card:hover{transform:translateY(-5px) rotate(-.4deg);box-shadow:var(--sh)}
+.card h3{margin:6px 0 0;font-size:18px;letter-spacing:-.02em;line-height:1.2}
+.st{display:flex;gap:14px;margin-top:6px;padding-top:10px;border-top:1px dashed var(--line)}
+.st span{font-size:12px;color:var(--mut);font-weight:600}
+.st b{display:block;font-size:17px;color:var(--ink)}
+.sc{position:fixed;inset:0;background:rgba(0,12,6,.55);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .3s;z-index:40}
+.dr{position:fixed;top:0;right:0;bottom:0;width:min(540px,100%);background:var(--bg);z-index:41;transform:translateX(102%);transition:transform .4s cubic-bezier(.2,.8,.2,1);overflow-y:auto;padding:calc(22px + env(safe-area-inset-top,0px)) 22px calc(28px + env(safe-area-inset-bottom,0px));border-left:1px solid var(--line)}
+body.o .dr{transform:none}body.o .sc{opacity:1;pointer-events:auto}
+.dh{display:flex;gap:14px;align-items:center;margin-bottom:16px}
+.dh h3{margin:0;font-size:26px;letter-spacing:-.03em;line-height:1.1}
+#x{margin-left:auto;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);flex:none}
+.tls{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:9px;margin:14px 0}
+.tl{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 13px}
+.tl b{display:block;font-size:22px;letter-spacing:-.03em;line-height:1.1}
+.tl span{font-size:12px;color:var(--mut);font-weight:600}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+th,td{padding:9px 12px;text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600;font-size:12px}tr+tr td{border-top:1px solid var(--line)}
+h4{margin:22px 0 8px;font-size:15px;letter-spacing:.02em}
+select{width:100%;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;font:inherit;padding:0 12px}
+.cr{margin-top:12px}.cr small{display:block;text-align:center;color:var(--mut);font-weight:600;font-size:12px}
+.cr div.l2{display:grid;grid-template-columns:3.6em 1fr 3.6em;gap:8px;align-items:center}
+.cb{display:grid;grid-template-columns:1fr 1fr;gap:3px;height:10px}
+.cb span{background:var(--line);border-radius:6px;overflow:hidden;display:flex}
+.cb span:first-child{justify-content:flex-end}
+.cb u{display:block;height:100%;background:var(--g);border-radius:6px;transition:width .7s}
+.cb span+span u{background:var(--r)}
+.cr b{font-size:14px}.cr b:last-child{text-align:right}.win{color:var(--g)}
+footer{margin-top:60px;border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);font-size:14px}
+footer a{color:var(--g);font-weight:600}
+.mr{display:grid;grid-template-columns:92px 1fr;gap:12px;width:100%;text-align:left;padding:12px 16px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin-bottom:8px;transition:transform .2s}
+.mr:hover{transform:translateX(4px)}.mr b{display:block}.md{color:var(--mut);font-weight:600;font-size:13px;padding-top:2px}
+.more{display:block;margin:14px auto 0;padding:10px 22px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.ms{margin:16px 0}.ms input{box-shadow:none;background:var(--card);border-color:var(--line);color:var(--ink)}
+.wb{display:inline-block;width:70px;height:8px;border-radius:6px;background:var(--line);overflow:hidden;vertical-align:middle;margin-right:8px}.wb u{display:block;height:100%;background:var(--g)}
+.rg{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:18px}
+.rb{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:6px 18px 12px}
+.rl{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;padding:9px 0;border-top:1px solid var(--line)}.rb h4+.rl{border-top:0}
+.rl span{font-weight:600}.rl em{font-style:normal;font-weight:800;font-size:18px;color:var(--g)}.rl small{grid-column:1/-1;color:var(--mut);font-size:12px}
+.jm{display:none;gap:8px;overflow-x:auto;padding-top:14px}.jm a{flex:none;padding:7px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+.dr a{color:var(--g);font-weight:600;text-decoration:none}
+.yc svg{display:block;height:auto}.yc text{fill:var(--mut);font-size:10px}.yc .v{fill:var(--ink)}.yc .b1{fill:var(--g)}.yc .b2{fill:var(--r)}
+.ph{width:96px;height:96px;border-radius:50%;object-fit:cover;margin-bottom:12px}
+.lv{display:flex;gap:14px;align-items:center;margin-top:26px;padding:16px 20px;border-radius:20px;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh)}.lv:empty{display:none}
+.lv small{display:block;color:var(--r);font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:11px}.lv b{font-size:18px}.lv .mt{display:block}.lv a{color:inherit;text-decoration:none}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--r);flex:none;animation:pl 1.4s infinite}@keyframes pl{50%{opacity:.25}}
+.ov{position:fixed;inset:0;z-index:60;background:rgba(0,10,5,.82);display:grid;place-items:center;padding:20px;overflow:auto}.ov>div{width:min(400px,100%);text-align:center;color:#fff}.ov img{width:100%;border-radius:18px;display:block}.ov p{margin:12px 0 0}
+@media(max-width:640px){.jm{display:flex}.mr{grid-template-columns:1fr;gap:2px}nav a{display:none}.gr{opacity:.12}.row{grid-template-columns:24px 36px 1fr auto}.row .bar{display:none}.dr{top:auto;height:92%;width:100%;transform:translateY(102%);border-radius:24px 24px 0 0;border-left:0;border-top:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="w"><a class="logo" href="#top"><i></i>cricketer.bd</a><nav><a href="#leaders">Leaders</a><a href="#players">Players</a><a href="#matches">Matches</a><a href="#team">Team</a><a href="#records">Records</a><a href="#about">About</a></nav><button id="lg" aria-label="Language">বাং</button><button id="tg" aria-label="Toggle theme">◐</button></div></header>
+<main id="top">
+<div class="hero"><svg class="gr" viewBox="0 0 400 400" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="200" cy="200" r="190"/><circle cx="200" cy="200" r="130" stroke-dasharray="3 8"/><rect x="184" y="100" width="32" height="200" rx="4"/><path d="M184 128h32M184 272h32"/></g><circle r="8" fill="#f42a41" stroke="#fff" stroke-width="2"><animateMotion dur="3.6s" repeatCount="indefinite" path="M70 340 Q200 -60 330 310" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .2 1"/></circle></svg>
+<div class="w"><h1>Every <em>Bangladeshi</em> cricketer, <span>by the numbers.</span></h1><p>Search the Tigers and Tigresses, rank them by runs, wickets and strike rate, and open full career numbers in Test, ODI, T20I and the BPL.</p>
+<div class="srch"><input id="q" type="search" placeholder="Search a player, e.g. Shakib" autocomplete="off" aria-label="Search players"><kbd>/</kbd></div>
+<div class="kp"><div><b id="k0">0</b><span>players</span></div><div><b id="k1">0</b><span>matches in the data</span></div><div><b id="k2">0</b><span>runs scored</span></div><div><b id="k3">0</b><span>wickets taken</span></div></div></div></div>
+<div class="w"><div class="jm"><a href="#leaders">Leaders</a><a href="#players">Players</a><a href="#matches">Matches</a><a href="#team">Team</a><a href="#records">Records</a></div></div>
+<div class="bar-c"><div class="w"><div class="seg" id="sg"><button data-g="m">Men</button><button data-g="f">Women</button></div><div class="seg" id="sf"><button data-f="Test">Test</button><button data-f="ODI">ODI</button><button data-f="T20I">T20I</button><button data-f="BPL">BPL</button></div></div></div>
+<div class="w"><div class="lv" id="lv"></div><section id="leaders"><h2>Leaderboard</h2><p class="mt" id="ln"></p><div class="chips" id="ch"></div><div id="lb"></div></section>
+<section id="players"><h2>Players</h2><p class="mt" id="cnt"></p><div id="gd"></div></section>
+<section id="matches"><h2>Match archive</h2><p class="mt" id="mn"></p><div class="srch ms"><input id="mq" type="search" placeholder="Filter by opponent, ground, series or year" autocomplete="off" aria-label="Filter matches"></div><div id="ml"></div><button class="more" id="mm">Show more</button></section>
+<section id="team"><h2>Team record</h2><p class="mt" id="tn"></p><div class="tls" id="tt"></div><div class="chips" id="tc"><button data-by="y">By year</button><button data-by="o">By opponent</button><button data-by="v">By ground</button></div><div class="tw"><table id="tb"></table></div></section>
+<section id="records"><h2>Records</h2><p class="mt" id="rn"></p><div class="rg" id="rc"></div></section>
+<section id="about"><h2>About these numbers</h2><p class="mt" style="max-width:42em">Every figure is calculated ball by ball from open Cricsheet match records, so it may not match official career totals exactly. Some matches are missing, including games involving Afghanistan’s men’s team. BPL numbers cover the Bangladesh Premier League only.</p></section></div>
+</main>
+<footer><div class="w">Match data from <a href="https://cricsheet.org" target="_blank" rel="noopener">Cricsheet</a>, used under the Open Data Commons Attribution License. Built for cricketer.bd.</div></footer>
+<div class="sc" id="sc"></div>
+<aside class="dr" id="dr" aria-label="Player details"><div id="db"></div></aside>
+<script>
+const DATA=/* In your project, load these at runtime from /data/*.json instead */null;
+const P=DATA.p,MT=DATA.m,Q=DATA.q,RC=DATA.rc,F=['Test','ODI','T20I','BPL'],S={g:'m',f:'ODI',met:'r',q:'',by:'y',ml:40};
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],R=document.documentElement;
+const n0=v=>v==null?'–':Math.round(v).toLocaleString('en-US'),n2=v=>v==null?'–':v.toFixed(2);
+const ini=s=>s.split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();
+const hue=s=>[...s].reduce((h,c)=>(h*31+c.charCodeAt(0))%360,7);
+const av=(p,c='')=>`<i class="av ${c}" style="--h:${hue(p.n)}">${ini(p.n)}</i>`;
+const has=(p,f)=>p.f[f]&&p.f[f].m>0,byId=Object.fromEntries(P.map(p=>[p.id,p]));
+const avail=(g,f)=>P.some(p=>p.g==g&&has(p,f));
+const mi=()=>S.f=='Test'?10:15;
+const MET={r:{l:'Runs',v:x=>x.r,ok:x=>x.i>0},w:{l:'Wickets',v:x=>x.w,ok:x=>x.bi>0},a:{l:'Batting average',v:x=>x.a,ok:x=>x.i>=mi(),d:1,n:()=>`min. ${mi()} innings`},sr:{l:'Strike rate',v:x=>x.sr,ok:x=>x.b>=300,d:1,n:()=>'min. 300 balls faced'},x6:{l:'Sixes',v:x=>x.x6,ok:x=>x.i>0},c:{l:'Hundreds',v:x=>x.c,ok:x=>x.i>0},e:{l:'Economy',v:x=>x.e,ok:x=>x.bl>=300,d:2,asc:1,n:()=>'min. 50 overs bowled, lower is better'}};
+let th;try{th=localStorage.getItem('th')}catch(e){}
+R.dataset.theme=th||'light';
+$('#tg').onclick=()=>{const t=R.dataset.theme=='dark'?'light':'dark';R.dataset.theme=t;try{localStorage.setItem('th',t)}catch(e){}};
+function cu(el,to){const d=matchMedia('(prefers-reduced-motion:reduce)').matches?0:1200,t0=performance.now();(function s(t){const k=d?1:Math.min(1,(t-t0)/d);el.textContent=n0(to*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(s)})(t0)}
+const tot=k=>P.reduce((s,p)=>s+F.reduce((a,f)=>a+(p.f[f]?p.f[f][k]:0),0),0);
+[P.length,DATA.meta.matches,tot('r'),tot('w')].forEach((v,i)=>cu($('#k'+i),v));
+$('#ch').innerHTML=Object.entries(MET).map(([k,m])=>`<button data-met="${k}">${m.l}</button>`).join('');
+function leaders(){
+ const M=MET[S.met],L=P.filter(p=>p.g==S.g&&has(p,S.f)).map(p=>[p,p.f[S.f]]).filter(([p,x])=>M.ok(x)&&M.v(x)>0);
+ L.sort((a,b)=>M.asc?M.v(a[1])-M.v(b[1]):M.v(b[1])-M.v(a[1]));
+ const T=L.slice(0,10),top=T.length?M.v(T[0][1]):1;
+ $('#ln').textContent=`${S.g=='m'?'Men':'Women'} · ${S.f} · ${M.l}${M.n?' ('+M.n()+')':''}`;
+ $('#lb').innerHTML=T.length?T.map(([p,x],i)=>{const v=M.v(x),w=M.asc?top/v*100:v/top*100;return `<button class="row" data-id="${p.id}"><b class="rk">${i+1}</b>${av(p)}<span class="nm">${p.n}</span><span class="bar"><u style="--w:0%" data-w="${w}%"></u></span><em>${M.d?v.toFixed(M.d):n0(v)}</em></button>`}).join(''):'<p class="mt">No qualifying players for this selection.</p>';
+ requestAnimationFrame(()=>requestAnimationFrame(()=>$$('#lb u').forEach(u=>u.style.setProperty('--w',u.dataset.w))));
+}
+function players(){
+ const q=S.q.trim().toLowerCase(),fm=p=>q?F.filter(k=>has(p,k)).sort((a,b)=>p.f[b].m-p.f[a].m)[0]:S.f;
+ const L=P.filter(p=>q?p.n.toLowerCase().includes(q)&&fm(p):p.g==S.g&&has(p,S.f)).sort((a,b)=>b.f[fm(b)].m-a.f[fm(a)].m);
+ $('#cnt').textContent=q?`${L.length} result${L.length==1?'':'s'} for “${S.q.trim()}”`:`${L.length} ${S.g=='m'?'men':'women'} with ${S.f} records, most matches first`;
+ $('#gd').innerHTML=L.map(p=>{const k=fm(p),x=p.f[k];return `<button class="card" data-id="${p.id}">${av(p,'lg')}<h3>${p.n}</h3><p class="mt">${k} · ${x.m} matches</p><div class="st"><span><b>${n0(x.r)}</b>runs</span><span><b>${x.a==null?'–':x.a.toFixed(1)}</b>avg</span><span><b>${n0(x.w)}</b>wkts</span></div></button>`}).join('')||'<p class="mt">Nobody found. Try another spelling.</p>';
+}
+const ys=m=>m.d.slice(0,4),res=m=>m.w?`${m.w} won${m.by?' by '+m.by:''}`:m.x||'';
+const nm=i=>i<0?'':Q[i][1]?`<a href="#p-${Q[i][1]}">${Q[i][0]}</a>`:Q[i][0];
+const how=b=>{const k=b[5],f=b[6]>=0?Q[b[6]][0]:'',w=b[7]>=0?Q[b[7]][0]:'';return !k?'not out':k=='bowled'?`b ${w}`:k=='caught'?`c ${f} b ${w}`:k=='caught and bowled'?`c & b ${w}`:k=='lbw'?`lbw b ${w}`:k=='stumped'?`st ${f} b ${w}`:k=='run out'?`run out${f?' ('+f+')':''}`:k};
+function matches(){
+ const q=$('#mq').value.toLowerCase(),L=MT.filter(m=>m.g==S.g&&m.f==S.f&&(!q||`${m.t.join(' ')} ${m.v} ${ys(m)} ${m.ev}`.toLowerCase().includes(q)));
+ $('#mn').textContent=`${L.length} ${S.g=='m'?'men’s':'women’s'} ${S.f} matches, newest first`;
+ $('#ml').innerHTML=L.slice(0,S.ml).map(m=>`<button class="mr" data-m="${m.i}"><span class="md">${m.d}</span><div><b>${m.t[0]} v ${m.t[1]}</b><span class="mt">${res(m)} · ${m.v}</span></div></button>`).join('')||'<p class="mt">No matches found.</p>';
+ $('#mm').style.display=L.length>S.ml?'':'none';
+}
+function team(){
+ const B='Bangladesh',L=MT.filter(m=>m.g==S.g&&m.f==S.f&&m.t.includes(B));
+ $$('#tc button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.by==S.by));
+ if(S.f=='BPL'||!L.length){$('#tn').textContent='Team records cover Bangladesh’s national teams. Pick Test, ODI or T20I above.';$('#tt').innerHTML='';$('#tb').innerHTML='';return}
+ const c=(a,m)=>{a.p++;m.w==B?a.w++:m.w?a.l++:a.o++},T={p:0,w:0,l:0,o:0};L.forEach(m=>c(T,m));
+ $('#tn').textContent=`${S.g=='m'?'Men':'Women'} · ${S.f} · all matches in the data`;
+ const t=(l,v)=>`<div class="tl"><b>${v}</b><span>${l}</span></div>`;
+ $('#tt').innerHTML=t('Played',T.p)+t('Won',T.w)+t('Lost',T.l)+t('Tied / no result',T.o)+t('Win rate',Math.round(T.w/T.p*100)+'%');
+ const K={y:ys,o:m=>m.t.find(x=>x!=B),v:m=>m.v},A={};
+ L.forEach(m=>{const k=K[S.by](m);c(A[k]||(A[k]={p:0,w:0,l:0,o:0}),m)});
+ let R=Object.entries(A);R=S.by=='y'?R.sort((a,b)=>b[0]>a[0]?1:-1):R.sort((a,b)=>b[1].p-a[1].p).slice(0,25);
+ $('#tb').innerHTML=`<tr><th>${{y:'Year',o:'Opponent',v:'Ground'}[S.by]}</th><th>P</th><th>W</th><th>L</th><th>Other</th><th>Win %</th></tr>`+R.map(([k,a])=>{const w=Math.round(a.w/a.p*100);return `<tr><td>${k}</td><td>${a.p}</td><td>${a.w}</td><td>${a.l}</td><td>${a.o}</td><td><span class="wb"><u style="width:${w}%"></u></span>${w}%</td></tr>`}).join('');
+}
+function records(){
+ const r=RC[S.g+'|'+S.f];$('#rn').textContent=`${S.g=='m'?'Men':'Women'} · ${S.f}${S.f=='BPL'?' · all BPL players':' · Bangladesh players and teams'}`;
+ if(!r){$('#rc').innerHTML='<p class="mt">No records for this selection.</p>';return}
+ const li=(a,b,c,id)=>`<button class="rl" data-m="${id}"><span>${a}</span><em>${b}</em><small>${c}</small></button>`,y=d=>d.slice(0,4),sec=(t,a)=>a.length?`<div class="rb"><h4>${t}</h4>${a.join('')}</div>`:'';
+ $('#rc').innerHTML=sec('Highest scores',r.hs.map(x=>li(x[0],x[1]+(x[3]?'*':''),`${x[2]} balls · v ${x[4]} · ${y(x[5])}`,x[6])))+sec('Fastest fifties',r.f50.map(x=>li(x[0],x[1]+' balls',`${x[2]} runs · v ${x[3]} · ${y(x[4])}`,x[5])))+sec('Best bowling',r.bb.map(x=>li(x[0],x[1]+'/'+x[2],`v ${x[3]} · ${y(x[4])}`,x[5])))+sec('Highest team totals',r.tt.map(x=>li(x[0],x[1]+'/'+x[2],`${x[3]} overs · v ${x[4]} · ${y(x[5])}`,x[6])))+sec('Biggest partnerships',r.ps.map(x=>li(x[0]+' & '+x[1],x[2],`wicket ${x[3]} · v ${x[4]} · ${y(x[5])}`,x[6])));
+}
+function openM(id){
+ const m=MT.find(x=>x.i==id);if(!m)return;
+ const th=a=>`<tr>${a.map(c=>`<th>${c}</th>`).join('')}</tr>`;
+ const inn=m.s.map(s=>`<h4>${s.t} · ${s.r}/${s.w} (${s.o} ov)</h4><div class="tw"><table>${th(['Batter','','R','B','4s','6s'])}${s.b.map(b=>`<tr><td>${nm(b[0])}</td><td class="mt">${how(b)}</td><td><b>${b[1]}</b></td><td>${b[2]}</td><td>${b[3]}</td><td>${b[4]}</td></tr>`).join('')}</table></div><p class="mt" style="margin:6px 2px">Extras ${s.e}</p><div class="tw"><table>${th(['Bowler','O','R','W','Econ'])}${s.bw.map(b=>`<tr><td>${nm(b[0])}</td><td>${b[1]/6|0}.${b[1]%6}</td><td>${b[2]}</td><td><b>${b[3]}</b></td><td>${b[1]?(b[2]*6/b[1]).toFixed(2):'–'}</td></tr>`).join('')}</table></div>`).join('');
+ $('#db').innerHTML=`<div class="dh"><div><h3>${m.t[0]} v ${m.t[1]}</h3><p class="mt">${m.d} · ${m.v}${m.ev?' · '+m.ev:''}</p></div><button id="x" aria-label="Close">✕</button></div><p><b>${res(m)||'No result'}</b>${m.pm?'<br><span class="mt">Player of the match: '+m.pm+'</span>':''}</p>${inn}`;
+ $('#x').onclick=closeP;document.body.classList.add('o');$('#dr').scrollTop=0;
+}
+function sync(){
+ if(!avail(S.g,S.f))S.f=F.find(f=>avail(S.g,f));
+ $$('#sg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g==S.g));
+ $$('#sf button').forEach(b=>{b.disabled=!avail(S.g,b.dataset.f);b.setAttribute('aria-pressed',b.dataset.f==S.f)});
+ $$('#ch button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.met==S.met));
+ S.ml=40;leaders();players();matches();team();records();
+}
+const fv=(s,v)=>v==null?'–':['a','sr','e'].includes(s)?v.toFixed(2):n0(v);
+function cmp(a,b,k){
+ const A=a.f[k],B=b.f[k];
+ return [['Matches','m'],['Runs','r'],['Average','a'],['Strike rate','sr'],['Wickets','w'],['Economy','e']].map(([l,s])=>{
+  const u=A[s]||0,v=B[s]||0,m=Math.max(u,v)||1,lo=s=='e'&&u&&v,wa=lo?u<v:u>v,wb=lo?v<u:v>u;
+  return `<div class="cr"><small>${l}</small><div class="l2"><b class="${wa?'win':''}">${fv(s,A[s])}</b><div class="cb"><span><u style="width:${u/m*100}%"></u></span><span><u style="width:${v/m*100}%"></u></span></div><b class="${wb?'win':''}">${fv(s,B[s])}</b></div></div>`}).join('');
+}
+function openP(id,k){
+ const p=byId[id];if(!p)return;
+ const fs=F.filter(f=>has(p,f));k=fs.includes(k)?k:fs.includes(S.f)?S.f:fs[0];
+ const x=p.f[k],t=(l,v)=>`<div class="tl"><b>${v}</b><span>${l}</span></div>`;
+ let T=t('Matches',x.m)+t('Runs',n0(x.r))+t('Average',n2(x.a))+t('Strike rate',n2(x.sr))+t('Highest',x.hs||'–')+t('50s / 100s',`${x.h} / ${x.c}`)+t('Fours / sixes',`${x.x4} / ${x.x6}`)+t('Catches',x.ct);
+ if(x.bi)T+=t('Wickets',x.w)+t('Best',x.bb||'–')+t('Economy',n2(x.e))+t('Bowling avg',n2(x.ba))+t('5-wicket hauls',x.fw)+t('Overs',x.ob);
+ if(x.st)T+=t('Stumpings',x.st);
+ const O=P.filter(o=>o.id!=id&&o.g==p.g&&has(o,k)).sort((a,b)=>b.f[k].m-a.f[k].m);
+ $('#db').innerHTML=`<div class="dh">${av(p,'lg')}<div><h3>${p.n}</h3><p class="mt">${p.g=='m'?'Men’s':'Women’s'} cricket · ${x.fd||''} to ${x.ld||''}</p></div><button id="x" aria-label="Close">✕</button></div>
+ ${bio(p)}<div class="seg" id="ds">${fs.map(f=>`<button data-k="${f}" aria-pressed="${f==k}">${f}</button>`).join('')}</div><div class="tls">${T}</div>${yc(p,k)}<button class="more" id="sh">Share this card</button>
+ <h4>Career by format</h4><div class="tw"><table><tr><th>Format</th><th>M</th><th>Runs</th><th>Avg</th><th>SR</th><th>Wkts</th><th>Econ</th></tr>${fs.map(f=>{const y=p.f[f];return `<tr><td>${f}</td><td>${y.m}</td><td>${n0(y.r)}</td><td>${n2(y.a)}</td><td>${n2(y.sr)}</td><td>${n0(y.w)}</td><td>${n2(y.e)}</td></tr>`}).join('')}</table></div>
+ <h4>Compare in ${k}</h4><select id="cs"><option value="">Choose another player…</option>${O.map(o=>`<option value="${o.id}">${o.n}</option>`).join('')}</select><div id="cv"></div>`;
+ $('#sh').onclick=()=>card(p,k);
+ $('#ds').onclick=e=>{const b=e.target.closest('[data-k]');if(b)openP(id,b.dataset.k)};
+ $('#cs').onchange=e=>{const o=byId[e.target.value];$('#cv').innerHTML=o?`<div class="cr" style="display:flex;justify-content:space-between;font-weight:800"><span style="color:var(--g)">${p.n}</span><span style="color:var(--r)">${o.n}</span></div>`+cmp(p,o,k):''};
+ $('#x').onclick=closeP;document.body.classList.add('o');$('#dr').scrollTop=0;
+}
+function closeP(){document.body.classList.remove('o');history.replaceState(null,'',location.pathname+location.search)}
+function route(){const m=location.hash.match(/^#([pm])-(\w+)$/);m?(m[1]=='p'?openP(m[2]):openM(m[2])):document.body.classList.remove('o')}
+addEventListener('hashchange',route);
+document.addEventListener('click',e=>{
+ const c=e.target.closest('[data-id]');if(c){location.hash='p-'+c.dataset.id;return}
+ const mm=e.target.closest('[data-m]');if(mm){location.hash='m-'+mm.dataset.m;return}
+ const g=e.target.closest('[data-g]'),f=e.target.closest('#sf [data-f]'),m=e.target.closest('[data-met]'),y=e.target.closest('[data-by]');
+ if(g){S.g=g.dataset.g;sync()}else if(f){S.f=f.dataset.f;sync()}else if(m){S.met=m.dataset.met;sync()}else if(y){S.by=y.dataset.by;team()}else if(e.target.id=='mm'){S.ml+=40;matches()}
+ if(e.target.id=='sc')closeP();
+});
+$('#q').oninput=e=>{S.q=e.target.value;players()};
+$('#mq').oninput=()=>{S.ml=40;matches()};
+addEventListener('keydown',e=>{if(e.key=='/'&&document.activeElement.tagName!='INPUT'&&document.activeElement.tagName!='SELECT'){e.preventDefault();$('#q').focus()}if(e.key=='Escape')closeP()});
+const bio=p=>{const b=(DATA.bio||{})[p.id]||{},fd=Object.values(p.f).map(x=>x.fd).filter(Boolean).sort()[0];
+ const r=[['First match in data',fd],['Born',b.born],['Birthplace',b.place],['Batting',b.bat],['Bowling',b.bowl],['Role',b.role]].filter(x=>x[1]);
+ return (b.photo?`<img class="ph" src="${b.photo}" alt="${p.n}">`:'')+`<div class="tls">${r.map(([l,v])=>`<div class="tl"><b style="font-size:16px">${v}</b><span>${l}</span></div>`).join('')}</div>`+(b.text?`<p>${b.text}</p>`:'')+(b.src?`<p class="mt" style="font-size:12px">Facts: ${b.src}</p>`:'')};
+function yc(p,k){
+ const a=(p.y&&p.y[k])||[];if(a.length<2)return'';
+ const ch=(i,l,c)=>{const mx=Math.max(...a.map(r=>r[i]));if(!mx)return'';const W=Math.max(300,a.length*36),H=110,s=W/a.length;
+  return `<h4>${l} by year</h4><div class="tw yc"><svg viewBox="0 0 ${W} ${H+34}" style="min-width:${W}px;width:100%">${a.map((r,j)=>{const hh=Math.round(r[i]/mx*H),x=j*s+6,bw=s-12;return `<rect class="${c}" x="${x}" y="${H-hh+14}" width="${bw}" height="${hh}" rx="4"/><text class="v" x="${x+bw/2}" y="${H-hh+10}" text-anchor="middle">${r[i]}</text><text x="${x+bw/2}" y="${H+28}" text-anchor="middle">${r[0]}</text>`}).join('')}</svg></div>`};
+ return ch(2,'Runs','b1')+ch(3,'Wickets','b2');
+}
+function card(p,k){
+ const x=p.f[k],c=document.createElement('canvas');c.width=1080;c.height=1350;const g=c.getContext('2d'),FF='"Bricolage Grotesque","Noto Sans Bengali",system-ui,sans-serif';
+ const T=(s,a,b,z,w,col,al)=>{g.font=`${w} ${z}px ${FF}`;g.fillStyle=col;g.textAlign=al||'left';g.fillText(s,a,b)};
+ const gr=g.createLinearGradient(0,0,1080,1350);gr.addColorStop(0,'#006a4e');gr.addColorStop(1,'#003d2d');g.fillStyle=gr;g.fillRect(0,0,1080,1350);
+ g.fillStyle='rgba(255,255,255,.07)';g.beginPath();g.arc(930,180,340,0,7);g.fill();
+ g.fillStyle='#f42a41';g.beginPath();g.arc(110,120,30,0,7);g.fill();g.lineWidth=7;g.strokeStyle='#fff';g.stroke();T('cricketer.bd',165,136,44,800,'#fff');
+ g.fillStyle=`hsl(${hue(p.n)} 60% 38%)`;g.beginPath();g.arc(540,420,130,0,7);g.fill();T(ini(p.n),540,458,110,800,'#fff','center');
+ let z=76;g.font=`800 ${z}px ${FF}`;while(g.measureText(p.n).width>940&&z>36){z-=4;g.font=`800 ${z}px ${FF}`}
+ T(p.n,540,660,z,800,'#fff','center');T(`${k} · ${x.m} matches`,540,722,36,600,'#8bf2c8','center');
+ const S=[['Runs',n0(x.r)],['Average',n2(x.a)],['Strike rate',n2(x.sr)],['Highest',x.hs||'–'],...(x.bi?[['Wickets',n0(x.w)],['Economy',n2(x.e)]]:[['50s / 100s',x.h+' / '+x.c],['Catches',x.ct]])];
+ S.forEach(([l,v],i)=>{const a=70+(i%2)*470,b=790+Math.floor(i/2)*150;g.fillStyle='rgba(255,255,255,.12)';g.beginPath();g.roundRect?g.roundRect(a,b,450,130,24):g.rect(a,b,450,130);g.fill();T(v,a+30,b+66,50,800,'#fff');T(l,a+30,b+104,26,600,'#a7e8d0')});
+ T('Stats from Cricsheet match records',540,1296,26,600,'#a7e8d0','center');
+ const o=document.createElement('div');o.className='ov';o.innerHTML=`<div><img src="${c.toDataURL('image/png')}" alt="${p.n} stats card"><p>Press and hold the card to save or share it.</p><button class="more" id="ovc">Close</button></div>`;
+ document.body.append(o);o.onclick=e=>{if(e.target==o||e.target.id=='ovc')o.remove()};
+}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+async function live(){
+ const el=$('#lv');let m=null;
+ try{const c=new AbortController(),t=setTimeout(()=>c.abort(),4000),r=await fetch('/api/live',{signal:c.signal});clearTimeout(t);if(r.ok){const j=await r.json();m=(j.matches||[]).find(x=>x.matchStarted&&!x.matchEnded)||null}}catch(e){}
+ if(m){el.innerHTML=`<i class="dot"></i><div><small>Live now</small><b>${esc(m.name)}</b><span class="mt">${(m.score||[]).map(s=>`${esc(s.inning||'')} ${esc(s.r)}/${esc(s.w)} (${esc(s.o)})`).join(' · ')}</span><span class="mt">${esc(m.status||'')}</span></div>`;return}
+ const l=MT.find(x=>x.f!='BPL');
+ if(l)el.innerHTML=`<div><small style="color:var(--g)">Latest result</small><b><a href="#m-${l.i}">${l.t[0]} v ${l.t[1]}</a></b><span class="mt">${res(l)} · ${l.d}</span></div>`;
+}
+let LG='en',h1l='en';try{LG=localStorage.getItem('lg')||'en'}catch(e){}
+const BN={'Leaders':'লিডার্স','Leaderboard':'লিডারবোর্ড','Players':'খেলোয়াড়','Matches':'ম্যাচ','Team':'দল','Records':'রেকর্ড','About':'সম্পর্কে','Men':'পুরুষ','Women':'নারী','Test':'টেস্ট','ODI':'ওয়ানডে','T20I':'টি২০আই','BPL':'বিপিএল','players':'খেলোয়াড়','matches in the data':'ম্যাচ (ডেটায়)','runs scored':'রান','wickets taken':'উইকেট','Runs':'রান','Wickets':'উইকেট','Batting average':'ব্যাটিং গড়','Strike rate':'স্ট্রাইক রেট','Sixes':'ছক্কা','Hundreds':'সেঞ্চুরি','Economy':'ইকোনমি','Average':'গড়','Highest':'সর্বোচ্চ','50s / 100s':'৫০ / ১০০','Fours / sixes':'চার / ছক্কা','Catches':'ক্যাচ','Best':'সেরা','Bowling avg':'বোলিং গড়','5-wicket hauls':'৫ উইকেট','Overs':'ওভার','Stumpings':'স্টাম্পিং','Played':'খেলেছে','Won':'জিতেছে','Lost':'হেরেছে','Tied / no result':'টাই / ফলাফল নেই','Win rate':'জয়ের হার','By year':'বছর অনুযায়ী','By opponent':'প্রতিপক্ষ অনুযায়ী','By ground':'মাঠ অনুযায়ী','Match archive':'ম্যাচ আর্কাইভ','Team record':'দলের রেকর্ড','Show more':'আরও দেখুন','Format':'ফরম্যাট','Year':'বছর','Opponent':'প্রতিপক্ষ','Ground':'মাঠ','Other':'অন্যান্য','Win %':'জয় %','Batter':'ব্যাটার','Bowler':'বোলার','Avg':'গড়','SR':'এসআর','Wkts':'উইকেট','Econ':'ইকোন','Highest scores':'সর্বোচ্চ ইনিংস','Fastest fifties':'দ্রুততম হাফসেঞ্চুরি','Best bowling':'সেরা বোলিং','Highest team totals':'সর্বোচ্চ দলীয় স্কোর','Biggest partnerships':'সবচেয়ে বড় জুটি','Career by format':'ফরম্যাট অনুযায়ী ক্যারিয়ার','Choose another player…':'আরেকজন খেলোয়াড় বেছে নিন…','Runs by year':'বছরভিত্তিক রান','Wickets by year':'বছরভিত্তিক উইকেট','Share this card':'কার্ড শেয়ার করুন','First match in data':'ডেটায় প্রথম ম্যাচ','Born':'জন্ম','Birthplace':'জন্মস্থান','Batting':'ব্যাটিং','Bowling':'বোলিং','Role':'ভূমিকা','Live now':'এখন লাইভ','Latest result':'সর্বশেষ ফল','About these numbers':'এই পরিসংখ্যান সম্পর্কে','Search a player, e.g. Shakib':'খেলোয়াড় খুঁজুন, যেমন সাকিব','Filter by opponent, ground, series or year':'প্রতিপক্ষ, মাঠ, সিরিজ বা বছর দিয়ে খুঁজুন','Search the Tigers and Tigresses, rank them by runs, wickets and strike rate, and open full career numbers in Test, ODI, T20I and the BPL.':'টাইগার ও টাইগ্রেসদের খুঁজুন, রান, উইকেট ও স্ট্রাইক রেটে সাজান, আর টেস্ট, ওয়ানডে, টি২০আই ও বিপিএলের পূর্ণ ক্যারিয়ার পরিসংখ্যান দেখুন।','Every figure is calculated ball by ball from open Cricsheet match records, so it may not match official career totals exactly. Some matches are missing, including games involving Afghanistan’s men’s team. BPL numbers cover the Bangladesh Premier League only.':'প্রতিটি সংখ্যা ওপেন ক্রিকশিট ম্যাচ রেকর্ড থেকে বল ধরে হিসাব করা, তাই সরকারি ক্যারিয়ার মোটের সঙ্গে হুবহু না-ও মিলতে পারে। কিছু ম্যাচ নেই, আফগানিস্তান পুরুষ দলের ম্যাচসহ। বিপিএলের সংখ্যা শুধু বাংলাদেশ প্রিমিয়ার লিগের।'};
+const H1={en:$('.hero h1').innerHTML,bn:'প্রতিটি <em>বাংলাদেশি</em> ক্রিকেটার, <span>পরিসংখ্যানে।</span>'};
+function tr(){
+ R.lang=LG;if(h1l!=LG){$('.hero h1').innerHTML=H1[LG];h1l=LG}
+ const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
+ while(n=w.nextNode()){if(n.parentNode.closest('script,style'))continue;const o=n._o??(n._o=n.nodeValue),k=o.trim(),b=LG=='bn'&&BN[k],v=b?o.replace(k,b):o;if(n.nodeValue!==v)n.nodeValue=v}
+ [['#q','Search a player, e.g. Shakib'],['#mq','Filter by opponent, ground, series or year']].forEach(([s,k])=>{$(s).placeholder=LG=='bn'?BN[k]:k});
+ const b=$('#lg'),t=LG=='bn'?'EN':'বাং';if(b.textContent!==t)b.textContent=t;
+}
+$('#lg').onclick=()=>{LG=LG=='bn'?'en':'bn';try{localStorage.setItem('lg',LG)}catch(e){}tr()};
+new MutationObserver(tr).observe(document.body,{childList:true,subtree:true});
+sync();route();tr();live();setInterval(live,300000);
+</script>
+</body>
+</html>

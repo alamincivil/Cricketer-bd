@@ -1002,4 +1002,239 @@ export function registerSecurityAlertRoutes(app: Express): void {
       succeeded: delivered.filter((d) => d.ok).length,
     });
   });
+
+  app.post('/api/security-alerts/quota-alert', jsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authCtx = await verifyBearerToken(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (!checkRateLimit(`quota:${authCtx.user.uid}`, 6)) {
+      res.status(429).json({ error: 'Too many quota alerts sent. Wait a minute and try again.' });
+      return;
+    }
+    const firestorePolicy = await fetchPolicyFromFirestoreWithUserToken(authCtx.token);
+    if (!firestorePolicy) {
+      res.status(403).json({ error: 'Manage RBAC permission required to dispatch quota webhooks.' });
+      return;
+    }
+    activePolicy = firestorePolicy;
+
+    const raw = (req.body || {}) as Record<string, unknown>;
+    const isTest = Boolean(raw.isTest);
+    const dailyReads = Math.max(0, Math.min(100_000_000, Math.round(Number(raw.dailyReads) || 0)));
+    const dailyWrites = Math.max(0, Math.min(100_000_000, Math.round(Number(raw.dailyWrites) || 0)));
+    const dailyLimit = Math.max(1, Math.min(100_000_000, Math.round(Number(raw.dailyLimit) || 50_000)));
+    const thresholdPct = Math.max(1, Math.min(200, Math.round(Number(raw.thresholdPct) || 80)));
+    const dateIdRaw = sanitizeText(raw.dateId, 16);
+    const dateId = /^\d{4}-\d{2}-\d{2}$/.test(dateIdRaw)
+      ? dateIdRaw
+      : new Date().toISOString().slice(0, 10);
+    const useSecurityAlertChannels = Boolean(raw.useSecurityAlertChannels);
+
+    const targets: Array<{ name: string; provider: 'slack' | 'discord'; url: string }> = [];
+    const seenUrls = new Set<string>();
+
+    const isAllowedQuotaHost = (rawUrl: string): 'slack' | 'discord' | null => {
+      try {
+        const parsed = new URL(rawUrl.trim());
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+        const host = parsed.hostname.toLowerCase();
+        if (host === 'hooks.slack.com' && parsed.pathname.startsWith('/services/')) {
+          return 'slack';
+        }
+        if (
+          (host === 'discord.com' || host === 'discordapp.com') &&
+          parsed.pathname.startsWith('/api/webhooks/')
+        ) {
+          return 'discord';
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    };
+
+    const addTarget = (name: string, rawUrl: string) => {
+      const cleanUrl = rawUrl.trim();
+      if (!cleanUrl || seenUrls.has(cleanUrl)) return;
+      const detected = isAllowedQuotaHost(cleanUrl);
+      if (!detected) return;
+      seenUrls.add(cleanUrl);
+      targets.push({
+        name: sanitizeText(name, 80) || (detected === 'slack' ? 'Slack Quota Alert' : 'Discord Quota Alert'),
+        provider: detected,
+        url: cleanUrl,
+      });
+    };
+
+    if (Array.isArray(raw.channels)) {
+      for (const item of raw.channels.slice(0, 5)) {
+        if (!item || typeof item !== 'object') continue;
+        const ch = item as Record<string, unknown>;
+        if (ch.enabled === false) continue;
+        if (typeof ch.url !== 'string') continue;
+        addTarget(typeof ch.name === 'string' ? ch.name : 'Quota Webhook', ch.url);
+      }
+    }
+
+    if (useSecurityAlertChannels) {
+      for (const wh of activePolicy.webhooks) {
+        if (!wh.enabled) continue;
+        if (wh.provider === 'slack' || wh.provider === 'discord') {
+          addTarget(wh.name, wh.url);
+        }
+      }
+    }
+
+    const envQuotaSlack = process.env.QUOTA_SLACK_WEBHOOK_URL?.trim();
+    const envQuotaDiscord = process.env.QUOTA_DISCORD_WEBHOOK_URL?.trim();
+    if (envQuotaSlack) addTarget('Env Slack Quota Webhook', envQuotaSlack);
+    if (envQuotaDiscord) addTarget('Env Discord Quota Webhook', envQuotaDiscord);
+
+    if (targets.length === 0) {
+      res.status(400).json({
+        error: 'No valid Slack or Discord webhook URLs configured. Add an https://hooks.slack.com/services/... or https://discord.com/api/webhooks/... URL.',
+      });
+      return;
+    }
+
+    const pctUsed = Math.round((dailyReads / dailyLimit) * 1000) / 10;
+    const isCritical = pctUsed >= 100 || thresholdPct >= 100;
+    const severityLabel = isCritical ? 'CRITICAL' : 'WARNING';
+    const heading = `${isTest ? '[TEST] ' : ''}[${severityLabel}] Firestore Daily Read Quota (${pctUsed}%)`;
+    const summaryText = isTest
+      ? `Test quota alert from Cricketer.bd Admin Settings (threshold: ${thresholdPct}%, current reads: ${dailyReads.toLocaleString()} / ${dailyLimit.toLocaleString()}).`
+      : `Daily Firestore reads reached ${dailyReads.toLocaleString()} / ${dailyLimit.toLocaleString()} (${pctUsed}%), crossing the ${thresholdPct}% threshold on ${dateId} (Pacific Time).`;
+    const timestamp = new Date().toISOString();
+
+    const buildQuotaPayload = (provider: 'slack' | 'discord'): Record<string, unknown> => {
+      if (provider === 'slack') {
+        return {
+          text: `${heading} — ${summaryText}`,
+          blocks: [
+            {
+              type: 'header',
+              text: { type: 'plain_text', text: heading.slice(0, 140), emoji: false },
+            },
+            {
+              type: 'section',
+              text: { type: 'mrkdwn', text: summaryText },
+            },
+            {
+              type: 'section',
+              fields: [
+                { type: 'mrkdwn', text: `*Daily Reads:*\n${dailyReads.toLocaleString()} / ${dailyLimit.toLocaleString()}` },
+                { type: 'mrkdwn', text: `*Daily Writes:*\n${dailyWrites.toLocaleString()}` },
+                { type: 'mrkdwn', text: `*Threshold:*\n${thresholdPct}%` },
+                { type: 'mrkdwn', text: `*Pacific Date:*\n${dateId}` },
+              ],
+            },
+            {
+              type: 'context',
+              elements: [
+                { type: 'mrkdwn', text: `Triggered by ${authCtx.user.email} · Quotas reset midnight PT` },
+              ],
+            },
+          ],
+        };
+      }
+      return {
+        username: 'Cricketer.bd Quota Monitor',
+        embeds: [
+          {
+            title: heading.slice(0, 240),
+            description: summaryText.slice(0, 1000),
+            color: isCritical ? 0xdc2626 : 0xd97706,
+            fields: [
+              { name: 'Daily Reads', value: `${dailyReads.toLocaleString()} / ${dailyLimit.toLocaleString()} (${pctUsed}%)`, inline: true },
+              { name: 'Daily Writes', value: dailyWrites.toLocaleString(), inline: true },
+              { name: 'Threshold', value: `${thresholdPct}%`, inline: true },
+              { name: 'Pacific Date', value: dateId, inline: true },
+              { name: 'Triggered By', value: authCtx.user.email, inline: true },
+            ],
+            footer: { text: 'Cricketer.bd Firestore Quota Monitor · Resets midnight PT' },
+            timestamp,
+          },
+        ],
+      };
+    };
+
+    const results: Array<{
+      id: string;
+      timestampIso: string;
+      channelName: string;
+      provider: 'slack' | 'discord';
+      thresholdPct: number;
+      ok: boolean;
+      statusCode?: number;
+      latencyMs: number;
+      error?: string;
+      isTest: boolean;
+    }> = [];
+
+    for (const target of targets) {
+      const started = Date.now();
+      const safeCheck = await validateWebhookUrlSafe(target.url);
+      if (!safeCheck.ok) {
+        results.push({
+          id: `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          timestampIso: new Date().toISOString(),
+          channelName: target.name,
+          provider: target.provider,
+          thresholdPct,
+          ok: false,
+          latencyMs: Date.now() - started,
+          error: safeCheck.error,
+          isTest,
+        });
+        continue;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const resp = await fetch(safeCheck.url, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildQuotaPayload(target.provider)),
+          signal: controller.signal,
+        });
+        results.push({
+          id: `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          timestampIso: new Date().toISOString(),
+          channelName: target.name,
+          provider: target.provider,
+          thresholdPct,
+          ok: resp.ok,
+          statusCode: resp.status,
+          latencyMs: Date.now() - started,
+          ...(resp.ok ? {} : { error: `HTTP ${resp.status}` }),
+          isTest,
+        });
+      } catch (err) {
+        results.push({
+          id: `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          timestampIso: new Date().toISOString(),
+          channelName: target.name,
+          provider: target.provider,
+          thresholdPct,
+          ok: false,
+          latencyMs: Date.now() - started,
+          error: err instanceof Error ? err.message.slice(0, 100) : 'Request failed',
+          isTest,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    res.json({
+      dispatched: results.length,
+      succeeded: results.filter((r) => r.ok).length,
+      results,
+    });
+  });
 }

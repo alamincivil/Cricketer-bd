@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpDown, ChevronRight, ChevronUp, ChevronDown, Trophy } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, ChevronUp, ChevronDown, Trophy, Scale, Check } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
@@ -11,6 +11,7 @@ import {
   translateDivisionShort,
 } from '../i18n/translations';
 import { getPlayerDivision } from '../services/players';
+import { useCompareTray } from '../services/compareTray';
 import PlayerAvatar from './PlayerAvatar';
 
 interface Captain {
@@ -27,18 +28,32 @@ interface Captain {
   winPercentage: number;
 }
 
-type SortKey = 'name' | 'matches' | 'won' | 'lost' | 'winPercentage';
+export type CaptainSortKey = 'name' | 'matches' | 'won' | 'lost' | 'winPercentage';
+type SortKey = CaptainSortKey;
 
 interface CaptainsTableProps {
   captains: Captain[];
   showDivisionTag?: boolean;
+  sortKey?: CaptainSortKey;
+  sortOrder?: 'asc' | 'desc';
+  onSortChange?: (key: CaptainSortKey, order: 'asc' | 'desc') => void;
 }
 
-export default function CaptainsTable({ captains, showDivisionTag = false }: CaptainsTableProps) {
+export default function CaptainsTable({
+  captains,
+  showDivisionTag = false,
+  sortKey: controlledSortKey,
+  sortOrder: controlledSortOrder,
+  onSortChange,
+}: CaptainsTableProps) {
   const { players } = useData();
   const { lang, t } = useLanguage();
-  const [sortKey, setSortKey] = useState<SortKey>('matches');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const { isInTray, toggle: toggleTray } = useCompareTray();
+  const [internalSortKey, setInternalSortKey] = useState<SortKey>('matches');
+  const [internalSortOrder, setInternalSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  const sortKey = controlledSortKey ?? internalSortKey;
+  const sortOrder = controlledSortOrder ?? internalSortOrder;
 
   const playerMap = useMemo(() => {
     const map = new Map<string, (typeof players)[number]>();
@@ -47,11 +62,13 @@ export default function CaptainsTable({ captains, showDivisionTag = false }: Cap
   }, [players]);
 
   const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    const nextOrder: 'asc' | 'desc' =
+      sortKey === key ? (sortOrder === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc';
+    if (onSortChange) {
+      onSortChange(key, nextOrder);
     } else {
-      setSortKey(key);
-      setSortOrder(key === 'name' ? 'asc' : 'desc');
+      setInternalSortKey(key);
+      setInternalSortOrder(nextOrder);
     }
   };
 
@@ -272,13 +289,43 @@ export default function CaptainsTable({ captains, showDivisionTag = false }: Cap
                     </div>
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <Link
-                      to={`/players/${captain.id}`}
-                      aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
-                      className="inline-flex items-center text-flag-500 dark:text-emerald-400 hover:text-flag-600 dark:hover:text-emerald-300 transition-colors"
-                    >
-                      <ChevronRight className="w-5 h-5" aria-hidden="true" />
-                    </Link>
+                    <div className="inline-flex items-center justify-end gap-2">
+                      {matched && (
+                        <button
+                          type="button"
+                          onClick={() => toggleTray(captain.id)}
+                          aria-pressed={isInTray(captain.id)}
+                          title={
+                            isInTray(captain.id)
+                              ? lang === 'bn'
+                                ? 'তুলনা ট্রে থেকে সরান'
+                                : 'Remove from Compare Tray'
+                              : lang === 'bn'
+                                ? 'তুলনা ট্রেতে যোগ করুন'
+                                : 'Add to Compare Tray'
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                            isInTray(captain.id)
+                              ? 'bg-flag-600 text-white border-flag-600'
+                              : 'bg-gray-50 dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500 hover:text-flag-600 dark:hover:text-emerald-400'
+                          }`}
+                        >
+                          {isInTray(captain.id) ? (
+                            <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Scale className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>{isInTray(captain.id) ? (lang === 'bn' ? 'যোগ হয়েছে' : 'In Tray') : (lang === 'bn' ? 'তুলনা' : 'Compare')}</span>
+                        </button>
+                      )}
+                      <Link
+                        to={`/players/${captain.id}`}
+                        aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
+                        className="inline-flex items-center text-flag-500 dark:text-emerald-400 hover:text-flag-600 dark:hover:text-emerald-300 transition-colors"
+                      >
+                        <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               );
@@ -397,13 +444,34 @@ export default function CaptainsTable({ captains, showDivisionTag = false }: Cap
                 </div>
               </div>
 
-              <Link
-                to={`/players/${captain.id}`}
-                aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
-                className="mt-3.5 w-full py-2.5 bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl text-center text-xs font-bold text-gray-600 dark:text-slate-200 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
-              >
-                {t.common.viewFullProfile} <ChevronRight className="w-4 h-4 ml-1" />
-              </Link>
+              <div className="mt-3.5 flex items-center gap-2">
+                {matched && (
+                  <button
+                    type="button"
+                    onClick={() => toggleTray(captain.id)}
+                    aria-pressed={isInTray(captain.id)}
+                    className={`min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isInTray(captain.id)
+                        ? 'bg-flag-600 text-white border-flag-600'
+                        : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {isInTray(captain.id) ? (
+                      <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{isInTray(captain.id) ? (lang === 'bn' ? 'যোগ হয়েছে' : 'In Tray') : (lang === 'bn' ? '+ তুলনা' : '+ Compare')}</span>
+                  </button>
+                )}
+                <Link
+                  to={`/players/${captain.id}`}
+                  aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
+                  className="flex-1 min-h-[38px] py-2 bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl text-center text-xs font-bold text-gray-600 dark:text-slate-200 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
+                >
+                  {t.common.viewFullProfile} <ChevronRight className="w-4 h-4 ml-1" />
+                </Link>
+              </div>
             </div>
           );
         })}

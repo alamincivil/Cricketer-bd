@@ -8,6 +8,13 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  fetchWithCache,
+  getCachedValue,
+  isFirestoreNotFoundError,
+  setCachedValue,
+} from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 
 export interface DailyCommunityStats {
   dateKey: string;
@@ -26,6 +33,11 @@ export interface DailyCommunityStats {
 }
 
 const DATE_KEY_RE = /^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/;
+const STATS_CACHE_TTL_MS = 2 * 60_000;
+
+function statsCacheKey(dateKey: string): string {
+  return `daily_challenge_stats_${dateKey}`;
+}
 
 function buildEmptyStats(dateKey: string): DailyCommunityStats {
   return {
@@ -81,19 +93,41 @@ function hydrateStats(dateKey: string, raw: Record<string, unknown>): DailyCommu
   };
 }
 
-export async function fetchDailyCommunityStats(dateKey: string): Promise<DailyCommunityStats> {
+export async function fetchDailyCommunityStats(
+  dateKey: string,
+  force = false
+): Promise<DailyCommunityStats> {
   if (!DATE_KEY_RE.test(dateKey)) {
     return buildEmptyStats(dateKey);
   }
-  try {
-    const snap = await getDoc(doc(db, 'dailyChallengeStats', dateKey));
-    if (!snap.exists()) {
-      return buildEmptyStats(dateKey);
+  return fetchWithCache(
+    statsCacheKey(dateKey),
+    async () => {
+      try {
+        const snap = await getDoc(doc(db, 'dailyChallengeStats', dateKey));
+        recordFirestoreOp({
+          component: 'DailyChallengeStats',
+          category: 'Leaderboards',
+          op: 'read',
+          count: 1,
+          detail: `dailyChallengeStats/${dateKey}`,
+        });
+        if (!snap.exists()) {
+          return buildEmptyStats(dateKey);
+        }
+        return hydrateStats(dateKey, snap.data() as Record<string, unknown>);
+      } catch {
+        return buildEmptyStats(dateKey);
+      }
+    },
+    {
+      ttlMs: STATS_CACHE_TTL_MS,
+      force,
+      metricComponent: 'DailyChallengeStats',
+      metricCategory: 'Leaderboards',
+      estimatedDocs: 1,
     }
-    return hydrateStats(dateKey, snap.data() as Record<string, unknown>);
-  } catch {
-    return buildEmptyStats(dateKey);
-  }
+  );
 }
 
 export async function recordDailyCommunityCompletion(params: {
@@ -107,10 +141,47 @@ export async function recordDailyCommunityCompletion(params: {
   const clampedAttempts = won ? Math.max(1, Math.min(6, Math.round(attempts))) : 0;
   const bucketKey = won ? (`g${clampedAttempts}` as 'g1' | 'g2' | 'g3' | 'g4' | 'g5' | 'g6') : 'fails';
   const ref = doc(db, 'dailyChallengeStats', dateKey);
+  const key = statsCacheKey(dateKey);
+  const cached = getCachedValue<DailyCommunityStats>(key) ?? buildEmptyStats(dateKey);
 
   try {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
+    try {
+      const updatePayload: Record<string, FieldValue> = {
+        totalPlays: increment(1),
+        [bucketKey]: increment(1),
+        updatedAt: serverTimestamp(),
+      };
+      if (won) {
+        updatePayload.totalSolves = increment(1);
+        updatePayload.totalAttemptsOnSolves = increment(clampedAttempts);
+      }
+      await updateDoc(ref, updatePayload);
+      recordFirestoreOp({
+        component: 'DailyChallengeStats',
+        category: 'Leaderboards',
+        op: 'write',
+        count: 1,
+        detail: `Updated ${dateKey}`,
+      });
+      recordFirestoreOp({
+        component: 'DailyChallengeStats',
+        category: 'Leaderboards',
+        op: 'saved_read',
+        count: 1,
+        detail: 'Skipped pre-read getDoc()',
+      });
+
+      const next = hydrateStats(dateKey, {
+        ...cached,
+        totalPlays: cached.totalPlays + 1,
+        totalSolves: cached.totalSolves + (won ? 1 : 0),
+        totalAttemptsOnSolves: cached.totalAttemptsOnSolves + (won ? clampedAttempts : 0),
+        [bucketKey]: cached[bucketKey] + 1,
+      });
+      setCachedValue(key, next, STATS_CACHE_TTL_MS);
+      return next;
+    } catch (err) {
+      if (!isFirestoreNotFoundError(err)) throw err;
       const payload = {
         dateKey,
         totalPlays: 1,
@@ -127,29 +198,17 @@ export async function recordDailyCommunityCompletion(params: {
         updatedAt: serverTimestamp(),
       };
       await setDoc(ref, payload);
-      return hydrateStats(dateKey, payload);
+      recordFirestoreOp({
+        component: 'DailyChallengeStats',
+        category: 'Leaderboards',
+        op: 'write',
+        count: 1,
+        detail: `Created ${dateKey}`,
+      });
+      const next = hydrateStats(dateKey, payload);
+      setCachedValue(key, next, STATS_CACHE_TTL_MS);
+      return next;
     }
-
-    const updatePayload: Record<string, FieldValue> = {
-      totalPlays: increment(1),
-      [bucketKey]: increment(1),
-      updatedAt: serverTimestamp(),
-    };
-    if (won) {
-      updatePayload.totalSolves = increment(1);
-      updatePayload.totalAttemptsOnSolves = increment(clampedAttempts);
-    }
-    await updateDoc(ref, updatePayload);
-
-    const prev = existing.data() as Record<string, unknown>;
-    const merged: Record<string, unknown> = {
-      ...prev,
-      totalPlays: (Number(prev.totalPlays) || 0) + 1,
-      totalSolves: (Number(prev.totalSolves) || 0) + (won ? 1 : 0),
-      totalAttemptsOnSolves: (Number(prev.totalAttemptsOnSolves) || 0) + (won ? clampedAttempts : 0),
-      [bucketKey]: (Number(prev[bucketKey]) || 0) + 1,
-    };
-    return hydrateStats(dateKey, merged);
   } catch {
     // Graceful fallback — local streak still works seamlessly offline
     return null;

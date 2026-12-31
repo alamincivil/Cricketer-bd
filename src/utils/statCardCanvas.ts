@@ -22,6 +22,9 @@ import { Player, PlayerDivision } from '../types/player';
 import { HistoricMatch } from '../data/historicMatches';
 
 export type StatCardAspect = 'landscape' | 'square' | 'poster' | 'story';
+export type StatCardTheme = 'emerald' | 'crimson' | 'midnight' | 'ivory';
+export type StatCardImageFormat = 'png' | 'jpeg' | 'webp';
+export type StatCardScale = 1 | 2;
 export type PlayerCardScope = 'Career' | 'Test' | 'ODI' | 'T20I';
 export type ComparisonCardFormat = 'All' | 'Test' | 'ODI' | 'T20I';
 export type DreamXiPosterMode = 'all-time' | 'odi' | 't20i' | 'women';
@@ -31,7 +34,108 @@ export interface GeneratedStatCard {
   dataUrl: string;
   width: number;
   height: number;
+  mimeType?: string;
+  format?: StatCardImageFormat;
 }
+
+interface ThemePalette {
+  bgStops: [string, string, string];
+  radialColor: string;
+  ringStroke: string;
+  accentBarLeft: string;
+  accentBarRight: string;
+  brandText: string;
+  primaryText: string;
+  secondaryText: string;
+  mutedText: string;
+  divider: string;
+  avatarRing: string;
+  tileBg: string;
+  tileBorder: string;
+  tileAccentBg: string;
+  tileAccentBorder: string;
+  tileAccentValue: string;
+  isLight: boolean;
+}
+
+const STAT_CARD_THEMES: Record<StatCardTheme, ThemePalette> = {
+  emerald: {
+    bgStops: ['#03251B', '#043829', '#071B15'],
+    radialColor: 'rgba(250, 204, 21, 0.12)',
+    ringStroke: 'rgba(255, 255, 255, 0.05)',
+    accentBarLeft: '#F42A41',
+    accentBarRight: '#FACC15',
+    brandText: '#FACC15',
+    primaryText: '#FFFFFF',
+    secondaryText: 'rgba(255,255,255,0.68)',
+    mutedText: 'rgba(255,255,255,0.62)',
+    divider: 'rgba(255,255,255,0.12)',
+    avatarRing: 'rgba(250, 204, 21, 0.85)',
+    tileBg: 'rgba(255, 255, 255, 0.06)',
+    tileBorder: 'rgba(255, 255, 255, 0.12)',
+    tileAccentBg: 'rgba(250, 204, 21, 0.12)',
+    tileAccentBorder: 'rgba(250, 204, 21, 0.45)',
+    tileAccentValue: '#FACC15',
+    isLight: false,
+  },
+  crimson: {
+    bgStops: ['#2A0710', '#4A0D1C', '#140509'],
+    radialColor: 'rgba(244, 42, 65, 0.2)',
+    ringStroke: 'rgba(255, 255, 255, 0.06)',
+    accentBarLeft: '#006A4E',
+    accentBarRight: '#FACC15',
+    brandText: '#FACC15',
+    primaryText: '#FFFFFF',
+    secondaryText: 'rgba(255,255,255,0.74)',
+    mutedText: 'rgba(255,255,255,0.62)',
+    divider: 'rgba(255,255,255,0.14)',
+    avatarRing: 'rgba(244, 42, 65, 0.9)',
+    tileBg: 'rgba(255, 255, 255, 0.06)',
+    tileBorder: 'rgba(255, 255, 255, 0.13)',
+    tileAccentBg: 'rgba(244, 42, 65, 0.16)',
+    tileAccentBorder: 'rgba(251, 113, 133, 0.5)',
+    tileAccentValue: '#FDE047',
+    isLight: false,
+  },
+  midnight: {
+    bgStops: ['#090D16', '#111827', '#05080F'],
+    radialColor: 'rgba(16, 185, 129, 0.16)',
+    ringStroke: 'rgba(148, 163, 184, 0.08)',
+    accentBarLeft: '#10B981',
+    accentBarRight: '#F59E0B',
+    brandText: '#34D399',
+    primaryText: '#F8FAFC',
+    secondaryText: 'rgba(203, 213, 225, 0.8)',
+    mutedText: 'rgba(148, 163, 184, 0.85)',
+    divider: 'rgba(148, 163, 184, 0.2)',
+    avatarRing: 'rgba(52, 211, 153, 0.85)',
+    tileBg: 'rgba(30, 41, 59, 0.72)',
+    tileBorder: 'rgba(148, 163, 184, 0.18)',
+    tileAccentBg: 'rgba(16, 185, 129, 0.14)',
+    tileAccentBorder: 'rgba(52, 211, 153, 0.45)',
+    tileAccentValue: '#6EE7B7',
+    isLight: false,
+  },
+  ivory: {
+    bgStops: ['#FDFBF5', '#F3EFE3', '#EAE3D2'],
+    radialColor: 'rgba(0, 106, 78, 0.09)',
+    ringStroke: 'rgba(0, 106, 78, 0.08)',
+    accentBarLeft: '#006A4E',
+    accentBarRight: '#DC2626',
+    brandText: '#006A4E',
+    primaryText: '#0F172A',
+    secondaryText: '#334155',
+    mutedText: '#475569',
+    divider: 'rgba(15, 23, 42, 0.12)',
+    avatarRing: '#006A4E',
+    tileBg: 'rgba(255, 255, 255, 0.85)',
+    tileBorder: 'rgba(15, 23, 42, 0.1)',
+    tileAccentBg: 'rgba(0, 106, 78, 0.1)',
+    tileAccentBorder: 'rgba(0, 106, 78, 0.35)',
+    tileAccentValue: '#005A42',
+    isLight: true,
+  },
+};
 
 const FONT_STACK = `'Plus Jakarta Sans', 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif`;
 
@@ -184,11 +288,17 @@ function fitTextToWidth(
   return `${trimmed}…`;
 }
 
-function drawBackgroundAtmosphere(ctx: CanvasRenderingContext2D, width: number, height: number) {
+function drawBackgroundAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  theme: StatCardTheme = 'emerald'
+) {
+  const palette = STAT_CARD_THEMES[theme];
   const bg = ctx.createLinearGradient(0, 0, width, height);
-  bg.addColorStop(0, '#03251B');
-  bg.addColorStop(0.55, '#043829');
-  bg.addColorStop(1, '#071B15');
+  bg.addColorStop(0, palette.bgStops[0]);
+  bg.addColorStop(0.55, palette.bgStops[1]);
+  bg.addColorStop(1, palette.bgStops[2]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
@@ -201,14 +311,14 @@ function drawBackgroundAtmosphere(ctx: CanvasRenderingContext2D, width: number, 
     height * 0.15,
     width * 0.6
   );
-  radial.addColorStop(0, 'rgba(250, 204, 21, 0.12)');
-  radial.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  radial.addColorStop(0, palette.radialColor);
+  radial.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = radial;
   ctx.fillRect(0, 0, width, height);
 
   // Subtle architectural cricket ring lines
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.strokeStyle = palette.ringStroke;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(width * 0.88, height * 0.2, width * 0.28, 0, Math.PI * 2);
@@ -219,26 +329,78 @@ function drawBackgroundAtmosphere(ctx: CanvasRenderingContext2D, width: number, 
   ctx.restore();
 
   // Top tricolor accent line
-  ctx.fillStyle = '#F42A41';
+  ctx.fillStyle = palette.accentBarLeft;
   ctx.fillRect(0, 0, width * 0.35, 6);
-  ctx.fillStyle = '#FACC15';
+  ctx.fillStyle = palette.accentBarRight;
   ctx.fillRect(width * 0.35, 0, width * 0.65, 6);
 }
 
-async function canvasToGeneratedCard(canvas: HTMLCanvasElement): Promise<GeneratedStatCard> {
+function getMimeType(format: StatCardImageFormat): string {
+  if (format === 'jpeg') return 'image/jpeg';
+  if (format === 'webp') return 'image/webp';
+  return 'image/png';
+}
+
+async function canvasToGeneratedCard(
+  canvas: HTMLCanvasElement,
+  format: StatCardImageFormat = 'png'
+): Promise<GeneratedStatCard> {
+  const mimeType = getMimeType(format);
+  const quality = format === 'png' ? undefined : 0.92;
   const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((result) => {
-      if (result) resolve(result);
-      else reject(new Error('Failed to export PNG blob'));
-    }, 'image/png');
+    canvas.toBlob(
+      (result) => {
+        if (result) resolve(result);
+        else reject(new Error(`Failed to export ${format.toUpperCase()} blob`));
+      },
+      mimeType,
+      quality
+    );
   });
-  const dataUrl = canvas.toDataURL('image/png');
+  const dataUrl = canvas.toDataURL(mimeType, quality);
   return {
     blob,
     dataUrl,
     width: canvas.width,
     height: canvas.height,
+    mimeType,
+    format,
   };
+}
+
+export async function convertCardBlobFormat(
+  source: GeneratedStatCard,
+  targetFormat: StatCardImageFormat,
+  scale: StatCardScale = 1
+): Promise<GeneratedStatCard> {
+  if ((source.format ?? 'png') === targetFormat && scale === 1) {
+    return source;
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Failed to load rendered card image'));
+    el.src = source.dataUrl;
+  });
+
+  const targetW = Math.round(source.width * scale);
+  const targetH = Math.round(source.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+  if (targetFormat === 'jpeg') {
+    ctx.fillStyle = '#071B15';
+    ctx.fillRect(0, 0, targetW, targetH);
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  return canvasToGeneratedCard(canvas, targetFormat);
 }
 
 export async function generatePlayerStatCardPng(params: {
@@ -246,8 +408,30 @@ export async function generatePlayerStatCardPng(params: {
   lang: Language;
   scope: PlayerCardScope;
   aspect: StatCardAspect;
+  theme?: StatCardTheme;
+  customTagline?: string;
+  showDistrict?: boolean;
+  showFullName?: boolean;
+  showFormatBadges?: boolean;
+  showProfileUrl?: boolean;
+  imageFormat?: StatCardImageFormat;
+  scale?: StatCardScale;
 }): Promise<GeneratedStatCard> {
-  const { player, lang, scope, aspect } = params;
+  const {
+    player,
+    lang,
+    scope,
+    aspect,
+    theme = 'emerald',
+    customTagline,
+    showDistrict = true,
+    showFullName = true,
+    showFormatBadges = true,
+    showProfileUrl = true,
+    imageFormat = 'png',
+    scale = 1,
+  } = params;
+
   if (typeof document !== 'undefined' && 'fonts' in document) {
     try {
       await document.fonts.ready;
@@ -256,14 +440,19 @@ export async function generatePlayerStatCardPng(params: {
     }
   }
 
+  const isStory = aspect === 'story';
   const width = aspect === 'landscape' ? 1200 : 1080;
-  const height = aspect === 'landscape' ? 630 : 1080;
+  const height = aspect === 'landscape' ? 630 : isStory ? 1350 : 1080;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
+  if (scale !== 1) {
+    ctx.scale(scale, scale);
+  }
 
+  const palette = STAT_CARD_THEMES[theme];
   const tr = translations[lang];
   const division = getPlayerDivision(player);
   const avatarImg = await loadCorsSafeImage(player.imageUrl);
@@ -272,25 +461,25 @@ export async function generatePlayerStatCardPng(params: {
     scope === 'Career' ? undefined : scope
   );
 
-  drawBackgroundAtmosphere(ctx, width, height);
+  drawBackgroundAtmosphere(ctx, width, height, theme);
 
   const pad = aspect === 'landscape' ? 54 : 56;
   const displayName =
     lang === 'bn' ? translateCaptainName(player.knownAs, 'bn', player.id) : player.knownAs;
   const roleLabel = translateRole(player.role, lang);
   const divisionLabel = translateDivision(division, lang);
-  const districtLabel = player.district ? translateDistrict(player.district, lang) : '';
+  const districtLabel = showDistrict && player.district ? translateDistrict(player.district, lang) : '';
   const scopeLabel =
     scope === 'Career' ? tr.statCard.careerScope : translateFormat(scope, lang);
 
   // Header Brand & Scope
-  ctx.fillStyle = '#FACC15';
+  ctx.fillStyle = palette.brandText;
   ctx.font = `800 18px ${FONT_STACK}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText('CRICKETER.BD', pad, pad + 10);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.68)';
+  ctx.fillStyle = palette.secondaryText;
   ctx.font = `700 15px ${FONT_STACK}`;
   ctx.textAlign = 'right';
   ctx.fillText(
@@ -300,7 +489,7 @@ export async function generatePlayerStatCardPng(params: {
   );
 
   // Divider below header
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.strokeStyle = palette.divider;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(pad, pad + 34);
@@ -308,9 +497,9 @@ export async function generatePlayerStatCardPng(params: {
   ctx.stroke();
 
   // Player Identity Block
-  const avatarRadius = aspect === 'landscape' ? 76 : 92;
-  const avatarCx = pad + avatarRadius;
-  const avatarCy = aspect === 'landscape' ? pad + 132 : pad + 150;
+  const avatarRadius = aspect === 'landscape' ? 76 : isStory ? 110 : 92;
+  const avatarCx = isStory ? width / 2 : pad + avatarRadius;
+  const avatarCy = aspect === 'landscape' ? pad + 132 : isStory ? pad + 165 : pad + 150;
   drawAvatarCircle(
     ctx,
     avatarImg,
@@ -319,32 +508,81 @@ export async function generatePlayerStatCardPng(params: {
     avatarCx,
     avatarCy,
     avatarRadius,
-    'rgba(250, 204, 21, 0.85)'
+    palette.avatarRing
   );
 
-  const textX = avatarCx + avatarRadius + 32;
-  const maxTextW = width - textX - pad;
+  const trimmedTagline = customTagline?.trim() || '';
 
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `900 ${aspect === 'landscape' ? 46 : 48}px ${FONT_STACK}`;
-  ctx.fillText(fitTextToWidth(ctx, displayName, maxTextW), textX, avatarCy - 56);
+  if (isStory) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = palette.primaryText;
+    ctx.font = `900 54px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, displayName, width - pad * 2), width / 2, avatarCy + avatarRadius + 28);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.68)';
-  ctx.font = `600 18px ${FONT_STACK}`;
-  const fullNameLine =
-    displayName !== player.fullName ? player.fullName : `${roleLabel}`;
-  ctx.fillText(fitTextToWidth(ctx, fullNameLine, maxTextW), textX, avatarCy + 2);
+    let nextY = avatarCy + avatarRadius + 92;
+    if (showFullName && displayName !== player.fullName) {
+      ctx.fillStyle = palette.secondaryText;
+      ctx.font = `600 22px ${FONT_STACK}`;
+      ctx.fillText(fitTextToWidth(ctx, player.fullName, width - pad * 2), width / 2, nextY);
+      nextY += 34;
+    }
 
-  ctx.fillStyle = '#FACC15';
-  ctx.font = `700 17px ${FONT_STACK}`;
-  const metaItems = [roleLabel];
-  if (districtLabel) metaItems.push(districtLabel);
-  if (player.formats.length > 0) {
-    metaItems.push(player.formats.map((f) => translateFormat(f, lang)).join(' / '));
+    const metaItems = [roleLabel];
+    if (districtLabel) metaItems.push(districtLabel);
+    if (showFormatBadges && player.formats.length > 0) {
+      metaItems.push(player.formats.map((f) => translateFormat(f, lang)).join(' / '));
+    }
+    ctx.fillStyle = palette.brandText;
+    ctx.font = `700 20px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, metaItems.join(' · '), width - pad * 2), width / 2, nextY);
+    nextY += 38;
+
+    if (trimmedTagline) {
+      ctx.fillStyle = palette.tileAccentBg;
+      const tagW = Math.min(width - pad * 2, Math.max(260, ctx.measureText(trimmedTagline).width + 64));
+      roundRectPath(ctx, (width - tagW) / 2, nextY, tagW, 44, 22);
+      ctx.fill();
+      ctx.strokeStyle = palette.tileAccentBorder;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = palette.tileAccentValue;
+      ctx.font = `700 18px ${FONT_STACK}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fitTextToWidth(ctx, trimmedTagline, tagW - 36), width / 2, nextY + 22);
+    }
+  } else {
+    const textX = avatarCx + avatarRadius + 32;
+    const maxTextW = width - textX - pad;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = palette.primaryText;
+    ctx.font = `900 ${aspect === 'landscape' ? 46 : 48}px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, displayName, maxTextW), textX, avatarCy - 58);
+
+    ctx.fillStyle = palette.secondaryText;
+    ctx.font = `600 18px ${FONT_STACK}`;
+    const fullNameLine =
+      showFullName && displayName !== player.fullName ? player.fullName : roleLabel;
+    ctx.fillText(fitTextToWidth(ctx, fullNameLine, maxTextW), textX, avatarCy + 0);
+
+    ctx.fillStyle = palette.brandText;
+    ctx.font = `700 17px ${FONT_STACK}`;
+    const metaItems = [roleLabel];
+    if (districtLabel) metaItems.push(districtLabel);
+    if (showFormatBadges && player.formats.length > 0) {
+      metaItems.push(player.formats.map((f) => translateFormat(f, lang)).join(' / '));
+    }
+    ctx.fillText(fitTextToWidth(ctx, metaItems.join(' · '), maxTextW), textX, avatarCy + 32);
+
+    if (trimmedTagline) {
+      ctx.fillStyle = palette.mutedText;
+      ctx.font = `italic 600 15px ${FONT_STACK}`;
+      ctx.fillText(fitTextToWidth(ctx, `“${trimmedTagline}”`, maxTextW), textX, avatarCy + 60);
+    }
   }
-  ctx.fillText(fitTextToWidth(ctx, metaItems.join(' · '), maxTextW), textX, avatarCy + 34);
 
   // Stats Grid
   const hasStats = agg.matches > 0 || agg.runs > 0 || agg.wickets > 0;
@@ -389,13 +627,13 @@ export async function generatePlayerStatCardPng(params: {
     },
   ];
 
-  const gridTop = aspect === 'landscape' ? 300 : 350;
+  const gridTop = aspect === 'landscape' ? 304 : isStory ? 548 : 352;
   const cols = aspect === 'landscape' ? 5 : 2;
   const rows = Math.ceil(statTiles.length / cols);
   const gap = 14;
-  const gridHeight = height - gridTop - 88;
+  const gridHeight = height - gridTop - 92;
   const tileW = (width - pad * 2 - gap * (cols - 1)) / cols;
-  const tileH = Math.min(120, (gridHeight - gap * (rows - 1)) / rows);
+  const tileH = Math.min(isStory ? 132 : 120, (gridHeight - gap * (rows - 1)) / rows);
 
   if (hasStats) {
     statTiles.forEach((tile, idx) => {
@@ -405,43 +643,43 @@ export async function generatePlayerStatCardPng(params: {
       const y = gridTop + row * (tileH + gap);
 
       roundRectPath(ctx, x, y, tileW, tileH, 14);
-      ctx.fillStyle = tile.accent ? 'rgba(250, 204, 21, 0.12)' : 'rgba(255, 255, 255, 0.06)';
+      ctx.fillStyle = tile.accent ? palette.tileAccentBg : palette.tileBg;
       ctx.fill();
-      ctx.strokeStyle = tile.accent ? 'rgba(250, 204, 21, 0.45)' : 'rgba(255, 255, 255, 0.12)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = tile.accent ? palette.tileAccentBorder : palette.tileBorder;
+      ctx.lineWidth = palette.isLight ? 1.5 : 1;
       ctx.stroke();
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillStyle = palette.mutedText;
       ctx.font = `700 13px ${FONT_STACK}`;
       ctx.fillText(fitTextToWidth(ctx, tile.label.toUpperCase(), tileW - 28), x + 16, y + 16);
 
-      ctx.fillStyle = tile.accent ? '#FACC15' : '#FFFFFF';
-      ctx.font = `900 ${aspect === 'landscape' ? 30 : 32}px ${FONT_STACK}`;
-      ctx.fillText(fitTextToWidth(ctx, tile.value, tileW - 28), x + 16, y + (tileH > 95 ? 46 : 42));
+      ctx.fillStyle = tile.accent ? palette.tileAccentValue : palette.primaryText;
+      ctx.font = `900 ${aspect === 'landscape' ? 30 : isStory ? 36 : 32}px ${FONT_STACK}`;
+      ctx.fillText(fitTextToWidth(ctx, tile.value, tileW - 28), x + 16, y + (tileH > 95 ? 48 : 42));
     });
   } else {
     roundRectPath(ctx, pad, gridTop, width - pad * 2, 160, 18);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillStyle = palette.tileBg;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.strokeStyle = palette.tileBorder;
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = palette.brandText;
     ctx.font = `800 22px ${FONT_STACK}`;
     ctx.fillText(tr.statCard.noCapsYet, width / 2, gridTop + 56);
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.fillStyle = palette.secondaryText;
     ctx.font = `500 16px ${FONT_STACK}`;
     ctx.fillText(tr.playerDetail.noIntlCapsSummary, width / 2, gridTop + 100);
   }
 
   // Footer
   const footerY = height - 42;
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.strokeStyle = palette.divider;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(pad, footerY - 22);
@@ -449,16 +687,23 @@ export async function generatePlayerStatCardPng(params: {
   ctx.stroke();
 
   ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.fillStyle = palette.mutedText;
   ctx.font = `600 14px ${FONT_STACK}`;
-  ctx.fillText(`cricketer.bd/players/${player.id}`, pad, footerY);
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.fillText(tr.statCard.cardTagline, width - pad, footerY);
+  if (showProfileUrl) {
+    ctx.textAlign = 'left';
+    ctx.fillText(`cricketer.bd/players/${player.id}`, pad, footerY);
+  }
 
-  return canvasToGeneratedCard(canvas);
+  ctx.textAlign = showProfileUrl ? 'right' : 'center';
+  const footerRightText = trimmedTagline || tr.statCard.cardTagline;
+  ctx.fillText(
+    fitTextToWidth(ctx, footerRightText, showProfileUrl ? width / 2 - pad : width - pad * 2),
+    showProfileUrl ? width - pad : width / 2,
+    footerY
+  );
+
+  return canvasToGeneratedCard(canvas, imageFormat);
 }
 
 export interface ComparisonCardStatsInput {
@@ -486,9 +731,21 @@ export async function generateComparisonStatCardPng(params: {
   format: ComparisonCardFormat;
   lang: Language;
   aspect: StatCardAspect;
+  verdictLine?: string;
 }): Promise<GeneratedStatCard> {
-  const { playerA, playerB, playerC, statsA, statsB, statsC, scorecard, format, lang, aspect } =
-    params;
+  const {
+    playerA,
+    playerB,
+    playerC,
+    statsA,
+    statsB,
+    statsC,
+    scorecard,
+    format,
+    lang,
+    aspect,
+    verdictLine,
+  } = params;
   const isTrio = Boolean(playerC);
 
   if (typeof document !== 'undefined' && 'fonts' in document) {
@@ -824,9 +1081,9 @@ export async function generateComparisonStatCardPng(params: {
     ];
 
     const displayRows = aspect === 'landscape' ? trioRows.slice(0, 7) : trioRows;
-    const tableTop = aspect === 'landscape' ? 196 : isStory ? 286 : 254;
-    const tableBottom = height - 74;
-    const rowGap = aspect === 'landscape' ? 7 : isStory ? 12 : 10;
+    const tableTop = aspect === 'landscape' ? 190 : isStory ? 286 : 254;
+    const tableBottom = aspect === 'landscape' ? height - 118 : height - 134;
+    const rowGap = aspect === 'landscape' ? 6 : isStory ? 12 : 9;
     const rowH = (tableBottom - tableTop - rowGap * (displayRows.length - 1)) / displayRows.length;
 
     displayRows.forEach((row, idx) => {
@@ -1037,9 +1294,9 @@ export async function generateComparisonStatCardPng(params: {
     ];
 
     const displayRows = aspect === 'landscape' ? rows.slice(0, 7) : rows;
-    const tableTop = aspect === 'landscape' ? 196 : isStory ? 270 : 230;
-    const tableBottom = height - 74;
-    const rowGap = aspect === 'landscape' ? 8 : isStory ? 14 : 12;
+    const tableTop = aspect === 'landscape' ? 190 : isStory ? 270 : 230;
+    const tableBottom = aspect === 'landscape' ? height - 118 : height - 134;
+    const rowGap = aspect === 'landscape' ? 6 : isStory ? 13 : 10;
     const rowH = (tableBottom - tableTop - rowGap * (displayRows.length - 1)) / displayRows.length;
 
     displayRows.forEach((row, idx) => {
@@ -1094,8 +1351,58 @@ export async function generateComparisonStatCardPng(params: {
     });
   }
 
+  // Tale of the Tape Verdict Callout Bar
+  const computedVerdictLine = (() => {
+    if (verdictLine && verdictLine.trim()) return verdictLine.trim();
+    if (!scorecard) return lang === 'bn' ? 'টেল অব দ্য টেপ' : 'TALE OF THE TAPE';
+    const scores = isTrio
+      ? [
+          { name: nameA, val: scorecard.scoreA },
+          { name: nameB, val: scorecard.scoreB },
+          { name: nameC, val: scorecard.scoreC ?? 0 },
+        ]
+      : [
+          { name: nameA, val: scorecard.scoreA },
+          { name: nameB, val: scorecard.scoreB },
+        ];
+    const maxVal = Math.max(...scores.map((s) => s.val));
+    const leaders = scores.filter((s) => s.val === maxVal);
+    if (leaders.length > 1) {
+      return lang === 'bn'
+        ? `রায়: হাড্ডাহাড্ডি সমতা (${formatNumber(scorecard.scoreA, 'bn')}–${formatNumber(scorecard.scoreB, 'bn')}${isTrio ? `–${formatNumber(scorecard.scoreC ?? 0, 'bn')}` : ''})`
+        : `VERDICT: EVEN MATCHUP (${scorecard.scoreA}–${scorecard.scoreB}${isTrio ? `–${scorecard.scoreC ?? 0}` : ''})`;
+    }
+    const win = leaders[0];
+    return lang === 'bn'
+      ? `রায়: ${win.name} এগিয়ে (${formatNumber(scorecard.scoreA, 'bn')}–${formatNumber(scorecard.scoreB, 'bn')}${isTrio ? `–${formatNumber(scorecard.scoreC ?? 0, 'bn')}` : ''})`
+      : `VERDICT: ${win.name.toUpperCase()} LEADS (${scorecard.scoreA}–${scorecard.scoreB}${isTrio ? `–${scorecard.scoreC ?? 0}` : ''})`;
+  })();
+
+  const bannerH = aspect === 'landscape' ? 40 : 48;
+  const bannerY = aspect === 'landscape' ? height - 104 : height - 114;
+  roundRectPath(ctx, pad, bannerY, width - pad * 2, bannerH, 10);
+  const bannerGrad = ctx.createLinearGradient(pad, bannerY, width - pad, bannerY);
+  bannerGrad.addColorStop(0, 'rgba(250, 204, 21, 0.22)');
+  bannerGrad.addColorStop(0.5, 'rgba(250, 204, 21, 0.14)');
+  bannerGrad.addColorStop(1, 'rgba(250, 204, 21, 0.22)');
+  ctx.fillStyle = bannerGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FDE047';
+  ctx.font = `800 ${aspect === 'landscape' ? 15 : 18}px ${FONT_STACK}`;
+  ctx.fillText(
+    fitTextToWidth(ctx, computedVerdictLine, width - pad * 2 - 36),
+    width / 2,
+    bannerY + bannerH / 2
+  );
+
   // Footer
-  const footerY = height - 36;
+  const footerY = height - 34;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(255,255,255,0.68)';
@@ -1128,7 +1435,7 @@ export interface DreamXiPosterInput {
   viceCaptainId: string | null;
   totals: DreamXiPosterTotals;
   lang: Language;
-  aspect: 'poster' | 'landscape';
+  aspect: 'poster' | 'landscape' | 'story';
 }
 
 type PitchRoleBucket = 'bat' | 'wk' | 'ar' | 'bowl';
@@ -1514,9 +1821,10 @@ export async function generateDreamXiPosterPng(
     }
   }
 
-  const isPoster = aspect === 'poster';
+  const isStory = aspect === 'story';
+  const isPoster = aspect === 'poster' || isStory;
   const width = isPoster ? 1080 : 1200;
-  const height = isPoster ? 1350 : 630;
+  const height = isStory ? 1920 : isPoster ? 1350 : 630;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -1595,47 +1903,106 @@ export async function generateDreamXiPosterPng(
     ctx.stroke();
 
     // Squad Title & Leadership Subline
+    const titleY = isStory ? 116 : 84;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `900 40px ${FONT_STACK}`;
-    ctx.fillText(fitTextToWidth(ctx, squadName, width - pad * 2), width / 2, 84);
+    ctx.font = `900 ${isStory ? 48 : 40}px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, squadName, width - pad * 2), width / 2, titleY);
 
-    const subParts: string[] = [roleSummaryLine];
-    if (captainPlayer) {
-      subParts.push(
-        `${tr.dreamXI.captainShort}: ${getLocalizedPlayerName(captainPlayer, lang, 'short')}`
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.font = `700 ${isStory ? 18 : 15}px ${FONT_STACK}`;
+    ctx.fillText(fitTextToWidth(ctx, roleSummaryLine, width - pad * 2), width / 2, titleY + (isStory ? 66 : 52));
+
+    // Captain & Vice-Captain Spotlight Callout Strip
+    const capBarY = isStory ? 236 : 164;
+    const capBarH = isStory ? 76 : 46;
+    if (captainPlayer || viceCaptainPlayer) {
+      const capGap = 16;
+      const capCardW = (width - pad * 2 - capGap) / 2;
+
+      const drawLeaderChip = (
+        leader: Player | null,
+        roleTag: string,
+        xPos: number,
+        accentHex: string,
+        bgRgba: string,
+        borderRgba: string
+      ) => {
+        roundRectPath(ctx, xPos, capBarY, capCardW, capBarH, isStory ? 16 : 12);
+        ctx.fillStyle = bgRgba;
+        ctx.fill();
+        ctx.strokeStyle = borderRgba;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        const textCy = capBarY + capBarH / 2;
+
+        // Role badge circle
+        const badgeR = isStory ? 20 : 14;
+        const badgeCx = xPos + (isStory ? 34 : 24);
+        ctx.beginPath();
+        ctx.arc(badgeCx, textCy, badgeR, 0, Math.PI * 2);
+        ctx.fillStyle = accentHex;
+        ctx.fill();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#052E16';
+        ctx.font = `900 ${isStory ? 15 : 11}px ${FONT_STACK}`;
+        ctx.fillText(roleTag, badgeCx, textCy + 1);
+
+        ctx.textAlign = 'left';
+        const labelX = badgeCx + badgeR + 12;
+        const maxLabelW = capCardW - (labelX - xPos) - 14;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `800 ${isStory ? 22 : 16}px ${FONT_STACK}`;
+        const nameTxt = leader
+          ? getLocalizedPlayerName(leader, lang, 'short')
+          : lang === 'bn'
+            ? 'নির্ধারিত নয়'
+            : 'Unassigned';
+        ctx.fillText(fitTextToWidth(ctx, nameTxt, maxLabelW), labelX, textCy + 1);
+      };
+
+      drawLeaderChip(
+        captainPlayer,
+        'C',
+        pad,
+        '#FACC15',
+        'rgba(250, 204, 21, 0.14)',
+        'rgba(250, 204, 21, 0.5)'
+      );
+      drawLeaderChip(
+        viceCaptainPlayer,
+        'VC',
+        pad + capCardW + capGap,
+        '#6EE7B7',
+        'rgba(16, 185, 129, 0.14)',
+        'rgba(110, 231, 183, 0.45)'
       );
     }
-    if (viceCaptainPlayer) {
-      subParts.push(
-        `${tr.dreamXI.viceCaptainShort}: ${getLocalizedPlayerName(viceCaptainPlayer, lang, 'short')}`
-      );
-    }
-    ctx.fillStyle = '#FACC15';
-    ctx.font = `700 16px ${FONT_STACK}`;
-    ctx.fillText(fitTextToWidth(ctx, subParts.join('  ·  '), width - pad * 2), width / 2, 138);
 
     // Pitch Oval Canvas Area
     const pitchX = pad;
-    const pitchY = 176;
+    const pitchY = isStory ? 348 : 226;
     const pitchW = width - pad * 2;
-    const pitchH = 900;
+    const pitchH = isStory ? 1240 : 850;
     drawCricketPitchOval(ctx, pitchX, pitchY, pitchW, pitchH);
 
     // Place rows of players cleanly inside the oval
     const rowCount = Math.max(1, pitchRows.length);
-    const avatarR = rowCount >= 4 ? 42 : 48;
-    const plateH = rowCount >= 4 ? 48 : 52;
-    const innerTop = pitchY + (rowCount >= 4 ? 86 : 112);
-    const innerBottom = pitchY + pitchH - (rowCount >= 4 ? 96 : 122);
+    const avatarR = isStory ? (rowCount >= 4 ? 50 : 58) : rowCount >= 4 ? 40 : 46;
+    const plateH = isStory ? 56 : rowCount >= 4 ? 46 : 50;
+    const innerTop = pitchY + (isStory ? (rowCount >= 4 ? 110 : 148) : rowCount >= 4 ? 82 : 106);
+    const innerBottom = pitchY + pitchH - (isStory ? (rowCount >= 4 ? 120 : 158) : rowCount >= 4 ? 92 : 114);
     const stepY = rowCount > 1 ? (innerBottom - innerTop) / (rowCount - 1) : 0;
 
     pitchRows.forEach((row, rIdx) => {
       const cy = rowCount === 1 ? pitchY + pitchH / 2 - 20 : innerTop + rIdx * stepY;
-      // Slightly narrower horizontal span at top/bottom rows so nodes follow the oval curvature
       const normalizedFromCenter = rowCount > 1 ? Math.abs(rIdx / (rowCount - 1) - 0.5) * 2 : 0;
-      const edgeInset = 76 + normalizedFromCenter * 52;
+      const edgeInset = (isStory ? 66 : 76) + normalizedFromCenter * (isStory ? 46 : 52);
       const usableW = pitchW - edgeInset * 2;
       const plateW = row.length >= 4 ? 186 : 204;
 
@@ -1663,31 +2030,63 @@ export async function generateDreamXiPosterPng(
       });
     });
 
-    // Combined Stats Strip (4 columns)
-    const statsY = 1106;
-    const statsH = 118;
-    const gap = 16;
-    const tileW = (width - pad * 2 - gap * 3) / 4;
+    // Combined Stats Strip (4 columns, or 2x2 grid on tall story)
+    if (isStory) {
+      const statsY = 1626;
+      const tileH = 92;
+      const gapX = 16;
+      const gapY = 14;
+      const tileW = (width - pad * 2 - gapX) / 2;
 
-    statTiles.forEach((tile, idx) => {
-      const tx = pad + idx * (tileW + gap);
-      roundRectPath(ctx, tx, statsY, tileW, statsH, 16);
-      ctx.fillStyle = tile.accent ? 'rgba(250, 204, 21, 0.13)' : 'rgba(255, 255, 255, 0.06)';
-      ctx.fill();
-      ctx.strokeStyle = tile.accent ? 'rgba(250, 204, 21, 0.45)' : 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      statTiles.forEach((tile, idx) => {
+        const col = idx % 2;
+        const rowI = Math.floor(idx / 2);
+        const tx = pad + col * (tileW + gapX);
+        const ty = statsY + rowI * (tileH + gapY);
 
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = 'rgba(255,255,255,0.68)';
-      ctx.font = `700 13px ${FONT_STACK}`;
-      ctx.fillText(fitTextToWidth(ctx, tile.label.toUpperCase(), tileW - 20), tx + tileW / 2, statsY + 20);
+        roundRectPath(ctx, tx, ty, tileW, tileH, 16);
+        ctx.fillStyle = tile.accent ? 'rgba(250, 204, 21, 0.13)' : 'rgba(255, 255, 255, 0.06)';
+        ctx.fill();
+        ctx.strokeStyle = tile.accent ? 'rgba(250, 204, 21, 0.45)' : 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
-      ctx.fillStyle = tile.accent ? '#FACC15' : '#FFFFFF';
-      ctx.font = `900 34px ${FONT_STACK}`;
-      ctx.fillText(fitTextToWidth(ctx, tile.value, tileW - 20), tx + tileW / 2, statsY + 52);
-    });
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.font = `700 14px ${FONT_STACK}`;
+        ctx.fillText(fitTextToWidth(ctx, tile.label.toUpperCase(), tileW - 24), tx + tileW / 2, ty + 16);
+
+        ctx.fillStyle = tile.accent ? '#FACC15' : '#FFFFFF';
+        ctx.font = `900 32px ${FONT_STACK}`;
+        ctx.fillText(fitTextToWidth(ctx, tile.value, tileW - 24), tx + tileW / 2, ty + 44);
+      });
+    } else {
+      const statsY = 1106;
+      const statsH = 118;
+      const gap = 16;
+      const tileW = (width - pad * 2 - gap * 3) / 4;
+
+      statTiles.forEach((tile, idx) => {
+        const tx = pad + idx * (tileW + gap);
+        roundRectPath(ctx, tx, statsY, tileW, statsH, 16);
+        ctx.fillStyle = tile.accent ? 'rgba(250, 204, 21, 0.13)' : 'rgba(255, 255, 255, 0.06)';
+        ctx.fill();
+        ctx.strokeStyle = tile.accent ? 'rgba(250, 204, 21, 0.45)' : 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = 'rgba(255,255,255,0.68)';
+        ctx.font = `700 13px ${FONT_STACK}`;
+        ctx.fillText(fitTextToWidth(ctx, tile.label.toUpperCase(), tileW - 20), tx + tileW / 2, statsY + 20);
+
+        ctx.fillStyle = tile.accent ? '#FACC15' : '#FFFFFF';
+        ctx.font = `900 34px ${FONT_STACK}`;
+        ctx.fillText(fitTextToWidth(ctx, tile.value, tileW - 20), tx + tileW / 2, statsY + 52);
+      });
+    }
 
     // Footer
     const footerY = height - 48;

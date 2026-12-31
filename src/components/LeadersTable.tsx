@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, ChevronRight, GitCompareArrows } from 'lucide-react';
 import { LeaderStat } from '../types/player';
 import {
   getLeaderboardDiscipline,
@@ -19,10 +19,28 @@ import {
 } from '../i18n/translations';
 import PlayerAvatar from './PlayerAvatar';
 
+export type LeadersTableSortKey =
+  | 'default'
+  | 'matches'
+  | 'runs'
+  | 'wickets'
+  | 'avg'
+  | 'sr'
+  | 'econ'
+  | 'hundreds'
+  | 'fiveWickets'
+  | 'primary';
+
 interface LeadersTableProps {
   leaders: LeaderStat[];
   statType: LeaderboardCategory;
   showFormatTag?: boolean;
+  rankById?: Map<string, number>;
+  comparedIds?: string[];
+  onQuickCompare?: (playerId: string) => void;
+  sortKey?: LeadersTableSortKey;
+  sortDir?: 'desc' | 'asc';
+  onSortChange?: (key: LeadersTableSortKey) => void;
 }
 
 function getNumericMetricForBar(leader: LeaderStat, statType: LeaderboardCategory): number {
@@ -56,12 +74,43 @@ export default function LeadersTable({
   leaders,
   statType,
   showFormatTag = false,
+  rankById,
+  comparedIds,
+  onQuickCompare,
+  sortKey = 'default',
+  sortDir = 'desc',
+  onSortChange,
 }: LeadersTableProps) {
   const { lang, t } = useLanguage();
+  const [expandedMobileId, setExpandedMobileId] = useState<string | null>(null);
   const discipline = getLeaderboardDiscipline(statType);
   const isBowling = discipline === 'bowling';
 
-  const topNumeric = leaders.length > 0 ? getNumericMetricForBar(leaders[0], statType) : 0;
+  const topNumeric = useMemoMax(leaders, statType);
+
+  const mapColToSortKey = (colKey: string): LeadersTableSortKey | null => {
+    if (colKey === 'runs' || colKey === 'wickets' || colKey === 'avg' || colKey === 'sr' || colKey === 'econ' || colKey === 'fiveW') {
+      return colKey === 'fiveW' ? 'fiveWickets' : colKey;
+    }
+    return null;
+  };
+
+  const renderSortButton = (label: string, targetKey: LeadersTableSortKey | null, isPrimary = false) => {
+    if (!onSortChange || !targetKey) return label;
+    const active = sortKey === targetKey;
+    return (
+      <button
+        type="button"
+        onClick={() => onSortChange(targetKey)}
+        className={`inline-flex items-center gap-1 cursor-pointer transition-colors hover:text-gray-900 dark:hover:text-white ${
+          active ? (isPrimary ? 'text-flag-700 dark:text-emerald-300' : 'text-flag-600 dark:text-emerald-400') : ''
+        }`}
+      >
+        <span>{label}</span>
+        <ArrowUpDown className={`w-3 h-3 shrink-0 ${active ? 'opacity-100' : 'opacity-45'}`} aria-hidden="true" />
+      </button>
+    );
+  };
 
   const getBarPct = (leader: LeaderStat): number => {
     const val = getNumericMetricForBar(leader, statType);
@@ -297,21 +346,31 @@ export default function LeadersTable({
                 {t.leadersPage.player}
               </th>
               {statType !== 'matches' && (
-                <th className="px-4 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center whitespace-nowrap">
-                  {t.common.matches}
+                <th
+                  className="px-4 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center whitespace-nowrap"
+                  aria-sort={sortKey === 'matches' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                >
+                  {renderSortButton(t.common.matches, 'matches')}
                 </th>
               )}
-              <th className="px-4 py-4 text-xs font-bold uppercase tracking-widest text-flag-600 dark:text-emerald-400 text-center whitespace-nowrap">
-                {getPrimaryHeaderLabel()}
+              <th
+                className="px-4 py-4 text-xs font-bold uppercase tracking-widest text-flag-600 dark:text-emerald-400 text-center whitespace-nowrap"
+                aria-sort={sortKey === 'primary' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+              >
+                {renderSortButton(getPrimaryHeaderLabel(), 'primary', true)}
               </th>
-              {secondaryCols.map((col) => (
-                <th
-                  key={col.key}
-                  className="px-4 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center whitespace-nowrap"
-                >
-                  {col.label}
-                </th>
-              ))}
+              {secondaryCols.map((col) => {
+                const colSortKey = mapColToSortKey(col.key);
+                return (
+                  <th
+                    key={col.key}
+                    className="px-4 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-center whitespace-nowrap"
+                    aria-sort={colSortKey && sortKey === colSortKey ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  >
+                    {renderSortButton(col.label, colSortKey)}
+                  </th>
+                );
+              })}
               <th className="px-5 py-4 text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-slate-400 text-right">
                 {t.leadersPage.profile}
               </th>
@@ -323,13 +382,15 @@ export default function LeadersTable({
               const figureFormat = getFigureFormatTag(leader);
               const barPct = getBarPct(leader);
 
+              const rank = rankById?.get(leader.player.id) ?? index + 1;
+
               return (
                 <tr
                   key={leader.player.id}
                   className={`border-b border-gray-50 dark:border-slate-800 last:border-0 transition-colors hover:bg-gray-50/50 dark:hover:bg-slate-800/50 ${
-                    index === 0
+                    rank === 1
                       ? 'bg-flag-gold-50/30 dark:bg-amber-950/20'
-                      : index < 5
+                      : rank <= 5
                         ? 'bg-flag-red-50/10 dark:bg-rose-950/15'
                         : ''
                   }`}
@@ -337,12 +398,12 @@ export default function LeadersTable({
                   <td className="px-5 py-4">
                     <span
                       className={`font-black tabular-nums ${
-                        index === 0
+                        rank === 1
                           ? 'text-flag-gold-500 dark:text-amber-400 text-lg'
                           : 'text-gray-300 dark:text-slate-600'
                       }`}
                     >
-                      #{formatNumber(index + 1, lang)}
+                      #{formatNumber(rank, lang)}
                     </span>
                   </td>
                   <td className="px-5 py-4">
@@ -398,13 +459,43 @@ export default function LeadersTable({
                     </td>
                   ))}
                   <td className="px-5 py-4 text-right">
-                    <Link
-                      to={`/players/${leader.player.id}`}
-                      aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
-                      className="inline-flex items-center text-flag-500 dark:text-emerald-400 hover:text-flag-600 dark:hover:text-emerald-300 transition-colors"
-                    >
-                      <ChevronRight className="w-5 h-5" aria-hidden="true" />
-                    </Link>
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {onQuickCompare && (() => {
+                        const slotIdx = comparedIds?.indexOf(leader.player.id) ?? -1;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onQuickCompare(leader.player.id)}
+                            aria-label={
+                              lang === 'bn'
+                                ? `${displayName}-কে তুলনায় যোগ করুন`
+                                : `Compare ${displayName}`
+                            }
+                            title={lang === 'bn' ? 'তুলনা করুন' : 'Quick compare'}
+                            className={`inline-flex items-center justify-center gap-0.5 min-w-[34px] h-8 px-1.5 rounded-lg text-[11px] font-black transition-colors cursor-pointer ${
+                              slotIdx === 0
+                                ? 'bg-flag-500 text-white'
+                                : slotIdx === 1
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : 'text-gray-400 hover:text-flag-600 dark:hover:text-emerald-400 hover:bg-flag-50 dark:hover:bg-emerald-950/50'
+                            }`}
+                          >
+                            {slotIdx >= 0 ? (
+                              <span>{slotIdx === 0 ? 'A' : 'B'}</span>
+                            ) : (
+                              <GitCompareArrows className="w-4 h-4" aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })()}
+                      <Link
+                        to={`/players/${leader.player.id}`}
+                        aria-label={`${t.a11y.viewPlayerProfile} ${displayName}`}
+                        className="inline-flex items-center text-flag-500 dark:text-emerald-400 hover:text-flag-600 dark:hover:text-emerald-300 transition-colors"
+                      >
+                        <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               );
@@ -421,13 +512,21 @@ export default function LeadersTable({
           const barPct = getBarPct(leader);
           const mobileSecondary = secondaryCols.slice(0, 3);
 
+          const rank = rankById?.get(leader.player.id) ?? index + 1;
+          const slotIdx = comparedIds?.indexOf(leader.player.id) ?? -1;
+          const isExpanded = expandedMobileId === leader.player.id;
+          const summary = leader.player.statsSummary;
+          const formatSplits = (['test', 'odi', 't20i'] as const)
+            .map((fk) => ({ fk, data: summary[fk] }))
+            .filter((item) => item.data && item.data.matches > 0);
+
           return (
             <div
               key={`${leader.player.id}-mobile`}
               className={`p-5 ${
-                index === 0
+                rank === 1
                   ? 'bg-flag-gold-50/30 dark:bg-amber-950/20'
-                  : index < 5
+                  : rank <= 5
                     ? 'bg-flag-red-50/10 dark:bg-rose-950/15'
                     : ''
               }`}
@@ -450,12 +549,12 @@ export default function LeadersTable({
                 </Link>
                 <div
                   className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs tabular-nums shrink-0 ${
-                    index === 0
+                    rank === 1
                       ? 'bg-flag-gold-500 text-white'
                       : 'bg-gray-100 dark:bg-slate-800 text-gray-400 dark:text-slate-400'
                   }`}
                 >
-                  #{formatNumber(index + 1, lang)}
+                  #{formatNumber(rank, lang)}
                 </div>
               </div>
 
@@ -506,16 +605,86 @@ export default function LeadersTable({
                 </div>
               </div>
 
-              <Link
-                to={`/players/${leader.player.id}`}
-                className="mt-4 w-full py-3 bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl text-center text-xs font-bold text-gray-600 dark:text-slate-200 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
-              >
-                {t.common.viewProfile} <ChevronRight className="w-4 h-4 ml-1" />
-              </Link>
+              {isExpanded && formatSplits.length > 0 && (
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {formatSplits.map(({ fk, data }) => {
+                    if (!data) return null;
+                    const fmtLabel = fk === 'test' ? 'Test' : fk === 'odi' ? 'ODI' : 'T20I';
+                    return (
+                      <div
+                        key={fk}
+                        className="rounded-xl bg-gray-50 dark:bg-slate-800/60 border border-gray-100 dark:border-slate-700/80 p-2.5 text-center tabular-nums"
+                      >
+                        <p className="text-[10px] font-extrabold uppercase text-gray-500 dark:text-slate-400">
+                          {translateFormat(fmtLabel, lang)}
+                        </p>
+                        <p className="font-mono text-xs font-black text-gray-900 dark:text-white mt-0.5">
+                          {isBowling
+                            ? `${formatNumber(data.wickets, lang)} ${lang === 'bn' ? 'উই' : 'w'}`
+                            : formatNumber(data.runs, lang)}
+                        </p>
+                        <p className="text-[10px] text-gray-500 dark:text-slate-400">
+                          {formatNumber(data.matches, lang)} {lang === 'bn' ? 'ম্যাচ' : 'M'}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="mt-4 flex items-center gap-2">
+                {onQuickCompare && (
+                  <button
+                    type="button"
+                    onClick={() => onQuickCompare(leader.player.id)}
+                    className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer shrink-0 min-h-[44px] ${
+                      slotIdx === 0
+                        ? 'bg-flag-500 border-flag-500 text-white'
+                        : slotIdx === 1
+                          ? 'bg-amber-500 border-amber-500 text-slate-950'
+                          : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <GitCompareArrows className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{slotIdx === 0 ? 'A' : slotIdx === 1 ? 'B' : lang === 'bn' ? 'তুলনা' : 'VS'}</span>
+                  </button>
+                )}
+                {formatSplits.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedMobileId((prev) => (prev === leader.player.id ? null : leader.player.id))}
+                    className="px-3 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer min-h-[44px] shrink-0"
+                    aria-expanded={isExpanded}
+                  >
+                    <span>{lang === 'bn' ? 'ফরম্যাট' : 'Splits'}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+                <Link
+                  to={`/players/${leader.player.id}`}
+                  className="flex-1 py-2.5 bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl text-center text-xs font-bold text-gray-600 dark:text-slate-200 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors min-h-[44px]"
+                >
+                  {t.common.viewProfile} <ChevronRight className="w-4 h-4 ml-1" />
+                </Link>
+              </div>
             </div>
           );
         })}
       </div>
     </div>
   );
+}
+
+function useMemoMax(leaders: LeaderStat[], statType: LeaderboardCategory): number {
+  if (leaders.length === 0) return 0;
+  if (statType === 'economy') {
+    const valid = leaders
+      .map((l) => getNumericMetricForBar(l, statType))
+      .filter((v) => v > 0);
+    return valid.length > 0 ? Math.min(...valid) : 0;
+  }
+  return Math.max(...leaders.map((l) => getNumericMetricForBar(l, statType)), 0);
 }

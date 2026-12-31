@@ -4,10 +4,13 @@ import {
   ArrowDownUp,
   Award,
   Calendar,
+  Check,
   ChevronRight,
   ImageDown,
   MapPin,
+  Scale,
   Search,
+  Shuffle,
   Sparkles,
   Users,
   X,
@@ -35,6 +38,7 @@ import { CapCertificatePayload } from '../utils/statCardCanvas';
 import PlayerAvatar from '../components/PlayerAvatar';
 import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
+import { useCompareTray } from '../services/compareTray';
 
 type DecadeFilter = 'all' | '1980s' | '1990s' | '2000s' | '2010s' | '2020s';
 
@@ -47,8 +51,14 @@ const DECADE_LABELS: Record<DecadeFilter, { en: string; bn: string }> = {
   '2020s': { en: '2020s', bn: '২০২০-এর দশক' },
 };
 
+const VALID_DECADES = new Set<string>(['all', '1980s', '1990s', '2000s', '2010s', '2020s']);
+
 function isValidFormatKey(value: string | null): value is CapFormatKey {
   return Boolean(value && CAP_FORMAT_ORDER.includes(value as CapFormatKey));
+}
+
+function toAsciiDigits(raw: string): string {
+  return raw.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
 }
 
 export default function CapsPage() {
@@ -64,12 +74,37 @@ export default function CapsPage() {
   const highlightedCapParam = searchParams.get('cap');
   const highlightedCapNumber = highlightedCapParam ? Number(highlightedCapParam) : null;
 
+  const initialDecadeRaw = searchParams.get('decade');
+  const initialDecade: DecadeFilter =
+    initialDecadeRaw && VALID_DECADES.has(initialDecadeRaw)
+      ? (initialDecadeRaw as DecadeFilter)
+      : 'all';
+  const initialInaugural = searchParams.get('inaugural') === '1';
+
   const [activeFormat, setActiveFormat] = useState<CapFormatKey>(initialFormat);
   const [searchQuery, setSearchQuery] = useState('');
-  const [decadeFilter, setDecadeFilter] = useState<DecadeFilter>('all');
-  const [inauguralOnly, setInauguralOnly] = useState(false);
+  const [decadeFilter, setDecadeFilter] = useState<DecadeFilter>(initialDecade);
+  const [opponentFilter, setOpponentFilter] = useState<string>('all');
+  const [inauguralOnly, setInauguralOnly] = useState(initialInaugural);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [selectedCertificate, setSelectedCertificate] = useState<CapCertificatePayload | null>(null);
+  const [randomHighlightCap, setRandomHighlightCap] = useState<number | null>(null);
+  const { isInTray, toggle: toggleTray } = useCompareTray();
+
+  const syncUrlParams = (patch: {
+    format?: CapFormatKey;
+    decade?: DecadeFilter;
+    inaugural?: boolean;
+  }) => {
+    const nextFmt = patch.format ?? activeFormat;
+    const nextDec = patch.decade ?? decadeFilter;
+    const nextInaug = patch.inaugural ?? inauguralOnly;
+    const next = new URLSearchParams();
+    next.set('format', nextFmt);
+    if (nextDec !== 'all') next.set('decade', nextDec);
+    if (nextInaug) next.set('inaugural', '1');
+    setSearchParams(next, { replace: true });
+  };
 
   // Sync URL format parameter changes (e.g., navigating from a Player Profile)
   useEffect(() => {
@@ -77,6 +112,7 @@ export default function CapsPage() {
     if (isValidFormatKey(paramFmt) && paramFmt !== activeFormat) {
       setActiveFormat(paramFmt);
       setDecadeFilter('all');
+      setOpponentFilter('all');
       setInauguralOnly(false);
       setSearchQuery('');
     }
@@ -111,6 +147,16 @@ export default function CapsPage() {
     return ['all', ...ordered.filter((d) => seen.has(d))];
   }, [formatCaps]);
 
+  const availableOpponents = useMemo(() => {
+    const map = new Map<string, { en: string; bn: string }>();
+    formatCaps.forEach((c) => {
+      if (!map.has(c.opponentEn)) {
+        map.set(c.opponentEn, { en: c.opponentEn, bn: c.opponentBn });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.en.localeCompare(b.en));
+  }, [formatCaps]);
+
   const inauguralCount = useMemo(
     () => formatCaps.filter((c) => c.inaugural).length,
     [formatCaps]
@@ -118,10 +164,11 @@ export default function CapsPage() {
 
   const filteredCaps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const cleanNum = q.replace(/^#/, '');
+    const cleanNum = toAsciiDigits(q).replace(/^#/, '');
 
     const list = formatCaps.filter((entry) => {
       if (decadeFilter !== 'all' && entry.decade !== decadeFilter) return false;
+      if (opponentFilter !== 'all' && entry.opponentEn !== opponentFilter) return false;
       if (inauguralOnly && !entry.inaugural) return false;
       if (!q) return true;
 
@@ -129,7 +176,7 @@ export default function CapsPage() {
       const linked = entry.playerId ? playersById.get(entry.playerId) : undefined;
       return (
         capNumStr === cleanNum ||
-        `#${capNumStr}`.includes(q) ||
+        `#${capNumStr}`.includes(toAsciiDigits(q)) ||
         entry.nameEn.toLowerCase().includes(q) ||
         entry.nameBn.toLowerCase().includes(q) ||
         entry.opponentEn.toLowerCase().includes(q) ||
@@ -137,19 +184,21 @@ export default function CapsPage() {
         entry.venueEn.toLowerCase().includes(q) ||
         entry.venueBn.toLowerCase().includes(q) ||
         (linked?.fullName.toLowerCase().includes(q) ?? false) ||
-        (linked?.district?.toLowerCase().includes(q) ?? false)
+        (linked?.district?.toLowerCase().includes(q) ?? false) ||
+        (linked?.district ? translateDistrict(linked.district, 'bn').toLowerCase().includes(q) : false)
       );
     });
 
     return sortOrder === 'asc' ? list : [...list].reverse();
-  }, [formatCaps, decadeFilter, inauguralOnly, searchQuery, sortOrder, playersById]);
+  }, [formatCaps, decadeFilter, opponentFilter, inauguralOnly, searchQuery, sortOrder, playersById]);
 
   const handleFormatSwitch = (nextFormat: CapFormatKey) => {
     setActiveFormat(nextFormat);
     setDecadeFilter('all');
+    setOpponentFilter('all');
     setInauguralOnly(false);
     setSearchQuery('');
-    setSearchParams({ format: nextFormat }, { replace: true });
+    syncUrlParams({ format: nextFormat, decade: 'all', inaugural: false });
     track('cap_wall_format_switch', { format: nextFormat });
   };
 
@@ -189,12 +238,31 @@ export default function CapsPage() {
   };
 
   const hasActiveFilters =
-    searchQuery.trim().length > 0 || decadeFilter !== 'all' || inauguralOnly;
+    searchQuery.trim().length > 0 ||
+    decadeFilter !== 'all' ||
+    opponentFilter !== 'all' ||
+    inauguralOnly;
 
   const clearFilters = () => {
     setSearchQuery('');
     setDecadeFilter('all');
+    setOpponentFilter('all');
     setInauguralOnly(false);
+    syncUrlParams({ decade: 'all', inaugural: false });
+  };
+
+  const handleRandomCap = () => {
+    const pool = filteredCaps.length > 0 ? filteredCaps : formatCaps;
+    if (pool.length === 0) return;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    setRandomHighlightCap(pick.capNumber);
+    window.setTimeout(() => {
+      const el = document.getElementById(`cap-plaque-${pick.formatKey}-${pick.capNumber}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+    window.setTimeout(() => {
+      setRandomHighlightCap((curr) => (curr === pick.capNumber ? null : curr));
+    }, 3200);
   };
 
   const isWomenFormat = formatMeta.division === 'women';
@@ -389,7 +457,11 @@ export default function CapsPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setInauguralOnly((prev) => !prev)}
+                onClick={() => {
+                  const nextVal = !inauguralOnly;
+                  setInauguralOnly(nextVal);
+                  syncUrlParams({ inaugural: nextVal });
+                }}
                 aria-pressed={inauguralOnly}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   inauguralOnly
@@ -450,11 +522,38 @@ export default function CapsPage() {
               )}
             </div>
 
+            {/* Opponent quick filter */}
+            {availableOpponents.length > 1 && (
+              <select
+                value={opponentFilter}
+                onChange={(e) => setOpponentFilter(e.target.value)}
+                aria-label={lang === 'bn' ? 'প্রতিপক্ষ অনুযায়ী বাছাই' : 'Filter by debut opponent'}
+                className="px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 cursor-pointer min-h-[42px]"
+              >
+                <option value="all">{lang === 'bn' ? 'সকল প্রতিপক্ষ' : 'All Opponents'}</option>
+                {availableOpponents.map((opp) => (
+                  <option key={opp.en} value={opp.en}>
+                    {lang === 'bn' ? `বনাম ${opp.bn}` : `vs ${opp.en}`}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {/* Random Cap Discovery */}
+            <button
+              type="button"
+              onClick={handleRandomCap}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-flag-50 dark:bg-emerald-950/60 border border-flag-200/80 dark:border-emerald-800 text-xs font-bold text-flag-700 dark:text-emerald-300 hover:bg-flag-100 dark:hover:bg-emerald-900/60 transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[42px]"
+            >
+              <Shuffle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'যেকোনো ক্যাপ' : 'Random Cap'}</span>
+            </button>
+
             {/* Sort direction toggle */}
             <button
               type="button"
               onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 hover:border-flag-500 dark:hover:border-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 hover:border-flag-500 dark:hover:border-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[42px]"
             >
               <ArrowDownUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>
@@ -478,7 +577,10 @@ export default function CapsPage() {
                   <button
                     key={dec}
                     type="button"
-                    onClick={() => setDecadeFilter(dec)}
+                    onClick={() => {
+                      setDecadeFilter(dec);
+                      syncUrlParams({ decade: dec });
+                    }}
                     aria-pressed={active}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                       active
@@ -535,7 +637,8 @@ export default function CapsPage() {
             {filteredCaps.map((entry) => {
               const linked = entry.playerId ? playersById.get(entry.playerId) : undefined;
               const isHighlighted =
-                highlightedCapNumber !== null && entry.capNumber === highlightedCapNumber;
+                (highlightedCapNumber !== null && entry.capNumber === highlightedCapNumber) ||
+                randomHighlightCap === entry.capNumber;
               const playerDisplayName = linked
                 ? getLocalizedPlayerName(linked, lang, 'short')
                 : lang === 'bn'
@@ -548,7 +651,7 @@ export default function CapsPage() {
                 <article
                   key={entry.id}
                   id={`cap-plaque-${entry.formatKey}-${entry.capNumber}`}
-                  className={`group bg-white dark:bg-slate-900 rounded-2xl border transition-all flex flex-col justify-between overflow-hidden ${
+                  className={`group bg-white dark:bg-slate-900 rounded-2xl border transition-all flex flex-col justify-between overflow-hidden scroll-mt-28 ${
                     isHighlighted
                       ? isWomenFormat
                         ? 'border-rose-500 ring-2 ring-rose-500/30 dark:ring-rose-400/35 shadow-lg'
@@ -660,13 +763,50 @@ export default function CapsPage() {
                     </button>
 
                     {linked ? (
-                      <Link
-                        to={`/players/${linked.id}`}
-                        className="inline-flex items-center gap-0.5 text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
-                      >
-                        <span>{lang === 'bn' ? 'প্রোফাইল' : 'Profile'}</span>
-                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </Link>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleTray(linked.id)}
+                          aria-pressed={isInTray(linked.id)}
+                          title={
+                            isInTray(linked.id)
+                              ? lang === 'bn'
+                                ? 'তুলনা ট্রে থেকে সরান'
+                                : 'Remove from Compare Tray'
+                              : lang === 'bn'
+                                ? 'তুলনা ট্রেতে যোগ করুন'
+                                : 'Add to Compare Tray'
+                          }
+                          aria-label={
+                            isInTray(linked.id)
+                              ? lang === 'bn'
+                                ? `${playerDisplayName}-কে তুলনা ট্রে থেকে সরান`
+                                : `Remove ${playerDisplayName} from Compare Tray`
+                              : lang === 'bn'
+                                ? `${playerDisplayName}-কে তুলনা ট্রেতে যোগ করুন`
+                                : `Add ${playerDisplayName} to Compare Tray`
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                            isInTray(linked.id)
+                              ? 'bg-flag-600 text-white border-flag-600'
+                              : 'bg-white dark:bg-slate-800 text-gray-500 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:text-flag-600 dark:hover:text-emerald-400 hover:border-flag-500'
+                          }`}
+                        >
+                          {isInTray(linked.id) ? (
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <Scale className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>{isInTray(linked.id) ? (lang === 'bn' ? 'ট্রেতে' : 'In Tray') : (lang === 'bn' ? '+ তুলনা' : '+ Tray')}</span>
+                        </button>
+                        <Link
+                          to={`/players/${linked.id}`}
+                          className="inline-flex items-center gap-0.5 text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                        >
+                          <span>{lang === 'bn' ? 'প্রোফাইল' : 'Profile'}</span>
+                          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </Link>
+                      </div>
                     ) : (
                       <span className="text-[11px] font-medium text-gray-400 dark:text-slate-500">
                         {lang === 'bn' ? 'আর্কাইভ এন্ট্রি' : 'Archival Entry'}

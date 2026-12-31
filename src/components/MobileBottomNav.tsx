@@ -36,7 +36,25 @@ export default function MobileBottomNav() {
       labelEn: 'Players',
       labelBn: 'খেলোয়াড়',
       icon: Users,
-      matchPaths: ['/players', '/compare', '/captains', '/leaders', '/caps', '/era'],
+      matchPaths: [
+        '/players',
+        '/compare',
+        '/captains',
+        '/leaders',
+        '/caps',
+        '/era',
+        '/tigresses',
+        '/districts',
+        '/records',
+        '/cabinet',
+        '/jerseys',
+        '/honors',
+        '/partnerships',
+        '/rivalries',
+        '/milestones',
+        '/domestic',
+        '/venues',
+      ],
     },
     {
       id: 'live',
@@ -44,7 +62,7 @@ export default function MobileBottomNav() {
       labelEn: 'Live',
       labelBn: 'লাইভ',
       icon: CalendarDays,
-      matchPaths: ['/fixtures', '/matches'],
+      matchPaths: ['/fixtures', '/predictor', '/matches', '/tournaments', '/thrillers'],
     },
     {
       id: 'play',
@@ -52,7 +70,7 @@ export default function MobileBottomNav() {
       labelEn: 'Play',
       labelBn: 'খেলুন',
       icon: Gamepad2,
-      matchPaths: ['/games', '/daily', '/quiz'],
+      matchPaths: ['/games', '/daily', '/quiz', '/debates'],
     },
     {
       id: 'fan',
@@ -60,7 +78,7 @@ export default function MobileBottomNav() {
       labelEn: 'Fan',
       labelBn: 'ফ্যান',
       icon: Heart,
-      matchPaths: ['/fanzone', '/passport'],
+      matchPaths: ['/fanzone', '/passport', '/about'],
       badgeCount: favoriteIds.length,
     },
   ];
@@ -89,6 +107,11 @@ export default function MobileBottomNav() {
               key={item.id}
               to={item.to}
               aria-current={active ? 'page' : undefined}
+              onClick={() => {
+                if (active && pathname === item.to.split('#')[0]) {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }}
               onPointerEnter={() => prefetchRoute(item.to)}
               onTouchStart={() => prefetchRoute(item.to)}
               onFocus={() => prefetchRoute(item.to)}

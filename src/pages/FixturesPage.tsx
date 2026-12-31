@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  ArrowUpDown,
   Bell,
   BellOff,
   BellRing,
@@ -14,10 +15,13 @@ import {
   MapPin,
   Radio,
   RefreshCw,
+  RotateCcw,
+  Search,
   Sparkles,
   Trash2,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -44,6 +48,7 @@ import {
 import {
   LiveApiMatch,
   fetchLiveScoresShared,
+  formatRelativeUpdateLabel,
   getCachedLiveScores,
   inferApiFormat,
   inferApiTeamScope,
@@ -78,9 +83,15 @@ import PlayerAvatar from '../components/PlayerAvatar';
 import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
 
+import { normalizeBnDigits } from '../services/recordsBookmarks';
+
 type HubTab = 'live' | 'upcoming' | 'reminders' | 'results';
 type TeamFilter = 'all' | FixtureTeamScope;
 type FormatFilter = 'all' | FixtureFormat;
+type VenueScopeFilter = 'all' | 'home' | 'away' | 'neutral';
+type OutcomeFilter = 'all' | 'win' | 'draw' | 'loss';
+type UpcomingSortMode = 'soonest' | 'latest' | 'opponent';
+type ResultsSortMode = 'newest' | 'oldest';
 
 const HASH_TO_TAB: Record<string, HubTab> = {
   '#live': 'live',
@@ -174,6 +185,12 @@ export default function FixturesPage() {
   const [hubTab, setHubTab] = useState<HubTab>(initialTabFromHash);
   const [teamFilter, setTeamFilter] = useState<TeamFilter>('all');
   const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
+  const [venueFilter, setVenueFilter] = useState<VenueScopeFilter>('all');
+  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('all');
+  const [opponentFilter, setOpponentFilter] = useState<string>('all');
+  const [upcomingSort, setUpcomingSort] = useState<UpcomingSortMode>('soonest');
+  const [resultsSort, setResultsSort] = useState<ResultsSortMode>('newest');
+  const [searchQuery, setSearchQuery] = useState('');
   const [tzMode, setTzMode] = useState<FixtureTimezoneMode>('bst');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -182,6 +199,12 @@ export default function FixturesPage() {
   );
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(
     () => getCachedLiveScores()?.updatedAt || null
+  );
+  const [liveStale, setLiveStale] = useState<boolean>(
+    () => Boolean(getCachedLiveScores()?.stale)
+  );
+  const [liveConfigured, setLiveConfigured] = useState<boolean>(
+    () => getCachedLiveScores()?.configured !== false
   );
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
 
@@ -241,6 +264,8 @@ export default function FixturesPage() {
       const payload = await fetchLiveScoresShared(force);
       setApiMatches(payload.matches);
       setLiveUpdatedAt(payload.updatedAt);
+      setLiveStale(payload.stale);
+      setLiveConfigured(payload.configured);
       const hasLive = payload.matches.some((m) => m.matchStarted && !m.matchEnded);
       if (hasLive && !userSwitchedTabRef.current) {
         setHubTab('live');
@@ -276,6 +301,27 @@ export default function FixturesPage() {
     [apiMatches]
   );
 
+  // Auto-refresh every 5m while visible and on the Live tab or when a match is live
+  useEffect(() => {
+    if (liveMatchesAll.length === 0 && hubTab !== 'live') return;
+    const poll = () => {
+      if (document.visibilityState === 'visible') {
+        void loadLiveScores(false);
+      }
+    };
+    const timer = window.setInterval(poll, 5 * 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadLiveScores(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [hubTab, liveMatchesAll.length, loadLiveScores]);
+
   const filteredLiveMatches = useMemo(
     () =>
       liveMatchesAll.filter((m) => {
@@ -300,13 +346,114 @@ export default function FixturesPage() {
     [nextMatch, nowMs]
   );
 
+  const normalizedQuery = normalizeBnDigits(searchQuery).trim().toLowerCase();
+
+  const allResultsPool = useMemo(() => {
+    const apiEnded: BangladeshRecentResult[] = apiMatches
+      .filter((m) => m.matchEnded)
+      .map((m) => {
+        const team = inferApiTeamScope(m);
+        const fmt = inferApiFormat(m);
+        const scoreLine = (m.score || [])
+          .map((s) => `${s.inning}: ${s.r}/${s.w} (${s.o})`)
+          .join(' · ');
+        const statusLower = (m.status || '').toLowerCase();
+        const outcome: 'win' | 'loss' | 'draw' = statusLower.includes('bangladesh won')
+          ? 'win'
+          : statusLower.includes('draw') || statusLower.includes('tie')
+            ? 'draw'
+            : 'loss';
+        const oppName = m.teams?.find((tm) => !tm.toLowerCase().includes('bangladesh')) || '';
+        return {
+          id: `api-res-${m.id}`,
+          team,
+          format: fmt,
+          seriesEn: 'International Result',
+          seriesBn: 'আন্তর্জাতিক ম্যাচ ফলাফল',
+          matchLabelEn: m.name,
+          matchLabelBn: m.name,
+          opponentEn: oppName,
+          opponentBn: oppName,
+          venueEn: m.venue || '',
+          venueBn: m.venue || '',
+          dateIso: (m.dateTimeGMT || m.date || '').slice(0, 10),
+          resultEn: m.status,
+          resultBn: m.status,
+          summaryEn: scoreLine,
+          summaryBn: scoreLine,
+          outcome,
+        };
+      });
+    return [...apiEnded, ...RECENT_BANGLADESH_RESULTS];
+  }, [apiMatches]);
+
+  const opponentOptions = useMemo(() => {
+    const map = new Map<string, { value: string; en: string; bn: string }>();
+    const source = hubTab === 'results' ? allResultsPool : fixtures;
+    source.forEach((item) => {
+      const en = (item.opponentEn || '').trim();
+      if (!en) return;
+      const key = en.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          value: key,
+          en,
+          bn: (item.opponentBn || en).trim(),
+        });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      lang === 'bn' ? a.bn.localeCompare(b.bn) : a.en.localeCompare(b.en)
+    );
+  }, [hubTab, allResultsPool, fixtures, lang]);
+
   const filteredUpcoming = useMemo(() => {
-    return fixtures.filter((f) => {
+    const list = fixtures.filter((f) => {
       if (teamFilter !== 'all' && f.team !== teamFilter) return false;
       if (formatFilter !== 'all' && f.format !== formatFilter) return false;
+      if (opponentFilter !== 'all' && (f.opponentEn || '').trim().toLowerCase() !== opponentFilter) {
+        return false;
+      }
+      if (venueFilter !== 'all') {
+        const ha = f.homeAway || 'neutral';
+        if (venueFilter === 'neutral') {
+          if (ha === 'home' || ha === 'away') return false;
+        } else if (ha !== venueFilter) {
+          return false;
+        }
+      }
+      if (normalizedQuery) {
+        const haystack = [
+          f.seriesEn,
+          f.seriesBn,
+          f.matchLabelEn,
+          f.matchLabelBn,
+          f.opponentEn,
+          f.opponentBn,
+          f.venueEn,
+          f.venueBn,
+          f.startTimeIso,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
       return true;
     });
-  }, [fixtures, teamFilter, formatFilter]);
+
+    return [...list].sort((a, b) => {
+      if (upcomingSort === 'latest') {
+        return new Date(b.startTimeIso).getTime() - new Date(a.startTimeIso).getTime();
+      }
+      if (upcomingSort === 'opponent') {
+        const nameA = lang === 'bn' ? a.opponentBn : a.opponentEn;
+        const nameB = lang === 'bn' ? b.opponentBn : b.opponentEn;
+        const cmp = nameA.localeCompare(nameB);
+        if (cmp !== 0) return cmp;
+      }
+      return new Date(a.startTimeIso).getTime() - new Date(b.startTimeIso).getTime();
+    });
+  }, [fixtures, teamFilter, formatFilter, opponentFilter, venueFilter, normalizedQuery, upcomingSort, lang]);
 
   const groupedSeries = useMemo(() => {
     const order: string[] = [];
@@ -338,47 +485,75 @@ export default function FixturesPage() {
   }, [fixtures, reminders]);
 
   const filteredResults = useMemo(() => {
-    const apiEnded: BangladeshRecentResult[] = apiMatches
-      .filter((m) => m.matchEnded)
-      .map((m) => {
-        const team = inferApiTeamScope(m);
-        const fmt = inferApiFormat(m);
-        const scoreLine = (m.score || [])
-          .map((s) => `${s.inning}: ${s.r}/${s.w} (${s.o})`)
-          .join(' · ');
-        const statusLower = (m.status || '').toLowerCase();
-        const outcome: 'win' | 'loss' | 'draw' = statusLower.includes('bangladesh won')
-          ? 'win'
-          : statusLower.includes('draw') || statusLower.includes('tie')
-            ? 'draw'
-            : 'loss';
-        return {
-          id: `api-res-${m.id}`,
-          team,
-          format: fmt,
-          seriesEn: 'International Result',
-          seriesBn: 'আন্তর্জাতিক ম্যাচ ফলাফল',
-          matchLabelEn: m.name,
-          matchLabelBn: m.name,
-          opponentEn: m.teams?.find((tm) => !tm.toLowerCase().includes('bangladesh')) || '',
-          opponentBn: m.teams?.find((tm) => !tm.toLowerCase().includes('bangladesh')) || '',
-          venueEn: m.venue || '',
-          venueBn: m.venue || '',
-          dateIso: (m.dateTimeGMT || m.date || '').slice(0, 10),
-          resultEn: m.status,
-          resultBn: m.status,
-          summaryEn: scoreLine,
-          summaryBn: scoreLine,
-          outcome,
-        };
-      });
-
-    return [...apiEnded, ...RECENT_BANGLADESH_RESULTS].filter((r) => {
+    const list = allResultsPool.filter((r) => {
       if (teamFilter !== 'all' && r.team !== teamFilter) return false;
       if (formatFilter !== 'all' && r.format !== formatFilter) return false;
+      if (outcomeFilter !== 'all' && r.outcome !== outcomeFilter) return false;
+      if (opponentFilter !== 'all' && (r.opponentEn || '').trim().toLowerCase() !== opponentFilter) {
+        return false;
+      }
+      if (normalizedQuery) {
+        const haystack = [
+          r.seriesEn,
+          r.seriesBn,
+          r.matchLabelEn,
+          r.matchLabelBn,
+          r.opponentEn,
+          r.opponentBn,
+          r.venueEn,
+          r.venueBn,
+          r.resultEn,
+          r.resultBn,
+          r.dateIso,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
       return true;
     });
-  }, [apiMatches, teamFilter, formatFilter]);
+
+    return [...list].sort((a, b) => {
+      const dateA = a.dateIso || '';
+      const dateB = b.dateIso || '';
+      if (resultsSort === 'oldest') {
+        return dateA.localeCompare(dateB);
+      }
+      return dateB.localeCompare(dateA);
+    });
+  }, [allResultsPool, teamFilter, formatFilter, outcomeFilter, opponentFilter, normalizedQuery, resultsSort]);
+
+  const resultsSummary = useMemo(() => {
+    const played = filteredResults.length;
+    const won = filteredResults.filter((r) => r.outcome === 'win').length;
+    const drawn = filteredResults.filter((r) => r.outcome === 'draw').length;
+    const lost = filteredResults.filter((r) => r.outcome === 'loss').length;
+    const winPct = played > 0 ? Math.round((won / played) * 100) : 0;
+    const drawPct = played > 0 ? Math.round((drawn / played) * 100) : 0;
+    const lossPct = played > 0 ? Math.max(0, 100 - winPct - drawPct) : 0;
+    return { played, won, drawn, lost, winPct, drawPct, lossPct };
+  }, [filteredResults]);
+
+  const hasActiveFilters =
+    teamFilter !== 'all' ||
+    formatFilter !== 'all' ||
+    venueFilter !== 'all' ||
+    outcomeFilter !== 'all' ||
+    opponentFilter !== 'all' ||
+    upcomingSort !== 'soonest' ||
+    resultsSort !== 'newest' ||
+    normalizedQuery.length > 0;
+
+  const resetFilters = () => {
+    setTeamFilter('all');
+    setFormatFilter('all');
+    setVenueFilter('all');
+    setOutcomeFilter('all');
+    setOpponentFilter('all');
+    setUpcomingSort('soonest');
+    setResultsSort('newest');
+    setSearchQuery('');
+  };
 
   const totalCommunityVotes = useMemo(() => {
     return Object.values(tallies).reduce(
@@ -689,6 +864,15 @@ export default function FixturesPage() {
                     {lang === 'bn' ? 'ফ্যান প্রেডিকশন' : 'Fan Predictions'}
                   </p>
                 </div>
+                <div className="h-8 w-px bg-white/15 hidden sm:block" aria-hidden="true" />
+                <Link
+                  to="/predictor"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-flag-gold-400 hover:bg-flag-gold-300 text-slate-950 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>
+                    {lang === 'bn' ? 'ম্যাচ সিমুলেটর খুলুন' : 'Open Match Simulator'}
+                  </span>
+                </Link>
               </div>
             </div>
 
@@ -894,56 +1078,282 @@ export default function FixturesPage() {
 
           {/* Secondary Filter Row: Team + Format */}
           {showFilterBar && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-gray-100 dark:border-slate-800">
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                {(
-                  [
-                    { id: 'all', en: 'All Teams', bn: 'সব দল' },
-                    { id: 'men', en: "Men's Tigers", bn: 'পুরুষ টাইগার্স' },
-                    { id: 'women', en: "Women's Tigresses", bn: 'নারী টাইগ্রেস' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTeamFilter(item.id)}
-                    aria-pressed={teamFilter === item.id}
-                    className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      teamFilter === item.id
-                        ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
-                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400'
-                    }`}
-                  >
-                    {lang === 'bn' ? item.bn : item.en}
-                  </button>
-                ))}
+            <div className="space-y-2.5 pt-3 border-t border-gray-100 dark:border-slate-800">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                  {(
+                    [
+                      { id: 'all', en: 'All Teams', bn: 'সব দল' },
+                      { id: 'men', en: "Men's Tigers", bn: 'পুরুষ টাইগার্স' },
+                      { id: 'women', en: "Women's Tigresses", bn: 'নারী টাইগ্রেস' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTeamFilter(item.id)}
+                      aria-pressed={teamFilter === item.id}
+                      className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        teamFilter === item.id
+                          ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
+                          : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400'
+                      }`}
+                    >
+                      {lang === 'bn' ? item.bn : item.en}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                  {(['all', 'Test', 'ODI', 'T20I', 'Multi-Format'] as const).map((fmt) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() => setFormatFilter(fmt)}
+                      aria-pressed={formatFilter === fmt}
+                      className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        formatFilter === fmt
+                          ? 'bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 border-flag-500/50 dark:border-emerald-500/60'
+                          : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400'
+                      }`}
+                    >
+                      {fmt === 'all'
+                        ? lang === 'bn'
+                          ? 'সব ফরম্যাট'
+                          : 'All Formats'
+                        : fmt === 'Multi-Format'
+                          ? lang === 'bn'
+                            ? 'মাল্টি-ফরম্যাট'
+                            : 'Multi-Format'
+                          : translateFormat(fmt, lang)}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                {(['all', 'Test', 'ODI', 'T20I', 'Multi-Format'] as const).map((fmt) => (
-                  <button
-                    key={fmt}
-                    type="button"
-                    onClick={() => setFormatFilter(fmt)}
-                    aria-pressed={formatFilter === fmt}
-                    className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      formatFilter === fmt
-                        ? 'bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 border-flag-500/50 dark:border-emerald-500/60'
-                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400'
-                    }`}
-                  >
-                    {fmt === 'all'
-                      ? lang === 'bn'
-                        ? 'সব ফরম্যাট'
-                        : 'All Formats'
-                      : fmt === 'Multi-Format'
-                        ? lang === 'bn'
-                          ? 'মাল্টি-ফরম্যাট'
-                          : 'Multi-Format'
-                        : translateFormat(fmt, lang)}
-                  </button>
-                ))}
+              {/* Search + Context Filter Row (Home/Away for Upcoming, Outcome for Results) */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                <div className="relative w-full md:max-w-sm">
+                  <Search
+                    className="w-4 h-4 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={
+                      lang === 'bn'
+                        ? 'প্রতিপক্ষ, সিরিজ বা ভেন্যু খুঁজুন...'
+                        : 'Search opponent, series, or venue...'
+                    }
+                    aria-label={
+                      lang === 'bn'
+                        ? 'প্রতিপক্ষ, সিরিজ বা ভেন্যু খুঁজুন'
+                        : 'Search opponent, series, or venue'
+                    }
+                    className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-flag-500/40 focus:border-flag-500 transition-colors"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear search'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {hubTab === 'upcoming' &&
+                    (
+                      [
+                        { id: 'all', en: 'All Venues', bn: 'সব ভেন্যু' },
+                        { id: 'home', en: 'Home', bn: 'হোম' },
+                        { id: 'away', en: 'Away', bn: 'অ্যাওয়ে' },
+                        { id: 'neutral', en: 'ICC Event', bn: 'আইসিসি আসর' },
+                      ] as const
+                    ).map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => setVenueFilter(v.id)}
+                        aria-pressed={venueFilter === v.id}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          venueFilter === v.id
+                            ? 'bg-flag-600 text-white border-flag-600'
+                            : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500'
+                        }`}
+                      >
+                        {lang === 'bn' ? v.bn : v.en}
+                      </button>
+                    ))}
+
+                  {hubTab === 'results' &&
+                    (
+                      [
+                        { id: 'all', en: 'All Results', bn: 'সব ফল' },
+                        { id: 'win', en: 'Wins', bn: 'জয়' },
+                        { id: 'draw', en: 'Draws', bn: 'ড্র' },
+                        { id: 'loss', en: 'Losses', bn: 'হার' },
+                      ] as const
+                    ).map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => setOutcomeFilter(o.id)}
+                        aria-pressed={outcomeFilter === o.id}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          outcomeFilter === o.id
+                            ? 'bg-flag-600 text-white border-flag-600'
+                            : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500'
+                        }`}
+                      >
+                        {lang === 'bn' ? o.bn : o.en}
+                      </button>
+                    ))}
+
+                  {opponentOptions.length > 0 && (hubTab === 'upcoming' || hubTab === 'results') && (
+                    <label className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 shrink-0">
+                      <span className="sr-only">
+                        {lang === 'bn' ? 'প্রতিপক্ষ নির্বাচন করুন' : 'Filter by opponent'}
+                      </span>
+                      <select
+                        value={opponentFilter}
+                        onChange={(e) => setOpponentFilter(e.target.value)}
+                        aria-label={lang === 'bn' ? 'প্রতিপক্ষ নির্বাচন করুন' : 'Filter by opponent'}
+                        className="bg-transparent text-xs font-bold text-gray-800 dark:text-slate-100 focus:outline-none cursor-pointer max-w-[140px]"
+                      >
+                        <option value="all" className="bg-white dark:bg-slate-900">
+                          {lang === 'bn' ? 'সব প্রতিপক্ষ' : 'All Opponents'}
+                        </option>
+                        {opponentOptions.map((opt) => (
+                          <option
+                            key={opt.value}
+                            value={opt.value}
+                            className="bg-white dark:bg-slate-900"
+                          >
+                            {lang === 'bn' ? opt.bn : opt.en}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {(hubTab === 'upcoming' || hubTab === 'results') && (
+                    <label className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 shrink-0">
+                      <ArrowUpDown className="w-3.5 h-3.5 text-gray-400 shrink-0" aria-hidden="true" />
+                      {hubTab === 'upcoming' ? (
+                        <select
+                          value={upcomingSort}
+                          onChange={(e) => setUpcomingSort(e.target.value as UpcomingSortMode)}
+                          aria-label={lang === 'bn' ? 'সূচি সাজান' : 'Sort fixtures'}
+                          className="bg-transparent text-xs font-bold text-gray-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+                        >
+                          <option value="soonest" className="bg-white dark:bg-slate-900">
+                            {lang === 'bn' ? 'আগে আসন্ন' : 'Soonest First'}
+                          </option>
+                          <option value="latest" className="bg-white dark:bg-slate-900">
+                            {lang === 'bn' ? 'পরে আসন্ন' : 'Latest First'}
+                          </option>
+                          <option value="opponent" className="bg-white dark:bg-slate-900">
+                            {lang === 'bn' ? 'প্রতিপক্ষ অনুযায়ী' : 'By Opponent'}
+                          </option>
+                        </select>
+                      ) : (
+                        <select
+                          value={resultsSort}
+                          onChange={(e) => setResultsSort(e.target.value as ResultsSortMode)}
+                          aria-label={lang === 'bn' ? 'ফলাফল সাজান' : 'Sort results'}
+                          className="bg-transparent text-xs font-bold text-gray-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+                        >
+                          <option value="newest" className="bg-white dark:bg-slate-900">
+                            {lang === 'bn' ? 'সাম্প্রতিক আগে' : 'Newest First'}
+                          </option>
+                          <option value="oldest" className="bg-white dark:bg-slate-900">
+                            {lang === 'bn' ? 'পুরোনো আগে' : 'Oldest First'}
+                          </option>
+                        </select>
+                      )}
+                    </label>
+                  )}
+
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'রিসেট' : 'Reset'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {hubTab === 'results' && resultsSummary.played > 0 && (
+                <div className="pt-2.5 border-t border-gray-100 dark:border-slate-800 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-gray-700 dark:text-slate-200">
+                        {lang === 'bn'
+                          ? `মোট ম্যাচ: ${formatNumber(resultsSummary.played, 'bn')}`
+                          : `Played: ${resultsSummary.played}`}
+                      </span>
+                      <span className="text-emerald-700 dark:text-emerald-400">
+                        {lang === 'bn'
+                          ? `জয়: ${formatNumber(resultsSummary.won, 'bn')}`
+                          : `Won: ${resultsSummary.won}`}
+                      </span>
+                      <span className="text-amber-700 dark:text-amber-400">
+                        {lang === 'bn'
+                          ? `ড্র: ${formatNumber(resultsSummary.drawn, 'bn')}`
+                          : `Drawn: ${resultsSummary.drawn}`}
+                      </span>
+                      <span className="text-rose-700 dark:text-rose-400">
+                        {lang === 'bn'
+                          ? `হার: ${formatNumber(resultsSummary.lost, 'bn')}`
+                          : `Lost: ${resultsSummary.lost}`}
+                      </span>
+                    </div>
+                    <span className="text-flag-700 dark:text-emerald-300">
+                      {lang === 'bn'
+                        ? `জয়ের হার: ${formatNumber(resultsSummary.winPct, 'bn')}%`
+                        : `Win Rate: ${resultsSummary.winPct}%`}
+                    </span>
+                  </div>
+                  <div
+                    className="flex h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"
+                    role="img"
+                    aria-label={
+                      lang === 'bn'
+                        ? `জয় ${formatNumber(resultsSummary.won, 'bn')}, ড্র ${formatNumber(resultsSummary.drawn, 'bn')}, হার ${formatNumber(resultsSummary.lost, 'bn')}`
+                        : `Won ${resultsSummary.won}, Drawn ${resultsSummary.drawn}, Lost ${resultsSummary.lost}`
+                    }
+                  >
+                    {resultsSummary.won > 0 && (
+                      <div
+                        className="bg-emerald-500 transition-all duration-300"
+                        style={{ width: `${resultsSummary.winPct}%` }}
+                      />
+                    )}
+                    {resultsSummary.drawn > 0 && (
+                      <div
+                        className="bg-amber-400 transition-all duration-300"
+                        style={{ width: `${resultsSummary.drawPct}%` }}
+                      />
+                    )}
+                    {resultsSummary.lost > 0 && (
+                      <div
+                        className="bg-rose-500 transition-all duration-300"
+                        style={{ width: `${resultsSummary.lossPct}%` }}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -952,21 +1362,36 @@ export default function FixturesPage() {
         {hubTab === 'live' && (
           <section aria-label={lang === 'bn' ? 'লাইভ ম্যাচ হাব' : 'Live Match Hub'} className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs sm:text-sm text-gray-600 dark:text-slate-400">
-                <span className="font-semibold text-gray-900 dark:text-slate-100">
+              <div className="text-xs sm:text-sm text-gray-600 dark:text-slate-400 space-y-0.5 min-w-0">
+                <span className="font-semibold text-gray-900 dark:text-slate-100 block sm:inline">
                   {filteredLiveMatches.length > 0
                     ? lang === 'bn'
                       ? `${formatNumber(filteredLiveMatches.length, 'bn')}টি বাংলাদেশ ম্যাচ এখন লাইভ`
                       : `${filteredLiveMatches.length} Bangladesh ${filteredLiveMatches.length === 1 ? 'match' : 'matches'} live`
-                    : lang === 'bn'
-                      ? 'এই মুহূর্তে কোনো বাংলাদেশ ম্যাচ লাইভ নেই'
-                      : 'No Bangladesh international match is live right now'}
+                    : !liveConfigured
+                      ? lang === 'bn'
+                        ? 'লাইভ স্কোর ফিড এই মুহূর্তে সংযুক্ত নয়'
+                        : 'Live score feed is unavailable right now'
+                      : lang === 'bn'
+                        ? 'এই মুহূর্তে কোনো বাংলাদেশ ম্যাচ লাইভ নেই'
+                        : 'No Bangladesh international match is live right now'}
                 </span>
                 {liveUpdatedAt && (
-                  <span className="ml-2 text-xs text-gray-500 dark:text-slate-400 tabular-nums">
-                    ·{' '}
-                    {lang === 'bn' ? 'আপডেট:' : 'Updated'}{' '}
-                    {formatFixtureDateTime(liveUpdatedAt, lang, tzMode, true)}
+                  <span className="sm:ml-2 text-xs text-gray-500 dark:text-slate-400 tabular-nums block sm:inline">
+                    <span className="hidden sm:inline">· </span>
+                    {formatRelativeUpdateLabel(liveUpdatedAt, nowMs, lang)}
+                    {liveStale
+                      ? lang === 'bn'
+                        ? ' · সর্বশেষ সংরক্ষিত স্কোর'
+                        : ' · Last saved update'
+                      : ''}
+                  </span>
+                )}
+                {!liveUpdatedAt && liveStale && (
+                  <span className="text-xs text-amber-700 dark:text-amber-400 block">
+                    {lang === 'bn'
+                      ? 'ইন্টারনেট ধীর থাকায় এখন স্কোর আপডেট করা যায়নি'
+                      : 'Could not reach live scores right now — please try again shortly'}
                   </span>
                 )}
               </div>
@@ -1069,14 +1494,22 @@ export default function FixturesPage() {
                 <Radio className="w-9 h-9 text-gray-300 dark:text-slate-700 mx-auto" aria-hidden="true" />
                 <div className="max-w-lg mx-auto space-y-1.5">
                   <h2 className="text-lg font-bold text-gray-900 dark:text-white">
-                    {lang === 'bn'
-                      ? 'কোনো বাংলাদেশ ম্যাচ এখন সরাসরি চলছে না'
-                      : 'No live Bangladesh match right now'}
+                    {!liveConfigured
+                      ? lang === 'bn'
+                        ? 'লাইভ স্কোর এখন সংযুক্ত নয়'
+                        : 'Live scores are temporarily paused'
+                      : lang === 'bn'
+                        ? 'কোনো বাংলাদেশ ম্যাচ এখন সরাসরি চলছে না'
+                        : 'No live Bangladesh match right now'}
                   </h2>
                   <p className="text-sm text-gray-600 dark:text-slate-400 leading-relaxed">
-                    {lang === 'bn'
-                      ? 'পরবর্তী ম্যাচ শুরু হওয়ার আগে রিমাইন্ডার সেট করে রাখুন অথবা আপনার ক্যালেন্ডারে (.ics / Google Calendar) যোগ করুন।'
-                      : 'Set a reminder for the next Bangladesh fixture so you never miss the toss, or export upcoming matches straight to your calendar.'}
+                    {!liveConfigured
+                      ? lang === 'bn'
+                        ? 'লাইভ ফিড পুনরায় চালু না হওয়া পর্যন্ত আসন্ন সূচি, রিমাইন্ডার ও সাম্প্রতিক ফলাফল দেখুন।'
+                        : 'Explore upcoming Bangladesh fixtures, reminders, and recent results while the live feed reconnects.'
+                      : lang === 'bn'
+                        ? 'পরবর্তী ম্যাচ শুরু হওয়ার আগে রিমাইন্ডার সেট করে রাখুন অথবা আপনার ক্যালেন্ডারে (.ics / Google Calendar) যোগ করুন।'
+                        : 'Set a reminder for the next Bangladesh fixture so you never miss the toss, or export upcoming matches straight to your calendar.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1117,10 +1550,7 @@ export default function FixturesPage() {
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setTeamFilter('all');
-                  setFormatFilter('all');
-                }}
+                onClick={resetFilters}
                 className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-flag-600 text-white text-xs font-bold cursor-pointer"
               >
                 {lang === 'bn' ? 'সব সিরিজ দেখুন' : 'Show all series'}
@@ -1924,75 +2354,95 @@ export default function FixturesPage() {
         )}
 
         {/* TAB 4: RECENT RESULTS LEDGER */}
-        {hubTab === 'results' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {filteredResults.map((res) => {
-              const outcomeText =
-                res.outcome === 'win'
-                  ? lang === 'bn'
-                    ? 'জয়'
-                    : 'Win'
-                  : res.outcome === 'draw'
+        {hubTab === 'results' &&
+          (filteredResults.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-10 text-center space-y-3">
+              <Trophy
+                className="w-9 h-9 text-gray-300 dark:text-slate-700 mx-auto"
+                aria-hidden="true"
+              />
+              <p className="text-base font-bold text-gray-900 dark:text-slate-100">
+                {lang === 'bn'
+                  ? 'এই ফিল্টারে কোনো ফলাফল পাওয়া যায়নি'
+                  : 'No recent results match your filters'}
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                {lang === 'bn' ? 'ফিল্টার রিসেট করুন' : 'Reset filters'}
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {filteredResults.map((res) => {
+                const outcomeText =
+                  res.outcome === 'win'
                     ? lang === 'bn'
-                      ? 'ড্র'
-                      : 'Draw'
-                    : lang === 'bn'
-                      ? 'পরাজয়'
-                      : 'Loss';
-              const outcomeClass =
-                res.outcome === 'win'
-                  ? 'text-flag-600 dark:text-emerald-400'
-                  : res.outcome === 'draw'
-                    ? 'text-amber-600 dark:text-flag-gold-400'
-                    : 'text-gray-500 dark:text-slate-400';
+                      ? 'জয়'
+                      : 'Win'
+                    : res.outcome === 'draw'
+                      ? lang === 'bn'
+                        ? 'ড্র'
+                        : 'Draw'
+                      : lang === 'bn'
+                        ? 'পরাজয়'
+                        : 'Loss';
+                const outcomeClass =
+                  res.outcome === 'win'
+                    ? 'text-flag-600 dark:text-emerald-400'
+                    : res.outcome === 'draw'
+                      ? 'text-amber-600 dark:text-flag-gold-400'
+                      : 'text-gray-500 dark:text-slate-400';
 
-              return (
-                <article
-                  key={res.id}
-                  className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-gray-500 dark:text-slate-400">
-                        {res.team === 'women'
-                          ? lang === 'bn'
-                            ? 'নারী টাইগ্রেস'
-                            : 'Tigresses'
-                          : lang === 'bn'
-                            ? 'পুরুষ টাইগার্স'
-                            : 'Tigers'}{' '}
-                        · {translateFormat(res.format, lang)}
-                      </span>
-                      <span className={`font-bold ${outcomeClass}`}>{outcomeText}</span>
+                return (
+                  <article
+                    key={res.id}
+                    className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-gray-500 dark:text-slate-400">
+                          {res.team === 'women'
+                            ? lang === 'bn'
+                              ? 'নারী টাইগ্রেস'
+                              : 'Tigresses'
+                            : lang === 'bn'
+                              ? 'পুরুষ টাইগার্স'
+                              : 'Tigers'}{' '}
+                          · {translateFormat(res.format, lang)}
+                        </span>
+                        <span className={`font-bold ${outcomeClass}`}>{outcomeText}</span>
+                      </div>
+
+                      <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-slate-100">
+                        {lang === 'bn' ? res.seriesBn : res.seriesEn}
+                      </h3>
+                      <p className="text-xs font-medium text-gray-600 dark:text-slate-400">
+                        {lang === 'bn' ? res.matchLabelBn : res.matchLabelEn}
+                        {res.venueEn ? ` · ${lang === 'bn' ? res.venueBn : res.venueEn}` : ''}
+                      </p>
+                      <p className="text-sm font-bold text-flag-600 dark:text-emerald-400 pt-1">
+                        {lang === 'bn' ? res.resultBn : res.resultEn}
+                      </p>
+                      {(res.summaryEn || res.summaryBn) && (
+                        <p className="text-xs text-gray-600 dark:text-slate-400 leading-relaxed tabular-nums">
+                          {lang === 'bn' ? res.summaryBn : res.summaryEn}
+                        </p>
+                      )}
                     </div>
 
-                    <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-slate-100">
-                      {lang === 'bn' ? res.seriesBn : res.seriesEn}
-                    </h3>
-                    <p className="text-xs font-medium text-gray-600 dark:text-slate-400">
-                      {lang === 'bn' ? res.matchLabelBn : res.matchLabelEn}
-                      {res.venueEn ? ` · ${lang === 'bn' ? res.venueBn : res.venueEn}` : ''}
-                    </p>
-                    <p className="text-sm font-bold text-flag-600 dark:text-emerald-400 pt-1">
-                      {lang === 'bn' ? res.resultBn : res.resultEn}
-                    </p>
-                    {(res.summaryEn || res.summaryBn) && (
-                      <p className="text-xs text-gray-600 dark:text-slate-400 leading-relaxed tabular-nums">
-                        {lang === 'bn' ? res.summaryBn : res.summaryEn}
+                    {res.dateIso && (
+                      <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums pt-3 border-t border-gray-100 dark:border-slate-800">
+                        {formatFixtureDateTime(`${res.dateIso}T00:00:00Z`, lang, tzMode, false)}
                       </p>
                     )}
-                  </div>
-
-                  {res.dateIso && (
-                    <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums pt-3 border-t border-gray-100 dark:border-slate-800">
-                      {formatFixtureDateTime(`${res.dateIso}T00:00:00Z`, lang, tzMode, false)}
-                    </p>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        )}
+                  </article>
+                );
+              })}
+            </div>
+          ))}
       </div>
 
       {selectedMatchdayCard && (

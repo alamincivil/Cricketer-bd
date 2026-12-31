@@ -31,6 +31,7 @@ import { fetchIpWhitelistPolicy } from '../../services/firestoreData';
 import { getAuditClientContext } from '../../services/clientContext';
 import { logAdminAction } from '../../services/auditLog';
 import { evaluateIpAccess } from '../../utils/ipWhitelist';
+import AdminHeaderQuotaBadge from '../../components/admin/AdminHeaderQuotaBadge';
 
 const NAV_ITEMS = [
   { label: 'Overview', path: '/admin', icon: LayoutDashboard },
@@ -409,7 +410,8 @@ export default function AdminLayout() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <AdminHeaderQuotaBadge canOpenAnalytics={canAccessRoute('/admin/analytics')} />
             <Link
               to="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"

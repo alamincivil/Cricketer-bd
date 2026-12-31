@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Library,
   MessageSquareWarning,
+  RefreshCw,
   Scale,
   Vote,
 } from 'lucide-react';
@@ -28,11 +29,13 @@ function formatRelativeTime(ts: unknown): string {
   if (!ts) return 'Just now';
   try {
     const ms =
-      ts instanceof Date
-        ? ts.getTime()
-        : typeof (ts as { toMillis?: () => number }).toMillis === 'function'
-          ? (ts as { toMillis: () => number }).toMillis()
-          : 0;
+      typeof ts === 'number'
+        ? ts
+        : ts instanceof Date
+          ? ts.getTime()
+          : typeof (ts as { toMillis?: () => number }).toMillis === 'function'
+            ? (ts as { toMillis: () => number }).toMillis()
+            : 0;
     if (!ms) return 'Recently';
     const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
     if (diffSec < 60) return 'Just now';
@@ -84,14 +87,25 @@ export default function AdminLiveAlertsPanel({ alerts }: AdminLiveAlertsPanelPro
                     : 'bg-emerald-500 animate-pulse'
               }`}
             />
-            {error ? 'Sync Issue' : loading ? 'Connecting...' : 'Live'}
+            {error ? 'Sync Issue' : loading ? 'Refreshing...' : 'Synced'}
           </span>
         </div>
-        {lastUpdatedAt && !error && (
-          <span className="text-[11px] text-slate-400 tabular-nums">
-            Updated {new Date(lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-          </span>
-        )}
+        <div className="flex items-center gap-3">
+          {lastUpdatedAt && !error && (
+            <span className="text-[11px] text-slate-400 tabular-nums">
+              Updated {new Date(lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void alerts.refresh()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {error && (

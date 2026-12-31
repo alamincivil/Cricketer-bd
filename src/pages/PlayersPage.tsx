@@ -14,6 +14,11 @@ import {
   ArrowUpDown,
   Crown,
   ArrowRight,
+  Sparkles,
+  LayoutGrid,
+  Table2,
+  Star,
+  History,
 } from 'lucide-react';
 import {
   searchAndFilter,
@@ -36,13 +41,20 @@ import {
   translateRole,
 } from '../i18n/translations';
 import PlayerCard from '../components/PlayerCard';
+import PlayersTableView from '../components/PlayersTableView';
 import SearchBar from '../components/SearchBar';
 import FilterPanel, { FilterState } from '../components/FilterPanel';
 import MobileFilterToggle from '../components/MobileFilterToggle';
+import { useFavoritesContext } from '../contexts/FavoritesContext';
+import { useRecentlyViewed } from '../hooks/useRecentlyViewed';
 import { useTrackEvent } from '../hooks/useTrackEvent';
 import SEOHead from '../components/SEOHead';
 
 type DivisionFilter = 'all' | PlayerDivision;
+type DirectoryViewMode = 'grid' | 'table';
+type CollectionScope = 'all' | 'favorites' | 'recent';
+
+const VIEW_MODE_KEY = 'cricketerbd_players_view_v1';
 
 const PAGE_SIZE = 24;
 const VALID_FORMATS = new Set(['Test', 'ODI', 'T20I', 'Domestic']);
@@ -144,6 +156,8 @@ function getVisiblePageNumbers(currentPage: number, totalPages: number): Array<n
 export default function PlayersPage() {
   const { catalogVersion, milestones } = useData();
   const { lang, t } = useLanguage();
+  const { favoriteIds } = useFavoritesContext();
+  const { recentIds } = useRecentlyViewed();
   const { track } = useTrackEvent();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -154,10 +168,27 @@ export default function PlayersPage() {
   const [filters, setFilters] = useState<FilterState>(initialState.filters);
   const [sortBy, setSortBy] = useState<PlayerSortOption>(initialState.sortBy);
   const [awardsOnly, setAwardsOnly] = useState(initialState.awardsOnly);
+  const [collectionScope, setCollectionScope] = useState<CollectionScope>('all');
+  const [viewMode, setViewMode] = useState<DirectoryViewMode>(() => {
+    try {
+      return window.localStorage.getItem(VIEW_MODE_KEY) === 'table' ? 'table' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
   const [startPage, setStartPage] = useState(initialState.page);
   const [extraPages, setExtraPages] = useState(0);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+
+  const handleViewModeChange = (next: DirectoryViewMode) => {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem(VIEW_MODE_KEY, next);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const controlsRef = useRef<HTMLDivElement>(null);
   const lastSyncedSearchRef = useRef<string>(searchParams.toString());
@@ -274,6 +305,7 @@ export default function PlayersPage() {
     setSearchQuery('');
     setDivision('all');
     setAwardsOnly(false);
+    setCollectionScope('all');
     setFilters(emptyFilters);
     setSortBy('default');
     setStartPage(1);
@@ -293,8 +325,22 @@ export default function PlayersPage() {
 
   const players = useMemo(() => {
     const filtered = searchAndFilter(searchQuery, { ...filters, division, awardsOnly });
-    return sortPlayersDirectory(filtered, sortBy, filters.formats, lang);
-  }, [searchQuery, filters, division, awardsOnly, sortBy, lang, catalogVersion]);
+    const scoped =
+      collectionScope === 'favorites'
+        ? filtered.filter((p) => favoriteIds.includes(p.id))
+        : collectionScope === 'recent'
+          ? (() => {
+              const rank = new Map(recentIds.map((id, idx) => [id, idx]));
+              return filtered
+                .filter((p) => rank.has(p.id))
+                .sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
+            })()
+          : filtered;
+    if (collectionScope === 'recent' && sortBy === 'default') {
+      return scoped;
+    }
+    return sortPlayersDirectory(scoped, sortBy, filters.formats, lang);
+  }, [searchQuery, filters, division, awardsOnly, collectionScope, favoriteIds, recentIds, sortBy, lang, catalogVersion]);
 
   const totalPlayers = players.length;
   const totalPages = Math.max(1, Math.ceil(totalPlayers / PAGE_SIZE));
@@ -396,7 +442,10 @@ export default function PlayersPage() {
     (awardsOnly ? 1 : 0);
 
   const hasAnyActiveControl =
-    activeFilterCount > 0 || searchQuery.trim().length > 0 || sortBy !== 'default';
+    activeFilterCount > 0 ||
+    collectionScope !== 'all' ||
+    searchQuery.trim().length > 0 ||
+    sortBy !== 'default';
 
   const playersCountRef = useRef(players.length);
   playersCountRef.current = players.length;
@@ -414,7 +463,7 @@ export default function PlayersPage() {
       if (lastTrackedQueryRef.current === normalized) return;
       lastTrackedQueryRef.current = normalized;
       track('search', { query: trimmed, resultCount: playersCountRef.current });
-    }, 650);
+    }, 2500);
 
     return () => window.clearTimeout(timer);
   }, [searchQuery, track]);
@@ -594,6 +643,126 @@ export default function PlayersPage() {
           </Link>
         </div>
 
+        {/* One-Tap Quick Discovery Presets */}
+        <div className="mb-5 flex items-center gap-2 overflow-x-auto pb-1">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-widest text-gray-400 dark:text-slate-500 whitespace-nowrap shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-flag-gold-500" aria-hidden="true" />
+            {lang === 'bn' ? 'দ্রুত বাছাই:' : 'Quick Views:'}
+          </span>
+          {[
+            {
+              id: 'run-machines',
+              label: lang === 'bn' ? 'রান মেশিন' : 'Run Machines',
+              apply: () => {
+                const nextFilters: FilterState = { formats: [], roles: ['Batsman'], eras: [] };
+                setSearchQuery('');
+                setDivision('all');
+                setAwardsOnly(false);
+                setFilters(nextFilters);
+                setSortBy('runs');
+                setStartPage(1);
+                setExtraPages(0);
+                syncUrl({ q: '', division: 'all', filters: nextFilters, sortBy: 'runs', awardsOnly: false, page: 1 }, true);
+              },
+              active: division === 'all' && sortBy === 'runs' && filters.roles.includes('Batsman') && !awardsOnly,
+            },
+            {
+              id: 'strike-bowlers',
+              label: lang === 'bn' ? 'উইকেটশিকারি' : 'Strike Bowlers',
+              apply: () => {
+                const nextFilters: FilterState = { formats: [], roles: ['Bowler'], eras: [] };
+                setSearchQuery('');
+                setDivision('all');
+                setAwardsOnly(false);
+                setFilters(nextFilters);
+                setSortBy('wickets');
+                setStartPage(1);
+                setExtraPages(0);
+                syncUrl({ q: '', division: 'all', filters: nextFilters, sortBy: 'wickets', awardsOnly: false, page: 1 }, true);
+              },
+              active: division === 'all' && sortBy === 'wickets' && filters.roles.includes('Bowler') && !awardsOnly,
+            },
+            {
+              id: 'active-stars',
+              label: lang === 'bn' ? '২০২০+ তারকা' : '2020s Stars',
+              apply: () => {
+                const nextFilters: FilterState = { formats: [], roles: [], eras: ['2020s'] };
+                setSearchQuery('');
+                setDivision('all');
+                setAwardsOnly(false);
+                setFilters(nextFilters);
+                setSortBy('matches');
+                setStartPage(1);
+                setExtraPages(0);
+                syncUrl({ q: '', division: 'all', filters: nextFilters, sortBy: 'matches', awardsOnly: false, page: 1 }, true);
+              },
+              active: filters.eras.length === 1 && filters.eras[0] === '2020s' && !awardsOnly,
+            },
+            {
+              id: 'test-legends',
+              label: lang === 'bn' ? 'টেস্ট কিংবদন্তি' : 'Test Legends',
+              apply: () => {
+                const nextFilters: FilterState = { formats: ['Test'], roles: [], eras: [] };
+                setSearchQuery('');
+                setDivision('men');
+                setAwardsOnly(false);
+                setFilters(nextFilters);
+                setSortBy('runs');
+                setStartPage(1);
+                setExtraPages(0);
+                syncUrl({ q: '', division: 'men', filters: nextFilters, sortBy: 'runs', awardsOnly: false, page: 1 }, true);
+              },
+              active: division === 'men' && filters.formats.length === 1 && filters.formats[0] === 'Test',
+            },
+            {
+              id: 'tigresses-stars',
+              label: lang === 'bn' ? 'বাঘিনী শীর্ষ' : 'Top Tigresses',
+              apply: () => {
+                const nextFilters: FilterState = { formats: [], roles: [], eras: [] };
+                setSearchQuery('');
+                setDivision('women');
+                setAwardsOnly(false);
+                setFilters(nextFilters);
+                setSortBy('matches');
+                setStartPage(1);
+                setExtraPages(0);
+                syncUrl({ q: '', division: 'women', filters: nextFilters, sortBy: 'matches', awardsOnly: false, page: 1 }, true);
+              },
+              active: division === 'women' && sortBy === 'matches' && filters.formats.length === 0,
+            },
+            {
+              id: 'awarded-icons',
+              label: lang === 'bn' ? 'পুরস্কারপ্রাপ্ত' : 'Award Winners',
+              apply: () => {
+                const nextFilters: FilterState = { formats: [], roles: [], eras: [] };
+                setSearchQuery('');
+                setDivision('all');
+                setAwardsOnly(true);
+                setFilters(nextFilters);
+                setSortBy('matches');
+                setStartPage(1);
+                setExtraPages(0);
+                syncUrl({ q: '', division: 'all', filters: nextFilters, sortBy: 'matches', awardsOnly: true, page: 1 }, true);
+              },
+              active: awardsOnly && division === 'all',
+            },
+          ].map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              aria-pressed={preset.active}
+              onClick={preset.apply}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors min-h-[34px] ${
+                preset.active
+                  ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-800 hover:border-flag-400 dark:hover:border-emerald-500'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
         {/* Search + Result Range + Shareable Link + Clear */}
         <div className="mb-5">
           <div className="flex flex-col sm:flex-row gap-3.5 items-stretch sm:items-center justify-between">
@@ -690,22 +859,104 @@ export default function PlayersPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-pressed={awardsOnly}
-            onClick={handleAwardsToggle}
-            className={`self-start xl:self-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              awardsOnly
-                ? 'bg-flag-gold-400 text-gray-900 shadow-sm'
-                : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border border-gray-200 dark:border-slate-700 hover:border-flag-gold-400 dark:hover:border-amber-400 hover:text-gray-900 dark:hover:text-white'
-            }`}
-          >
-            <Award className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{t.playersPage.awardWinners}</span>
-            <span className="font-mono tabular-nums opacity-75">
-              {formatNumber(awardWinnerCount, lang)}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
+            {/* Personal Saved & Recently Viewed Quick Scope */}
+            {favoriteIds.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={collectionScope === 'favorites'}
+                onClick={() => {
+                  setCollectionScope((prev) => (prev === 'favorites' ? 'all' : 'favorites'));
+                  setStartPage(1);
+                  setExtraPages(0);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                  collectionScope === 'favorites'
+                    ? 'bg-amber-400 text-gray-950 border-amber-400 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-amber-400'
+                }`}
+              >
+                <Star className={`w-3.5 h-3.5 ${collectionScope === 'favorites' ? 'fill-current' : ''}`} aria-hidden="true" />
+                <span>{lang === 'bn' ? 'প্রিয়' : 'Saved'}</span>
+                <span className="font-mono tabular-nums opacity-75">
+                  {formatNumber(favoriteIds.length, lang)}
+                </span>
+              </button>
+            )}
+
+            {recentIds.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={collectionScope === 'recent'}
+                onClick={() => {
+                  setCollectionScope((prev) => (prev === 'recent' ? 'all' : 'recent'));
+                  setStartPage(1);
+                  setExtraPages(0);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                  collectionScope === 'recent'
+                    ? 'bg-flag-600 text-white border-flag-600 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{lang === 'bn' ? 'সাম্প্রতিক' : 'Recent'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-pressed={awardsOnly}
+              onClick={handleAwardsToggle}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                awardsOnly
+                  ? 'bg-flag-gold-400 text-gray-900 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border border-gray-200 dark:border-slate-700 hover:border-flag-gold-400 dark:hover:border-amber-400 hover:text-gray-900 dark:hover:text-white'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.playersPage.awardWinners}</span>
+              <span className="font-mono tabular-nums opacity-75">
+                {formatNumber(awardWinnerCount, lang)}
+              </span>
+            </button>
+
+            {/* Grid vs Table View Toggle */}
+            <div
+              role="group"
+              aria-label={lang === 'bn' ? 'ভিউ ধরন' : 'View mode'}
+              className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700"
+            >
+              <button
+                type="button"
+                onClick={() => handleViewModeChange('grid')}
+                aria-pressed={viewMode === 'grid'}
+                aria-label={lang === 'bn' ? 'গ্রিড ভিউ' : 'Grid view'}
+                title={lang === 'bn' ? 'গ্রিড' : 'Grid'}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-flag-500 text-white shadow-xs'
+                    : 'text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleViewModeChange('table')}
+                aria-pressed={viewMode === 'table'}
+                aria-label={lang === 'bn' ? 'টেবিল ভিউ' : 'Table view'}
+                title={lang === 'bn' ? 'টেবিল' : 'Table'}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-flag-500 text-white shadow-xs'
+                    : 'text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                <Table2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Removable Active Filters Summary Strip (helpful when landing on shared filter URLs) */}
@@ -736,16 +987,25 @@ export default function PlayersPage() {
           <div className="flex-grow min-w-0">
             {visiblePlayers.length > 0 ? (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-                  {visiblePlayers.map((player) => (
-                    <PlayerCard
-                      key={player.id}
-                      player={player}
-                      highlightSort={sortBy}
-                      scopedFormats={filters.formats}
-                    />
-                  ))}
-                </div>
+                {viewMode === 'table' ? (
+                  <PlayersTableView
+                    players={visiblePlayers}
+                    sortBy={sortBy}
+                    onSortChange={handleSortChange}
+                    scopedFormats={filters.formats}
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+                    {visiblePlayers.map((player) => (
+                      <PlayerCard
+                        key={player.id}
+                        player={player}
+                        highlightSort={sortBy}
+                        scopedFormats={filters.formats}
+                      />
+                    ))}
+                  </div>
+                )}
 
                 {/* Pagination & Load More Controls */}
                 {totalPlayers > PAGE_SIZE && (

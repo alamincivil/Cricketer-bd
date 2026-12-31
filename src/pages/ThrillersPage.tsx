@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Check,
+  Clock,
   Flame,
   ImageDown,
+  LayoutGrid,
   MapPin,
   ScrollText,
+  Search,
   ThumbsUp,
   Vote,
+  X,
   Zap,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
@@ -34,6 +38,25 @@ import { ThrillerCardPayload } from '../utils/statCardCanvas';
 
 type CategoryFilter = 'all' | ThrillerCategory;
 type FormatFilter = 'All' | 'Test' | 'ODI' | 'T20I' | 'Women';
+type DecadeFilter = 'all' | '2000s' | '2010s' | '2020s';
+type ThrillerSort = 'drama' | 'votes' | 'newest' | 'oldest';
+type ThrillerView = 'cards' | 'timeline';
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function normalizeDigits(str: string): string {
+  return str.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+}
+
+function extractYear(label: string): number {
+  const m = normalizeDigits(label).match(/\d{4}/);
+  return m ? Number(m[0]) : 0;
+}
+
+const VALID_CATS: CategoryFilter[] = ['all', 'hat-tricks', 'final-over-wins', 'dramatic-defenses'];
+const VALID_FMTS: FormatFilter[] = ['All', 'Test', 'ODI', 'T20I', 'Women'];
+const VALID_DECADES: DecadeFilter[] = ['all', '2000s', '2010s', '2020s'];
+const VALID_SORTS: ThrillerSort[] = ['drama', 'votes', 'newest', 'oldest'];
+const VALID_VIEWS: ThrillerView[] = ['cards', 'timeline'];
 
 const CATEGORY_TABS: Array<{ id: CategoryFilter; en: string; bn: string }> = [
   { id: 'all', en: 'All Moments', bn: 'সব মুহূর্ত' },
@@ -78,9 +101,69 @@ function getCategoryLabel(category: ThrillerCategory, lang: 'en' | 'bn'): string
 export default function ThrillersPage() {
   const { players } = useData();
   const { lang } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [formatFilter, setFormatFilter] = useState<FormatFilter>('All');
+  const rawCat = searchParams.get('category') as CategoryFilter | null;
+  const rawFmt = searchParams.get('format') as FormatFilter | null;
+  const rawDecade = searchParams.get('decade') as DecadeFilter | null;
+  const rawSort = searchParams.get('sort') as ThrillerSort | null;
+  const rawView = searchParams.get('view') as ThrillerView | null;
+
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
+    rawCat && VALID_CATS.includes(rawCat) ? rawCat : 'all'
+  );
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>(
+    rawFmt && VALID_FMTS.includes(rawFmt) ? rawFmt : 'All'
+  );
+  const [decadeFilter, setDecadeFilter] = useState<DecadeFilter>(
+    rawDecade && VALID_DECADES.includes(rawDecade) ? rawDecade : 'all'
+  );
+  const [sortBy, setSortBy] = useState<ThrillerSort>(
+    rawSort && VALID_SORTS.includes(rawSort) ? rawSort : 'drama'
+  );
+  const [viewMode, setViewMode] = useState<ThrillerView>(
+    rawView && VALID_VIEWS.includes(rawView) ? rawView : 'cards'
+  );
+  const [scorecardOnly, setScorecardOnly] = useState<boolean>(
+    searchParams.get('scorecard') === '1'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const updateFilterParams = (updates: {
+    category?: CategoryFilter;
+    format?: FormatFilter;
+    decade?: DecadeFilter;
+    sort?: ThrillerSort;
+    view?: ThrillerView;
+    scorecard?: boolean;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.category !== undefined) {
+      if (updates.category === 'all') next.delete('category');
+      else next.set('category', updates.category);
+    }
+    if (updates.format !== undefined) {
+      if (updates.format === 'All') next.delete('format');
+      else next.set('format', updates.format);
+    }
+    if (updates.decade !== undefined) {
+      if (updates.decade === 'all') next.delete('decade');
+      else next.set('decade', updates.decade);
+    }
+    if (updates.sort !== undefined) {
+      if (updates.sort === 'drama') next.delete('sort');
+      else next.set('sort', updates.sort);
+    }
+    if (updates.view !== undefined) {
+      if (updates.view === 'cards') next.delete('view');
+      else next.set('view', updates.view);
+    }
+    if (updates.scorecard !== undefined) {
+      if (!updates.scorecard) next.delete('scorecard');
+      else next.set('scorecard', '1');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [votesById, setVotesById] = useState<Record<string, number>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
@@ -149,15 +232,80 @@ export default function ThrillersPage() {
   );
 
   const filteredEntries = useMemo(() => {
-    return THRILLER_VAULT.filter((entry) => {
+    const q = normalizeDigits(searchQuery.trim()).toLowerCase();
+    const list = THRILLER_VAULT.filter((entry) => {
       if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false;
-      if (formatFilter === 'All') return true;
       if (formatFilter === 'Women') {
-        return entry.format === 'W-ODI' || entry.format === 'W-T20I';
+        if (entry.format !== 'W-ODI' && entry.format !== 'W-T20I') return false;
+      } else if (formatFilter !== 'All' && entry.format !== formatFilter) {
+        return false;
       }
-      return entry.format === formatFilter;
-    }).sort((a, b) => b.dramaScore - a.dramaScore);
-  }, [categoryFilter, formatFilter]);
+      const yr = extractYear(entry.yearEn);
+      if (decadeFilter === '2000s' && yr >= 2010) return false;
+      if (decadeFilter === '2010s' && (yr < 2010 || yr >= 2020)) return false;
+      if (decadeFilter === '2020s' && yr < 2020) return false;
+      if (scorecardOnly && !entry.matchId) return false;
+      if (q) {
+        const hay = normalizeDigits(
+          [
+            entry.titleEn,
+            entry.titleBn,
+            entry.heroNameEn,
+            entry.heroNameBn,
+            entry.opponentEn,
+            entry.opponentBn,
+            entry.venueEn,
+            entry.venueBn,
+            entry.yearEn,
+            entry.yearBn,
+            entry.format,
+            entry.badgeFigureEn,
+            entry.badgeFigureBn,
+          ].join(' ')
+        ).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return list.sort((a, b) => {
+      if (sortBy === 'votes') return (votesById[b.id] ?? 0) - (votesById[a.id] ?? 0) || b.dramaScore - a.dramaScore;
+      if (sortBy === 'newest') return extractYear(b.yearEn) - extractYear(a.yearEn) || b.dramaScore - a.dramaScore;
+      if (sortBy === 'oldest') return extractYear(a.yearEn) - extractYear(b.yearEn) || b.dramaScore - a.dramaScore;
+      return b.dramaScore - a.dramaScore;
+    });
+  }, [categoryFilter, formatFilter, decadeFilter, scorecardOnly, searchQuery, sortBy, votesById]);
+
+  const timelineEntries = useMemo(() => {
+    return [...filteredEntries].sort((a, b) => {
+      const diff = extractYear(a.yearEn) - extractYear(b.yearEn);
+      return sortBy === 'newest' ? -diff : diff;
+    });
+  }, [filteredEntries, sortBy]);
+
+  const hasThrillerFilters =
+    categoryFilter !== 'all' ||
+    formatFilter !== 'All' ||
+    decadeFilter !== 'all' ||
+    scorecardOnly ||
+    sortBy !== 'drama' ||
+    searchQuery.trim() !== '';
+
+  const resetThrillerFilters = () => {
+    setCategoryFilter('all');
+    setFormatFilter('All');
+    setDecadeFilter('all');
+    setScorecardOnly(false);
+    setSortBy('drama');
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('category');
+    next.delete('format');
+    next.delete('decade');
+    next.delete('sort');
+    next.delete('scorecard');
+    setSearchParams(next, { replace: true });
+  };
 
   const handleVote = async (entry: ThrillerEntry) => {
     const isHatTrick = entry.pollGroup === 'hat-trick';
@@ -440,63 +588,203 @@ export default function ThrillersPage() {
 
         {/* Filter Bar */}
         <section className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-200 dark:border-slate-800 pb-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {CATEGORY_TABS.map((tab) => {
-                const active = categoryFilter === tab.id;
-                return (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 space-y-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {CATEGORY_TABS.map((tab) => {
+                  const active = categoryFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setCategoryFilter(tab.id);
+                        updateFilterParams({ category: tab.id });
+                      }}
+                      aria-pressed={active}
+                      className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                        active
+                          ? 'bg-flag-600 text-white border-flag-600 shadow-xs'
+                          : 'bg-stone-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
+                      }`}
+                    >
+                      {lang === 'bn' ? tab.bn : tab.en}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full lg:w-72 shrink-0">
+                <Search
+                  className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    lang === 'bn'
+                      ? 'নায়ক, প্রতিপক্ষ, ভেন্যু বা সাল...'
+                      : 'Search hero, opponent, venue, or year...'
+                  }
+                  className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-gray-900 dark:text-slate-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500"
+                />
+                {searchQuery && (
                   <button
-                    key={tab.id}
                     type="button"
-                    onClick={() => setCategoryFilter(tab.id)}
-                    aria-pressed={active}
-                    className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
-                      active
-                        ? 'bg-flag-600 text-white border-flag-600 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-800 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
-                    }`}
+                    onClick={() => setSearchQuery('')}
+                    aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
                   >
-                    {lang === 'bn' ? tab.bn : tab.en}
+                    <X className="w-4 h-4" />
                   </button>
-                );
-              })}
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {FORMAT_FILTERS.map((fmt) => {
-                const active = formatFilter === fmt.id;
-                return (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {FORMAT_FILTERS.map((fmt) => {
+                  const active = formatFilter === fmt.id;
+                  return (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      onClick={() => {
+                        setFormatFilter(fmt.id);
+                        updateFilterParams({ format: fmt.id });
+                      }}
+                      aria-pressed={active}
+                      className={`px-3 py-1.5 min-h-[32px] rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                        active
+                          ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
+                          : 'bg-stone-50 dark:bg-slate-800 text-gray-600 dark:text-slate-400 border-stone-200 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      {lang === 'bn' ? fmt.bn : fmt.en}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  aria-pressed={scorecardOnly}
+                  onClick={() => {
+                    const next = !scorecardOnly;
+                    setScorecardOnly(next);
+                    updateFilterParams({ scorecard: next });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[32px] rounded-lg text-xs font-bold border whitespace-nowrap cursor-pointer transition-colors ${
+                    scorecardOnly
+                      ? 'bg-flag-600 text-white border-flag-600'
+                      : 'bg-stone-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                  }`}
+                >
+                  <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'স্কোরকার্ড সহ' : 'With Scorecard'}</span>
+                </button>
+
+                <select
+                  aria-label={lang === 'bn' ? 'মুহূর্ত সাজান' : 'Sort thrillers'}
+                  value={sortBy}
+                  onChange={(e) => {
+                    const val = e.target.value as ThrillerSort;
+                    setSortBy(val);
+                    updateFilterParams({ sort: val });
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-gray-800 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-flag-500"
+                >
+                  <option value="drama">{lang === 'bn' ? 'ড্রামা মিটার' : 'Drama Meter'}</option>
+                  <option value="votes">{lang === 'bn' ? 'সর্বাধিক ভোট' : 'Most Voted'}</option>
+                  <option value="newest">{lang === 'bn' ? 'নতুন → পুরাতন' : 'Newest First'}</option>
+                  <option value="oldest">{lang === 'bn' ? 'পুরাতন → নতুন' : 'Oldest First'}</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', en: 'All Eras', bn: 'সব যুগ' },
+                    { id: '2000s', en: '2000s', bn: '২০০০ দশক' },
+                    { id: '2010s', en: '2010s', bn: '২০১০ দশক' },
+                    { id: '2020s', en: '2020s', bn: '২০২০ দশক' },
+                  ] as const
+                ).map((d) => (
                   <button
-                    key={fmt.id}
+                    key={d.id}
                     type="button"
-                    onClick={() => setFormatFilter(fmt.id)}
-                    aria-pressed={active}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
-                      active
-                        ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
-                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-400 border-stone-200 dark:border-slate-800 hover:border-gray-400 dark:hover:border-slate-600'
+                    aria-pressed={decadeFilter === d.id}
+                    onClick={() => {
+                      setDecadeFilter(d.id);
+                      updateFilterParams({ decade: d.id });
+                    }}
+                    className={`px-2.5 py-1.5 min-h-[32px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                      decadeFilter === d.id
+                        ? 'bg-flag-600 text-white border-flag-600'
+                        : 'bg-stone-50 dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-flag-500/50'
                     }`}
                   >
-                    {lang === 'bn' ? fmt.bn : fmt.en}
+                    {lang === 'bn' ? d.bn : d.en}
                   </button>
-                );
-              })}
+                ))}
+              </div>
+
+              <div
+                className="inline-flex items-center p-1 bg-stone-100 dark:bg-slate-800 rounded-xl"
+                role="group"
+                aria-label={lang === 'bn' ? 'প্রদর্শনের ধরন' : 'View mode'}
+              >
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'cards'}
+                  onClick={() => {
+                    setViewMode('cards');
+                    updateFilterParams({ view: 'cards' });
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                    viewMode === 'cards'
+                      ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-xs'
+                      : 'text-gray-600 dark:text-slate-300'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'কার্ড' : 'Cards'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'timeline'}
+                  onClick={() => {
+                    setViewMode('timeline');
+                    updateFilterParams({ view: 'timeline' });
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                    viewMode === 'timeline'
+                      ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-xs'
+                      : 'text-gray-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'টাইমলাইন' : 'Timeline'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-slate-400">
             <span>
               {lang === 'bn'
-                ? `ড্রামা মিটার অনুযায়ী সাজানো — ${formatNumber(filteredEntries.length, lang)}টি মুহূর্ত`
-                : `Ranked by Drama Meter — ${filteredEntries.length} iconic moments`}
+                ? `${formatNumber(filteredEntries.length, lang)}টি আইকনিক মুহূর্ত দেখানো হচ্ছে`
+                : `Showing ${filteredEntries.length} iconic moments`}
             </span>
-            {(categoryFilter !== 'all' || formatFilter !== 'All') && (
+            {hasThrillerFilters && (
               <button
                 type="button"
-                onClick={() => {
-                  setCategoryFilter('all');
-                  setFormatFilter('All');
-                }}
+                onClick={resetThrillerFilters}
                 className="text-flag-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
               >
                 {lang === 'bn' ? 'ফিল্টার রিসেট করুন' : 'Reset filters'}
@@ -505,16 +793,148 @@ export default function ThrillersPage() {
           </div>
         </section>
 
-        {/* Vault Cards */}
+        {/* Vault Cards or Chronological Drama Timeline */}
         {filteredEntries.length === 0 ? (
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-stone-200 dark:border-slate-800 p-12 text-center">
             <Flame className="w-8 h-8 mx-auto text-gray-400 dark:text-slate-600 mb-3" aria-hidden="true" />
             <p className="text-base font-bold text-gray-900 dark:text-white">
               {lang === 'bn'
                 ? 'এই ফিল্টারে কোনো মুহূর্ত পাওয়া যায়নি।'
-                : 'No thrillers match your selected filters.'}
+                : 'No thrillers match your current filters or search.'}
             </p>
+            <button
+              type="button"
+              onClick={resetThrillerFilters}
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-flag-600 text-white text-xs font-bold cursor-pointer hover:bg-flag-700"
+            >
+              {lang === 'bn' ? 'সবগুলো দেখুন' : 'Reset Filters'}
+            </button>
           </div>
+        ) : viewMode === 'timeline' ? (
+          <section className="relative pl-6 sm:pl-10 space-y-4 before:content-[''] before:absolute before:left-[9px] sm:before:left-[13px] before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-flag-red-600 before:via-amber-500 before:to-emerald-600">
+            {timelineEntries.map((entry) => {
+              const isHatTrick = entry.pollGroup === 'hat-trick';
+              const heroObj = entry.heroPlayerId ? playersById.get(entry.heroPlayerId) : undefined;
+              const votes = votesById[entry.id] ?? 0;
+              const lockedId = isHatTrick ? votedHatTrickId : votedThrillerId;
+              const isVoted = lockedId === entry.id;
+              const isVoteDisabled = Boolean(lockedId) || votingId === entry.id;
+
+              return (
+                <article
+                  key={entry.id}
+                  id={`ttl-${entry.id}`}
+                  className="relative bg-white dark:bg-slate-900 rounded-2xl border border-stone-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs"
+                >
+                  <span
+                    className={`absolute -left-6 sm:-left-10 top-6 w-5 h-5 sm:w-6 sm:h-6 rounded-full ring-4 ring-stone-50 dark:ring-slate-950 flex items-center justify-center ${
+                      isHatTrick ? 'bg-flag-red-600' : 'bg-amber-500'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                  </span>
+
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-black uppercase tracking-wider tabular-nums">
+                        <span className={isHatTrick ? 'text-flag-red-600 dark:text-rose-400' : 'text-amber-700 dark:text-flag-gold-400'}>
+                          {lang === 'bn' ? entry.yearBn : entry.yearEn}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-gray-500 dark:text-slate-400">{entry.format}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-gray-600 dark:text-slate-300">{lang === 'bn' ? entry.opponentBn : entry.opponentEn}</span>
+                      </div>
+
+                      <h3 className="text-lg font-black text-gray-900 dark:text-white leading-snug">
+                        {lang === 'bn' ? entry.titleBn : entry.titleEn}
+                      </h3>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {entry.sequence.map((tok, i) => (
+                          <span
+                            key={`${entry.id}-tb-${i}`}
+                            className={`inline-flex items-center justify-center min-w-[28px] h-7 px-1.5 rounded-lg border text-[11px] font-black tabular-nums ${getTokenStyle(tok.kind)}`}
+                          >
+                            {tok.label}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        {entry.heroPlayerId ? (
+                          <Link
+                            to={`/players/${entry.heroPlayerId}`}
+                            className="inline-flex items-center gap-1.5 font-bold text-gray-900 dark:text-white hover:text-flag-600 dark:hover:text-emerald-400"
+                          >
+                            <PlayerAvatar name={entry.heroNameEn} imageUrl={heroObj?.imageUrl} size="sm" />
+                            <span>{lang === 'bn' ? entry.heroNameBn : entry.heroNameEn}</span>
+                          </Link>
+                        ) : (
+                          <span className="font-bold text-gray-900 dark:text-white">
+                            {lang === 'bn' ? entry.heroNameBn : entry.heroNameEn}
+                          </span>
+                        )}
+                        <span className="text-gray-500 dark:text-slate-400 inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                          {lang === 'bn' ? entry.venueBn : entry.venueEn}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                      <div className="text-right">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-gray-400 block">
+                          {lang === 'bn' ? 'ড্রামা' : 'DRAMA'}
+                        </span>
+                        <span className="text-2xl font-black tabular-nums text-flag-red-600 dark:text-rose-400 leading-none">
+                          {formatNumber(entry.dramaScore, lang)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isVoteDisabled}
+                          onClick={() => void handleVote(entry)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:cursor-default tabular-nums ${
+                            isVoted
+                              ? 'bg-flag-600 text-white'
+                              : lockedId
+                                ? 'bg-stone-100 dark:bg-slate-800 text-gray-500'
+                                : isHatTrick
+                                  ? 'bg-flag-red-600 hover:bg-flag-red-700 text-white'
+                                  : 'bg-flag-600 hover:bg-flag-700 text-white'
+                          }`}
+                        >
+                          {isVoted ? <Check className="w-3 h-3" /> : <ThumbsUp className="w-3 h-3" />}
+                          <span>{formatNumber(votes, lang)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openMomentCard(entry)}
+                          aria-label={lang === 'bn' ? 'মুহূর্ত PNG কার্ড' : 'Moment Card'}
+                          className="p-1.5 rounded-lg bg-stone-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 cursor-pointer"
+                        >
+                          <ImageDown className="w-3.5 h-3.5" />
+                        </button>
+                        {entry.matchId && (
+                          <Link
+                            to={`/matches/${entry.matchId}`}
+                            aria-label={lang === 'bn' ? 'স্কোরকার্ড' : 'Scorecard'}
+                            className="p-1.5 rounded-lg border border-stone-200 dark:border-slate-700 text-gray-700 dark:text-slate-200"
+                          >
+                            <ScrollText className="w-3.5 h-3.5" />
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
         ) : (
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {filteredEntries.map((entry) => {

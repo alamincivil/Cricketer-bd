@@ -1,17 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
+  ArrowUpDown,
   Award,
   Check,
+  Clock,
   Crown,
   ImageDown,
+  LayoutGrid,
   ScrollText,
+  Search,
   Sparkles,
   Star,
   ThumbsUp,
   Trophy,
   Vote,
+  X,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -28,16 +33,37 @@ import {
   getSavedLocalTigressVote,
   saveLocalTigressVote,
 } from '../services/tigressVotes';
-import { formatNumber } from '../i18n/translations';
+import {
+  formatNumber,
+  getLocalizedPlayerName,
+  translateDistrict,
+} from '../i18n/translations';
+import { normalizeBnDigits } from '../services/recordsBookmarks';
 import PlayerAvatar from '../components/PlayerAvatar';
 import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
 import TigressesSquadExplorer from '../components/TigressesSquadExplorer';
 import { TigressCardPayload } from '../utils/statCardCanvas';
 
+type TimelineTier = 'all' | 'trophy' | 'landmark' | 'record';
+type TimelineDecade = 'all' | '2007-2015' | '2016-2019' | '2020+';
+type TimelineSort = 'oldest' | 'newest';
+type TimelineView = 'cards' | 'timeline';
+
+const VALID_TIERS: TimelineTier[] = ['all', 'trophy', 'landmark', 'record'];
+const VALID_DECADES: TimelineDecade[] = ['all', '2007-2015', '2016-2019', '2020+'];
+const VALID_SORTS: TimelineSort[] = ['oldest', 'newest'];
+const VALID_VIEWS: TimelineView[] = ['cards', 'timeline'];
+
+function extractEventYear(yearStr: string): number {
+  const m = normalizeBnDigits(yearStr).match(/\d{4}/);
+  return m ? Number(m[0]) : 0;
+}
+
 export default function TigressesPage() {
   const { players } = useData();
   const { lang } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [votesById, setVotesById] = useState<Record<string, number>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
@@ -50,6 +76,118 @@ export default function TigressesPage() {
   );
 
   const [cardPayload, setCardPayload] = useState<TigressCardPayload | null>(null);
+
+  const rawTier = searchParams.get('tier') as TimelineTier | null;
+  const rawDecade = searchParams.get('tDecade') as TimelineDecade | null;
+  const rawSort = searchParams.get('tSort') as TimelineSort | null;
+  const rawView = searchParams.get('tView') as TimelineView | null;
+
+  const [timelineFilter, setTimelineFilter] = useState<TimelineTier>(
+    rawTier && VALID_TIERS.includes(rawTier) ? rawTier : 'all'
+  );
+  const [timelineDecade, setTimelineDecade] = useState<TimelineDecade>(
+    rawDecade && VALID_DECADES.includes(rawDecade) ? rawDecade : 'all'
+  );
+  const [timelineSort, setTimelineSort] = useState<TimelineSort>(
+    rawSort && VALID_SORTS.includes(rawSort) ? rawSort : 'oldest'
+  );
+  const [timelineView, setTimelineView] = useState<TimelineView>(
+    rawView && VALID_VIEWS.includes(rawView) ? rawView : 'cards'
+  );
+  const [timelineQuery, setTimelineQuery] = useState('');
+
+  const updateTimelineParams = (updates: {
+    tier?: TimelineTier;
+    tDecade?: TimelineDecade;
+    tSort?: TimelineSort;
+    tView?: TimelineView;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.tier !== undefined) {
+      if (updates.tier === 'all') next.delete('tier');
+      else next.set('tier', updates.tier);
+    }
+    if (updates.tDecade !== undefined) {
+      if (updates.tDecade === 'all') next.delete('tDecade');
+      else next.set('tDecade', updates.tDecade);
+    }
+    if (updates.tSort !== undefined) {
+      if (updates.tSort === 'oldest') next.delete('tSort');
+      else next.set('tSort', updates.tSort);
+    }
+    if (updates.tView !== undefined) {
+      if (updates.tView === 'cards') next.delete('tView');
+      else next.set('tView', updates.tView);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const visibleTimeline = useMemo(() => {
+    const q = normalizeBnDigits(timelineQuery.trim()).toLowerCase();
+    const filtered = TIGRESS_TIMELINE.filter((ev) => {
+      if (timelineFilter !== 'all' && ev.tier !== timelineFilter) return false;
+      const year = extractEventYear(ev.yearEn);
+      if (timelineDecade === '2007-2015' && (year < 2007 || year > 2015)) return false;
+      if (timelineDecade === '2016-2019' && (year < 2016 || year > 2019)) return false;
+      if (timelineDecade === '2020+' && year < 2020) return false;
+      if (q) {
+        const hay = normalizeBnDigits(
+          [
+            ev.yearEn,
+            ev.yearBn,
+            ev.eraTagEn,
+            ev.eraTagBn,
+            ev.titleEn,
+            ev.titleBn,
+            ev.summaryEn,
+            ev.summaryBn,
+            ev.highlightEn,
+            ev.highlightBn,
+          ].join(' ')
+        ).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      const ya = extractEventYear(a.yearEn);
+      const yb = extractEventYear(b.yearEn);
+      return timelineSort === 'newest' ? yb - ya : ya - yb;
+    });
+  }, [timelineFilter, timelineDecade, timelineSort, timelineQuery]);
+
+  const timelineYears = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ year: number; yearBn: string; anchorId: string }> = [];
+    for (const ev of visibleTimeline) {
+      const yr = extractEventYear(ev.yearEn);
+      const key = String(yr);
+      if (yr > 0 && !seen.has(key)) {
+        seen.add(key);
+        list.push({ year: yr, yearBn: ev.yearBn, anchorId: `tigress-ev-${ev.id}` });
+      }
+    }
+    return list;
+  }, [visibleTimeline]);
+
+  const hasTimelineFilters =
+    timelineFilter !== 'all' ||
+    timelineDecade !== 'all' ||
+    timelineSort !== 'oldest' ||
+    timelineQuery.trim().length > 0;
+
+  const resetTimelineFilters = () => {
+    setTimelineFilter('all');
+    setTimelineDecade('all');
+    setTimelineSort('oldest');
+    setTimelineQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('tier');
+    next.delete('tDecade');
+    next.delete('tSort');
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     let active = true;
@@ -354,10 +492,10 @@ export default function TigressesPage() {
               <PlayerAvatar name={p.knownAs} imageUrl={p.imageUrl} size="sm" />
               <div className="min-w-0">
                 <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                  {p.fullName}
+                  {getLocalizedPlayerName(p, lang, 'full')}
                 </p>
                 <p className="text-[11px] text-gray-500 dark:text-slate-400 truncate">
-                  {p.district}
+                  {translateDistrict(p.district, lang)}
                 </p>
               </div>
             </div>
@@ -540,63 +678,253 @@ export default function TigressesPage() {
 
         {/* Interactive Timeline & Trophy Room */}
         <section aria-labelledby="tigresses-timeline-heading">
-          <div className="mb-6">
-            <p className="text-[11px] font-black uppercase tracking-[0.2em] text-amber-700 dark:text-flag-gold-400 mb-1 flex items-center gap-1.5">
-              <Trophy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {lang === 'bn' ? 'ট্রফি রুম ও ঐতিহাসিক যাত্রা' : 'TROPHY ROOM & HERITAGE TIMELINE'}
-              </span>
-            </p>
-            <h2
-              id="tigresses-timeline-heading"
-              className="text-2xl sm:text-3xl font-black tracking-tight text-gray-900 dark:text-white"
-            >
-              {lang === 'bn'
-                ? '২০০৭ থেকে ২০২৫ — বাঘিনীদের স্বর্ণালি অধ্যায়'
-                : '2007 to 2025 — The Rise of the Tigresses'}
-            </h2>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+            <div>
+              <p className="text-[11px] font-black uppercase tracking-[0.2em] text-amber-700 dark:text-flag-gold-400 mb-1 flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {lang === 'bn' ? 'ট্রফি রুম ও ঐতিহাসিক যাত্রা' : 'TROPHY ROOM & HERITAGE TIMELINE'}
+                </span>
+              </p>
+              <h2
+                id="tigresses-timeline-heading"
+                className="text-2xl sm:text-3xl font-black tracking-tight text-gray-900 dark:text-white"
+              >
+                {lang === 'bn'
+                  ? '২০০৭ থেকে ২০২৫ — বাঘিনীদের স্বর্ণালি অধ্যায়'
+                  : '2007 to 2025 — The Rise of the Tigresses'}
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div
+                className="flex flex-wrap items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-xl border border-stone-200 dark:border-slate-800 shrink-0"
+                role="group"
+                aria-label={lang === 'bn' ? 'টাইমলাইন ফিল্টার' : 'Filter timeline milestones'}
+              >
+                {(
+                  [
+                    { id: 'all', en: 'All', bn: 'সব' },
+                    { id: 'trophy', en: 'Trophies', bn: 'শিরোপা' },
+                    { id: 'landmark', en: 'Landmarks', bn: 'মাইলফলক' },
+                    { id: 'record', en: 'Records', bn: 'রেকর্ড' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={timelineFilter === tab.id}
+                    onClick={() => {
+                      setTimelineFilter(tab.id);
+                      updateTimelineParams({ tier: tab.id });
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] ${
+                      timelineFilter === tab.id
+                        ? 'bg-flag-600 text-white shadow-xs'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {lang === 'bn' ? tab.bn : tab.en}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800"
+                role="group"
+                aria-label={lang === 'bn' ? 'প্রদর্শনের ধরন' : 'Timeline view mode'}
+              >
+                <button
+                  type="button"
+                  aria-pressed={timelineView === 'cards'}
+                  onClick={() => {
+                    setTimelineView('cards');
+                    updateTimelineParams({ tView: 'cards' });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] ${
+                    timelineView === 'cards'
+                      ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                      : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'কার্ড' : 'Cards'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={timelineView === 'timeline'}
+                  onClick={() => {
+                    setTimelineView('timeline');
+                    updateTimelineParams({ tView: 'timeline' });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] ${
+                    timelineView === 'timeline'
+                      ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                      : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'টাইমলাইন' : 'Timeline'}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {TIGRESS_TIMELINE.map((ev) => {
-              const isTrophy = ev.tier === 'trophy';
-              return (
-                <article
-                  key={ev.id}
-                  className="bg-white dark:bg-slate-900 rounded-3xl border border-stone-200/80 dark:border-slate-800 overflow-hidden shadow-xs flex flex-col"
+          {/* Era Filter Chips, Search & Sort Toolbar */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-3.5 sm:p-4 mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', en: 'All Eras', bn: 'সকল সময়' },
+                  { id: '2007-2015', en: '2007–2015', bn: '২০০৭–২০১৫' },
+                  { id: '2016-2019', en: '2016–2019', bn: '২০১৬–২০১৯' },
+                  { id: '2020+', en: '2020–Present', bn: '২০২০–বর্তমান' },
+                ] as const
+              ).map((dec) => (
+                <button
+                  key={dec.id}
+                  type="button"
+                  aria-pressed={timelineDecade === dec.id}
+                  onClick={() => {
+                    setTimelineDecade(dec.id);
+                    updateTimelineParams({ tDecade: dec.id });
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] border ${
+                    timelineDecade === dec.id
+                      ? 'bg-amber-500 text-gray-950 border-amber-500'
+                      : 'bg-stone-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-amber-500/60'
+                  }`}
                 >
-                  <div
-                    className={`h-1 w-full ${
-                      isTrophy
-                        ? 'bg-gradient-to-r from-flag-gold-400 via-amber-500 to-flag-red-500'
-                        : 'bg-gradient-to-r from-flag-600 via-emerald-500 to-teal-400'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <div className="p-6 flex-1 flex flex-col">
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <span
-                        className={`text-[11px] font-black uppercase tracking-[0.18em] ${
-                          isTrophy
-                            ? 'text-amber-700 dark:text-flag-gold-400'
-                            : 'text-flag-600 dark:text-emerald-400'
-                        }`}
-                      >
-                        {lang === 'bn' ? ev.eraTagBn : ev.eraTagEn}
-                      </span>
-                      <span className="text-2xl font-black tabular-nums text-gray-900 dark:text-white leading-none">
-                        {lang === 'bn' ? ev.yearBn : ev.yearEn}
-                      </span>
-                    </div>
+                  {lang === 'bn' ? dec.bn : dec.en}
+                </button>
+              ))}
+            </div>
 
-                    <h3 className="text-lg font-black text-gray-900 dark:text-white leading-snug mb-2">
-                      {lang === 'bn' ? ev.titleBn : ev.titleEn}
-                    </h3>
-                    <p className="text-sm text-gray-600 dark:text-slate-300 leading-relaxed mb-4 flex-1">
-                      {lang === 'bn' ? ev.summaryBn : ev.summaryEn}
-                    </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 sm:w-56 sm:flex-initial">
+                <Search
+                  className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={timelineQuery}
+                  onChange={(e) => setTimelineQuery(e.target.value)}
+                  placeholder={lang === 'bn' ? 'সাল বা অর্জন খুঁজুন...' : 'Search year or milestone...'}
+                  aria-label={lang === 'bn' ? 'টাইমলাইন অনুসন্ধান' : 'Search timeline milestones'}
+                  className="w-full pl-8 pr-8 py-1.5 min-h-[34px] rounded-lg bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-xs text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500/40"
+                />
+                {timelineQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setTimelineQuery('')}
+                    aria-label={lang === 'bn' ? 'অনুসন্ধান মুছুন' : 'Clear search'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
 
-                    <div className="pt-3.5 border-t border-stone-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextSort: TimelineSort = timelineSort === 'oldest' ? 'newest' : 'oldest';
+                  setTimelineSort(nextSort);
+                  updateTimelineParams({ tSort: nextSort });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-xs font-bold text-gray-800 dark:text-slate-200 hover:border-flag-500/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5 text-flag-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>
+                  {timelineSort === 'oldest'
+                    ? lang === 'bn'
+                      ? 'পুরাতন → নতুন'
+                      : 'Oldest → Newest'
+                    : lang === 'bn'
+                      ? 'নতুন → পুরাতন'
+                      : 'Newest → Oldest'}
+                </span>
+              </button>
+
+              {hasTimelineFilters && (
+                <button
+                  type="button"
+                  onClick={resetTimelineFilters}
+                  className="text-xs font-extrabold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] px-1"
+                >
+                  {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Quick-Jump Year Strip (Timeline View) */}
+          {timelineView === 'timeline' && timelineYears.length > 1 && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-4" aria-label={lang === 'bn' ? 'সালে দ্রুত যান' : 'Jump to year'}>
+              <span className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-slate-400 shrink-0">
+                {lang === 'bn' ? 'সাল:' : 'Jump:'}
+              </span>
+              {timelineYears.map((item) => (
+                <a
+                  key={item.year}
+                  href={`#${item.anchorId}`}
+                  className="px-2.5 py-1 rounded-lg text-xs font-black tabular-nums bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:border-flag-500 dark:hover:border-emerald-400 hover:text-flag-600 dark:hover:text-emerald-400 whitespace-nowrap shrink-0 transition-colors min-h-[30px] inline-flex items-center"
+                >
+                  {lang === 'bn' ? item.yearBn : item.year}
+                </a>
+              ))}
+            </div>
+          )}
+
+          {visibleTimeline.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-stone-200 dark:border-slate-800 p-10 text-center">
+              <p className="text-sm font-bold text-gray-700 dark:text-slate-300 mb-3">
+                {lang === 'bn'
+                  ? 'এই ফিল্টারে কোনো ঐতিহাসিক মাইলফলক পাওয়া যায়নি।'
+                  : 'No milestones match your current timeline filters.'}
+              </p>
+              <button
+                type="button"
+                onClick={resetTimelineFilters}
+                className="px-4 py-2 rounded-xl bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer min-h-[36px]"
+              >
+                {lang === 'bn' ? 'সব মাইলফলক দেখুন' : 'Reset Timeline Filters'}
+              </button>
+            </div>
+          ) : timelineView === 'timeline' ? (
+            <div className="relative pl-6 sm:pl-10 space-y-5 before:content-[''] before:absolute before:left-[11px] sm:before:left-[19px] before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-flag-600 before:via-flag-gold-400 before:to-flag-red-500">
+              {visibleTimeline.map((ev) => {
+                const isTrophy = ev.tier === 'trophy';
+                return (
+                  <article
+                    key={ev.id}
+                    id={`tigress-ev-${ev.id}`}
+                    className="relative scroll-mt-24 bg-white dark:bg-slate-900 rounded-2xl border border-stone-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-xs"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -left-[22px] sm:-left-[30px] top-6 w-4 h-4 rounded-full border-2 border-white dark:border-slate-950 shadow-xs ${
+                        isTrophy
+                          ? 'bg-flag-gold-400 ring-2 ring-amber-500/40'
+                          : 'bg-flag-600 dark:bg-emerald-400 ring-2 ring-flag-500/30'
+                      }`}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xl sm:text-2xl font-black tabular-nums text-gray-900 dark:text-white leading-none">
+                          {lang === 'bn' ? ev.yearBn : ev.yearEn}
+                        </span>
+                        <span
+                          className={`text-[11px] font-black uppercase tracking-[0.16em] px-2 py-0.5 rounded-md ${
+                            isTrophy
+                              ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-flag-gold-400'
+                              : 'bg-emerald-50 dark:bg-emerald-950/40 text-flag-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {lang === 'bn' ? ev.eraTagBn : ev.eraTagEn}
+                        </span>
+                      </div>
                       <span className="text-xs font-extrabold text-gray-800 dark:text-slate-200 inline-flex items-center gap-1.5">
                         {isTrophy ? (
                           <Trophy className="w-3.5 h-3.5 text-amber-600 dark:text-flag-gold-400 shrink-0" aria-hidden="true" />
@@ -605,31 +933,115 @@ export default function TigressesPage() {
                         )}
                         <span>{lang === 'bn' ? ev.highlightBn : ev.highlightEn}</span>
                       </span>
-                      <div className="flex items-center gap-2 shrink-0">
+                    </div>
+
+                    <h3 className="text-lg font-black text-gray-900 dark:text-white leading-snug">
+                      {lang === 'bn' ? ev.titleBn : ev.titleEn}
+                    </h3>
+                    <p className="mt-1.5 text-sm text-gray-600 dark:text-slate-300 leading-relaxed">
+                      {lang === 'bn' ? ev.summaryBn : ev.summaryEn}
+                    </p>
+
+                    {(ev.matchId || ev.playerId) && (
+                      <div className="mt-3.5 pt-3 border-t border-stone-100 dark:border-slate-800 flex flex-wrap items-center gap-4">
                         {ev.matchId && (
                           <Link
                             to={`/matches/${ev.matchId}`}
                             className="inline-flex items-center gap-1 text-xs font-extrabold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap"
                           >
                             <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>{lang === 'bn' ? 'স্কোরকার্ড' : 'Scorecard'}</span>
+                            <span>{lang === 'bn' ? 'স্কোরকার্ড দেখুন' : 'View Scorecard'}</span>
                           </Link>
                         )}
                         {ev.playerId && (
                           <Link
                             to={`/players/${ev.playerId}`}
-                            className="text-xs font-bold text-gray-500 dark:text-slate-400 hover:text-flag-600 dark:hover:text-emerald-400 whitespace-nowrap"
+                            className="text-xs font-bold text-gray-600 dark:text-slate-300 hover:text-flag-600 dark:hover:text-emerald-400 whitespace-nowrap"
                           >
-                            {lang === 'bn' ? 'প্রোফাইল' : 'Profile'} →
+                            {lang === 'bn' ? 'খেলোয়াড় প্রোফাইল' : 'Player Profile'} →
                           </Link>
                         )}
                       </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {visibleTimeline.map((ev) => {
+                const isTrophy = ev.tier === 'trophy';
+                return (
+                  <article
+                    key={ev.id}
+                    className="bg-white dark:bg-slate-900 rounded-3xl border border-stone-200/80 dark:border-slate-800 overflow-hidden shadow-xs flex flex-col"
+                  >
+                    <div
+                      className={`h-1 w-full ${
+                        isTrophy
+                          ? 'bg-gradient-to-r from-flag-gold-400 via-amber-500 to-flag-red-500'
+                          : 'bg-gradient-to-r from-flag-600 via-emerald-500 to-teal-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div className="p-6 flex-1 flex flex-col">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <span
+                          className={`text-[11px] font-black uppercase tracking-[0.18em] ${
+                            isTrophy
+                              ? 'text-amber-700 dark:text-flag-gold-400'
+                              : 'text-flag-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {lang === 'bn' ? ev.eraTagBn : ev.eraTagEn}
+                        </span>
+                        <span className="text-2xl font-black tabular-nums text-gray-900 dark:text-white leading-none">
+                          {lang === 'bn' ? ev.yearBn : ev.yearEn}
+                        </span>
+                      </div>
+
+                      <h3 className="text-lg font-black text-gray-900 dark:text-white leading-snug mb-2">
+                        {lang === 'bn' ? ev.titleBn : ev.titleEn}
+                      </h3>
+                      <p className="text-sm text-gray-600 dark:text-slate-300 leading-relaxed mb-4 flex-1">
+                        {lang === 'bn' ? ev.summaryBn : ev.summaryEn}
+                      </p>
+
+                      <div className="pt-3.5 border-t border-stone-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-gray-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                          {isTrophy ? (
+                            <Trophy className="w-3.5 h-3.5 text-amber-600 dark:text-flag-gold-400 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Award className="w-3.5 h-3.5 text-flag-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>{lang === 'bn' ? ev.highlightBn : ev.highlightEn}</span>
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {ev.matchId && (
+                            <Link
+                              to={`/matches/${ev.matchId}`}
+                              className="inline-flex items-center gap-1 text-xs font-extrabold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                            >
+                              <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>{lang === 'bn' ? 'স্কোরকার্ড' : 'Scorecard'}</span>
+                            </Link>
+                          )}
+                          {ev.playerId && (
+                            <Link
+                              to={`/players/${ev.playerId}`}
+                              className="text-xs font-bold text-gray-500 dark:text-slate-400 hover:text-flag-600 dark:hover:text-emerald-400 whitespace-nowrap"
+                            >
+                              {lang === 'bn' ? 'প্রোফাইল' : 'Profile'} →
+                            </Link>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Interactive Squad & Player Profiles */}

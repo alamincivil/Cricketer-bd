@@ -10,6 +10,7 @@ import { DataProvider } from './contexts/DataContext';
 import { FavoritesProvider } from './contexts/FavoritesContext';
 import { FanSyncProvider } from './contexts/FanSyncContext';
 import { LanguageProvider } from './contexts/LanguageContext';
+import { RadioProvider } from './contexts/RadioContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { SkeletonGrid } from './components/PlayerCardSkeleton';
 import {
@@ -43,6 +44,7 @@ import {
   ThrillersPage,
   JerseysPage,
   TrophyCabinetPage,
+  MatchPredictorPage,
   NotFoundPage,
   AdminLoginPage,
   AdminLayout,
@@ -77,6 +79,7 @@ export default function App() {
             <AuthProvider>
               <LanguageProvider>
                 <DataProvider>
+                  <RadioProvider>
                   <FavoritesProvider>
                     <FanSyncProvider>
                       <Router>
@@ -94,6 +97,7 @@ export default function App() {
                     <Route path="records" element={<RecordsPage />} />
                     <Route path="caps" element={<CapsPage />} />
                     <Route path="fixtures" element={<FixturesPage />} />
+                    <Route path="predictor" element={<MatchPredictorPage />} />
                     <Route path="debates" element={<DebatesPage />} />
                     <Route path="districts" element={<DistrictsPage />} />
                     <Route path="districts/:district" element={<DistrictsPage />} />
@@ -144,6 +148,7 @@ export default function App() {
                       </Router>
                     </FanSyncProvider>
                   </FavoritesProvider>
+                  </RadioProvider>
                 </DataProvider>
               </LanguageProvider>
             </AuthProvider>

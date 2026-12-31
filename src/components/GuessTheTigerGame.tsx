@@ -148,6 +148,8 @@ export default function GuessTheTigerGame({
   );
   const [store, setStore] = useState<GuessTigerStore>(() => loadGuessTigerStore());
   const [query, setQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'bat' | 'bowl' | 'ar' | 'wk'>('all');
+  const [hideGuessed, setHideGuessed] = useState(true);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const [copiedGrid, setCopiedGrid] = useState(false);
@@ -305,7 +307,7 @@ export default function GuessTheTigerGame({
   const guessedSet = useMemo(() => new Set(activeGuessIds), [activeGuessIds]);
   const guessesRemaining = Math.max(0, MAX_GUESS_ATTEMPTS - activeGuessIds.length);
 
-  // Searchable autocomplete list
+  // Searchable autocomplete list with role & guessed quick filters
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
     const sorted = [...players].sort((a, b) => {
@@ -314,30 +316,35 @@ export default function GuessTheTigerGame({
       return bMatches - aMatches;
     });
 
-    if (!q) {
-      return sorted.slice(0, 8);
-    }
+    const filtered = sorted.filter((p) => {
+      if (hideGuessed && guessedSet.has(p.id)) return false;
+      if (roleFilter !== 'all') {
+        const r = p.role.toLowerCase();
+        if (roleFilter === 'wk' && !r.includes('wicket')) return false;
+        if (roleFilter === 'ar' && !r.includes('all-rounder') && !r.includes('allrounder')) return false;
+        if (roleFilter === 'bowl' && (!r.includes('bowl') || r.includes('all-rounder'))) return false;
+        if (roleFilter === 'bat' && (!r.includes('bat') || r.includes('all-rounder') || r.includes('wicket'))) return false;
+      }
+      if (!q) return true;
+      const bnShort = getLocalizedPlayerName(p, 'bn', 'short').toLowerCase();
+      const bnFull = getLocalizedPlayerName(p, 'bn', 'full').toLowerCase();
+      const bnDist = p.district ? translateDistrict(p.district, 'bn').toLowerCase() : '';
+      return (
+        p.knownAs.toLowerCase().includes(q) ||
+        p.fullName.toLowerCase().includes(q) ||
+        bnShort.includes(q) ||
+        bnFull.includes(q) ||
+        (p.district || '').toLowerCase().includes(q) ||
+        bnDist.includes(q)
+      );
+    });
 
-    return sorted
-      .filter((p) => {
-        const bnShort = getLocalizedPlayerName(p, 'bn', 'short').toLowerCase();
-        const bnFull = getLocalizedPlayerName(p, 'bn', 'full').toLowerCase();
-        const bnDist = p.district ? translateDistrict(p.district, 'bn').toLowerCase() : '';
-        return (
-          p.knownAs.toLowerCase().includes(q) ||
-          p.fullName.toLowerCase().includes(q) ||
-          bnShort.includes(q) ||
-          bnFull.includes(q) ||
-          (p.district || '').toLowerCase().includes(q) ||
-          bnDist.includes(q)
-        );
-      })
-      .slice(0, 8);
-  }, [players, query]);
+    return filtered.slice(0, 10);
+  }, [players, query, roleFilter, hideGuessed, guessedSet]);
 
   useEffect(() => {
     setHighlightedIdx(0);
-  }, [query, mode]);
+  }, [query, mode, roleFilter, hideGuessed]);
 
   const handleSubmitGuess = (player: Player) => {
     if (!activeTarget || activeStatus !== 'playing' || guessedSet.has(player.id)) return;
@@ -791,11 +798,74 @@ export default function GuessTheTigerGame({
                 {dropdownOpen && (
                   <div
                     role="listbox"
-                    className="absolute z-30 mt-2 w-full bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-xl overflow-hidden max-h-80 overflow-y-auto"
+                    className="absolute z-30 mt-2 w-full bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-xl overflow-hidden max-h-96 overflow-y-auto"
                   >
+                    {/* Quick Role & Guessed Filters */}
+                    <div className="sticky top-0 z-10 px-3 py-2 bg-gray-50/95 dark:bg-slate-900/95 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 backdrop-blur-xs">
+                      <div className="flex items-center gap-1 overflow-x-auto">
+                        {(
+                          [
+                            { id: 'all', en: 'All', bn: 'সব' },
+                            { id: 'bat', en: 'Bat', bn: 'ব্যাটার' },
+                            { id: 'bowl', en: 'Bowl', bn: 'বোলার' },
+                            { id: 'ar', en: 'AR', bn: 'অলরা.' },
+                            { id: 'wk', en: 'WK', bn: 'উইকেটর.' },
+                          ] as const
+                        ).map((opt) => {
+                          const active = roleFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => setRoleFilter(opt.id)}
+                              className={`px-2.5 py-1 min-h-[28px] rounded-md text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-flag-500 text-white dark:bg-emerald-500 dark:text-slate-950'
+                                  : 'bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {lang === 'bn' ? opt.bn : opt.en}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {activeGuessIds.length > 0 && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setHideGuessed((prev) => !prev)}
+                          aria-pressed={hideGuessed}
+                          className={`px-2.5 py-1 min-h-[28px] rounded-md text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                            hideGuessed
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {lang === 'bn' ? 'ব্যবহৃত লুকান' : 'Hide guessed'}
+                        </button>
+                      )}
+                    </div>
+
                     {suggestions.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-xs text-gray-500 dark:text-slate-400">
-                        {t.guessTiger.noMatch}
+                      <div className="px-4 py-6 text-center space-y-2">
+                        <p className="text-xs text-gray-500 dark:text-slate-400">
+                          {t.guessTiger.noMatch}
+                        </p>
+                        {(query || roleFilter !== 'all' || hideGuessed) && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setQuery('');
+                              setRoleFilter('all');
+                              setHideGuessed(false);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[11px] font-bold text-gray-800 dark:text-slate-100 cursor-pointer"
+                          >
+                            {lang === 'bn' ? 'ফিল্টার রিসেট' : 'Reset filters'}
+                          </button>
+                        )}
                       </div>
                     ) : (
                       suggestions.map((player, idx) => {

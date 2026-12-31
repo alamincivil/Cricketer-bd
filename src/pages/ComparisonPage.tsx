@@ -4,9 +4,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
   ArrowUpRight,
+  Bookmark,
   Check,
   Copy,
   Flame,
+  History,
   Info,
   Search,
   X,
@@ -14,8 +16,11 @@ import {
   User,
   GitCompare,
   ImageDown,
+  MessageCircle,
   Plus,
   Radar,
+  Shuffle,
+  Trash2,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -23,6 +28,7 @@ import { useTrackEvent } from '../hooks/useTrackEvent';
 import {
   computeCareerDeeperStats,
   getPlayerDivision,
+  matchesRoleFilter,
   parseBestBowling,
   parseHighScore,
 } from '../services/players';
@@ -43,9 +49,27 @@ import SEOHead from '../components/SEOHead';
 import StatCardModal from '../components/StatCardModal';
 import ImpactRadarChart from '../components/ImpactRadarChart';
 import ComparisonFormatChart from '../components/ComparisonFormatChart';
+import TaleOfTheTapeVerdict from '../components/TaleOfTheTapeVerdict';
+import { computeTaleOfTheTapeVerdict } from '../utils/comparisonVerdict';
+import {
+  COMPARE_TRAY_EVENT,
+  StoredComparison,
+  buildComparePath,
+  clearRecentComparisons,
+  loadRecentComparisons,
+  loadSavedComparisons,
+  makeComparisonKey,
+  recordRecentComparison,
+  removeSavedComparison,
+  toggleSavedComparison,
+} from '../services/compareTray';
 
 type Format = 'All' | 'Test' | 'ODI' | 'T20I';
 type SlotKey = 'A' | 'B' | 'C';
+type StatGroupFilter = 'all' | 'batting' | 'bowling';
+type PresetFilter = 'all' | 'duel' | 'trio' | 'tigresses';
+type StatMode = 'totals' | 'perMatch';
+type PickerRoleFilter = 'all' | 'Batsman' | 'Bowler' | 'All-rounder' | 'Wicketkeeper Batsman';
 
 interface ComparisonStats {
   matches: number;
@@ -77,6 +101,7 @@ type ComparisonCommonLabelKey =
 interface StatRow {
   key: keyof ComparisonStats;
   labelKey: ComparisonCommonLabelKey;
+  group: 'core' | 'batting' | 'bowling';
   kind?: 'number' | 'decimal' | 'highScore' | 'bestBowling';
   isLowerBetter?: boolean;
 }
@@ -160,17 +185,17 @@ const RIVALRY_PRESETS: RivalryPreset[] = [
 ];
 
 const STAT_ROWS: StatRow[] = [
-  { key: 'matches', labelKey: 'matches', kind: 'number' },
-  { key: 'runs', labelKey: 'runs', kind: 'number' },
-  { key: 'battingAvg', labelKey: 'battingAvg', kind: 'decimal' },
-  { key: 'strikeRate', labelKey: 'strikeRate', kind: 'decimal' },
-  { key: 'highScore', labelKey: 'highScore', kind: 'highScore' },
-  { key: 'hundreds', labelKey: 'hundreds', kind: 'number' },
-  { key: 'fifties', labelKey: 'fifties', kind: 'number' },
-  { key: 'wickets', labelKey: 'wickets', kind: 'number' },
-  { key: 'economy', labelKey: 'economy', kind: 'decimal', isLowerBetter: true },
-  { key: 'fiveWickets', labelKey: 'fiveWickets', kind: 'number' },
-  { key: 'bestBowling', labelKey: 'bestBowling', kind: 'bestBowling' },
+  { key: 'matches', labelKey: 'matches', group: 'core', kind: 'number' },
+  { key: 'runs', labelKey: 'runs', group: 'batting', kind: 'number' },
+  { key: 'battingAvg', labelKey: 'battingAvg', group: 'batting', kind: 'decimal' },
+  { key: 'strikeRate', labelKey: 'strikeRate', group: 'batting', kind: 'decimal' },
+  { key: 'highScore', labelKey: 'highScore', group: 'batting', kind: 'highScore' },
+  { key: 'hundreds', labelKey: 'hundreds', group: 'batting', kind: 'number' },
+  { key: 'fifties', labelKey: 'fifties', group: 'batting', kind: 'number' },
+  { key: 'wickets', labelKey: 'wickets', group: 'bowling', kind: 'number' },
+  { key: 'economy', labelKey: 'economy', group: 'bowling', kind: 'decimal', isLowerBetter: true },
+  { key: 'fiveWickets', labelKey: 'fiveWickets', group: 'bowling', kind: 'number' },
+  { key: 'bestBowling', labelKey: 'bestBowling', group: 'bowling', kind: 'bestBowling' },
 ];
 
 const SLOT_THEME: Record<
@@ -340,10 +365,79 @@ export default function ComparisonPage() {
     () => parseFormatParam(searchParams.get('f')) || 'ODI'
   );
   const [divisionFilter, setDivisionFilter] = useState<'all' | PlayerDivision>('all');
+  const [roleFilter, setRoleFilter] = useState<PickerRoleFilter>('all');
+  const [presetFilter, setPresetFilter] = useState<PresetFilter>('all');
+  const [statMode, setStatMode] = useState<StatMode>('totals');
+  const [hideEmptyRows, setHideEmptyRows] = useState(false);
+  const [edgesOnly, setEdgesOnly] = useState(false);
+  const [recentMatchups, setRecentMatchups] = useState<StoredComparison[]>(() =>
+    loadRecentComparisons()
+  );
+  const [savedMatchups, setSavedMatchups] = useState<StoredComparison[]>(() =>
+    loadSavedComparisons()
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSelector, setActiveSelector] = useState<SlotKey | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [statCardOpen, setStatCardOpen] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      setRecentMatchups(loadRecentComparisons());
+      setSavedMatchups(loadSavedComparisons());
+    };
+    window.addEventListener(COMPARE_TRAY_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(COMPARE_TRAY_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const rawViewParam = searchParams.get('view');
+  const statGroup: StatGroupFilter =
+    rawViewParam === 'batting' || rawViewParam === 'bowling' ? rawViewParam : 'all';
+
+  const updateStatGroup = (nextGroup: StatGroupFilter) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextGroup === 'all') next.delete('view');
+    else next.set('view', nextGroup);
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleClearAll = () => {
+    setPlayerA(null);
+    setPlayerB(null);
+    setPlayerC(null);
+    setActiveSelector(null);
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('a');
+    next.delete('b');
+    next.delete('c');
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleRandomMatchup = () => {
+    const pool = allPlayers.filter((p) => getPlayerDivision(p) === 'men' && (p.statsSummary.odi?.matches || 0) >= 20);
+    const source = pool.length >= 2 ? pool : allPlayers;
+    if (source.length < 2) return;
+    const idxA = Math.floor(Math.random() * source.length);
+    let idxB = Math.floor(Math.random() * source.length);
+    if (idxB === idxA) idxB = (idxA + 1) % source.length;
+    const pA = source[idxA];
+    const pB = source[idxB];
+    setPlayerA(pA);
+    setPlayerB(pB);
+    setPlayerC(null);
+    setActiveSelector(null);
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.set('a', pA.id);
+    next.set('b', pB.id);
+    next.delete('c');
+    setSearchParams(next, { replace: true });
+  };
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -495,13 +589,15 @@ export default function ComparisonPage() {
 
   useEffect(() => {
     if (playerA && playerB) {
+      const ids = [playerA.id, playerB.id, ...(playerC ? [playerC.id] : [])];
+      recordRecentComparison(ids, format);
       track('compare_players', {
         playerA: playerA.id,
         playerB: playerB.id,
         ...(playerC ? { playerC: playerC.id } : {}),
       });
     }
-  }, [playerA, playerB, playerC, track]);
+  }, [playerA, playerB, playerC, format, track]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -531,6 +627,18 @@ export default function ComparisonPage() {
         (!preset.idC || playerIds.has(preset.idC))
     );
   }, [allPlayers]);
+
+  const filteredPresets = useMemo(() => {
+    if (presetFilter === 'all') return availablePresets;
+    if (presetFilter === 'trio') return availablePresets.filter((p) => Boolean(p.idC));
+    if (presetFilter === 'duel') return availablePresets.filter((p) => !p.idC);
+    return availablePresets.filter((p) => p.id.includes('tigress'));
+  }, [availablePresets, presetFilter]);
+
+  const visibleStatRows = useMemo(() => {
+    if (statGroup === 'all') return STAT_ROWS;
+    return STAT_ROWS.filter((r) => r.group === 'core' || r.group === statGroup);
+  }, [statGroup]);
 
   const selectedSeries = useMemo(() => {
     const list: Array<{ slot: SlotKey; player: Player }> = [];
@@ -577,6 +685,7 @@ export default function ComparisonPage() {
     return allPlayers
       .filter((p) => !excludedIds.has(p.id))
       .filter((p) => divisionFilter === 'all' || getPlayerDivision(p) === divisionFilter)
+      .filter((p) => roleFilter === 'all' || matchesRoleFilter(p.role, [roleFilter]))
       .filter((p) => {
         if (!q) return true;
         const nameBnShort = getLocalizedPlayerName(p, 'bn', 'short').toLowerCase();
@@ -594,7 +703,7 @@ export default function ComparisonPage() {
           districtBn.includes(q)
         );
       });
-  }, [allPlayers, searchQuery, divisionFilter, activeSelector, playerA, playerB, playerC]);
+  }, [allPlayers, searchQuery, divisionFilter, roleFilter, activeSelector, playerA, playerB, playerC]);
 
   const getPlayerStats = (player: Player | null, currentFormat: Format): ComparisonStats | null => {
     if (!player) return null;
@@ -629,6 +738,88 @@ export default function ComparisonPage() {
   const statsA = useMemo(() => getPlayerStats(playerA, format), [playerA, format]);
   const statsB = useMemo(() => getPlayerStats(playerB, format), [playerB, format]);
   const statsC = useMemo(() => getPlayerStats(playerC, format), [playerC, format]);
+
+  const toRateStats = (s: ComparisonStats | null): ComparisonStats | null => {
+    if (!s || s.matches <= 0) return s;
+    return {
+      ...s,
+      runs: s.runs / s.matches,
+      wickets: s.wickets / s.matches,
+      hundreds: (s.hundreds / s.matches) * 100,
+      fifties: (s.fifties / s.matches) * 100,
+      fiveWickets: (s.fiveWickets / s.matches) * 100,
+    };
+  };
+
+  const displayStatsA = useMemo(
+    () => (statMode === 'perMatch' ? toRateStats(statsA) : statsA),
+    [statsA, statMode]
+  );
+  const displayStatsB = useMemo(
+    () => (statMode === 'perMatch' ? toRateStats(statsB) : statsB),
+    [statsB, statMode]
+  );
+  const displayStatsC = useMemo(
+    () => (statMode === 'perMatch' ? toRateStats(statsC) : statsC),
+    [statsC, statMode]
+  );
+
+  const isRateCountingRow = (rowKey: keyof ComparisonStats): boolean =>
+    statMode === 'perMatch' &&
+    (rowKey === 'runs' ||
+      rowKey === 'wickets' ||
+      rowKey === 'hundreds' ||
+      rowKey === 'fifties' ||
+      rowKey === 'fiveWickets');
+
+  const getRowDisplayLabel = (row: StatRow): string => {
+    const base = t.common[row.labelKey];
+    if (!isRateCountingRow(row.key)) return base;
+    if (row.key === 'runs' || row.key === 'wickets') {
+      return `${base} ${lang === 'bn' ? '/ ম্যাচ' : '/ Match'}`;
+    }
+    return `${base} ${lang === 'bn' ? '(প্রতি ১০০)' : '/ 100M'}`;
+  };
+
+  const filteredStatRows = useMemo(() => {
+    if ((!hideEmptyRows && !edgesOnly) || selectedSeries.length === 0) return visibleStatRows;
+    return visibleStatRows.filter((row) => {
+      const outcome = evaluateMultiRowOutcome(row, [
+        { slot: 'A', stats: displayStatsA },
+        { slot: 'B', stats: displayStatsB },
+        ...(isTrioMode ? [{ slot: 'C' as SlotKey, stats: displayStatsC }] : []),
+      ]);
+      if (hideEmptyRows && outcome.status === 'zero') return false;
+      if (edgesOnly && (outcome.status === 'zero' || outcome.status === 'tie')) return false;
+      return true;
+    });
+  }, [hideEmptyRows, edgesOnly, selectedSeries.length, visibleStatRows, displayStatsA, displayStatsB, displayStatsC, isTrioMode]);
+
+  const currentComparisonIds = useMemo(
+    () => selectedSeries.map((s) => s.player.id),
+    [selectedSeries]
+  );
+
+  const isCurrentComparisonSaved = useMemo(() => {
+    if (currentComparisonIds.length < 2) return false;
+    const key = makeComparisonKey(currentComparisonIds, format);
+    return savedMatchups.some((item) => item.key === key);
+  }, [currentComparisonIds, format, savedMatchups]);
+
+  const handleToggleSaveMatchup = () => {
+    if (currentComparisonIds.length < 2) return;
+    toggleSavedComparison(currentComparisonIds, format);
+  };
+
+  const renderMatchupLabel = (entry: StoredComparison) => {
+    const byId = new Map(allPlayers.map((p) => [p.id, p]));
+    const names = entry.ids
+      .map((id) => byId.get(id))
+      .filter((p): p is Player => Boolean(p))
+      .map((p) => getLocalizedPlayerName(p, lang, 'short'));
+    if (names.length < 2) return null;
+    return names.join(lang === 'bn' ? ' বনাম ' : ' vs ');
+  };
 
   const statsBySlot: Record<SlotKey, ComparisonStats | null> = useMemo(
     () => ({ A: statsA, B: statsB, C: statsC }),
@@ -699,6 +890,43 @@ export default function ComparisonPage() {
     return missing.length < selectedSeries.length ? missing : [];
   }, [selectedSeries, statsBySlot]);
 
+  const verdict = useMemo(() => {
+    if (selectedSeries.length < 2) return null;
+    const entries = selectedSeries.map(({ slot, player }) => ({
+      slot,
+      player,
+      stats: statsBySlot[slot],
+    }));
+    return computeTaleOfTheTapeVerdict(entries, format);
+  }, [selectedSeries, statsBySlot, format]);
+
+  const whatsappComparisonUrl = useMemo(() => {
+    if (selectedSeries.length < 2) return '';
+    const params = new URLSearchParams();
+    if (playerA) params.set('a', playerA.id);
+    if (playerB) params.set('b', playerB.id);
+    if (playerC) params.set('c', playerC.id);
+    params.set('f', format);
+    const url =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/compare?${params.toString()}`
+        : `https://cricketer.bd/compare?${params.toString()}`;
+    const names = selectedSeries
+      .map(({ player }) => getLocalizedPlayerName(player, lang, 'short'))
+      .join(lang === 'bn' ? ' বনাম ' : ' vs ');
+    const fmtLabel = translateFormat(format, lang);
+    const headline = verdict
+      ? lang === 'bn'
+        ? verdict.headlineBn
+        : verdict.headlineEn
+      : '';
+    const text =
+      lang === 'bn'
+        ? `🏏 ${names} (${fmtLabel})\n${headline ? `📊 ${headline}\n` : ''}Cricketer.bd-এ তুলনা দেখুন: ${url}`
+        : `🏏 ${names} (${fmtLabel})\n${headline ? `📊 ${headline}\n` : ''}See full Tale of the Tape on Cricketer.bd: ${url}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }, [selectedSeries, playerA, playerB, playerC, format, lang, verdict]);
+
   const renderValue = (row: StatRow, val: string | number | null | undefined) => {
     if (val === undefined || val === null) {
       return '—';
@@ -706,10 +934,38 @@ export default function ComparisonPage() {
     if (row.kind === 'highScore' || row.kind === 'bestBowling') {
       return localizeStatFigure(String(val), lang);
     }
-    if (row.kind === 'decimal') {
+    if (row.kind === 'decimal' || isRateCountingRow(row.key)) {
       return formatDecimal(Number(val), lang, 2);
     }
     return formatNumber(Number(val), lang);
+  };
+
+  const formatDiffReadout = (
+    row: StatRow,
+    valA: string | number | null | undefined,
+    valB: string | number | null | undefined
+  ): string | null => {
+    const rawA = getNumericRankValue(row, valA);
+    const rawB = getNumericRankValue(row, valB);
+    if (rawA === null || rawB === null || rawA === rawB) return null;
+    if (row.kind === 'bestBowling' || row.kind === 'highScore') {
+      const pA = row.kind === 'highScore' ? parseHighScore(String(valA ?? '')) : parseBestBowling(String(valA ?? ''));
+      const pB = row.kind === 'highScore' ? parseHighScore(String(valB ?? '')) : parseBestBowling(String(valB ?? ''));
+      if (!pA || !pB) return null;
+      if (row.kind === 'highScore') {
+        const diff = Math.abs((pA as { runs: number }).runs - (pB as { runs: number }).runs);
+        return diff > 0 ? `${lang === 'bn' ? 'ব্যবধান' : 'Gap'} ${formatNumber(diff, lang)}` : null;
+      }
+      const wDiff = Math.abs((pA as { wickets: number }).wickets - (pB as { wickets: number }).wickets);
+      if (wDiff > 0) return `${lang === 'bn' ? 'ব্যবধান' : 'Gap'} ${formatNumber(wDiff, lang)}w`;
+      const rDiff = Math.abs((pA as { runs: number }).runs - (pB as { runs: number }).runs);
+      return rDiff > 0 ? `${formatNumber(rDiff, lang)} ${lang === 'bn' ? 'কম রান' : 'fewer runs'}` : null;
+    }
+    const diff = Math.abs(rawA - rawB);
+    if (row.kind === 'decimal' || isRateCountingRow(row.key)) {
+      return `${lang === 'bn' ? 'ব্যবধান' : 'Gap'} ${formatDecimal(diff, lang, 2)}`;
+    }
+    return `${lang === 'bn' ? 'ব্যবধান' : 'Gap'} ${formatNumber(diff, lang)}`;
   };
 
   const renderSelectorCard = (slot: SlotKey) => {
@@ -893,36 +1149,77 @@ export default function ComparisonPage() {
               >
                 <div className="p-4 border-b border-gray-100 dark:border-slate-800 space-y-3">
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-slate-400" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-slate-400 pointer-events-none" />
                     <input
                       autoFocus
                       type="text"
                       placeholder={t.comparePage.searchPlaceholder}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-400 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#006a4e]/20 dark:focus:ring-emerald-400/30"
+                      className="w-full pl-10 pr-9 py-2 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-400 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#006a4e]/20 dark:focus:ring-emerald-400/30"
                     />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { key: 'all', label: translateDivision('all', lang) },
+                          { key: 'men', label: translateDivisionShort('men', lang) },
+                          { key: 'women', label: translateDivisionShort('women', lang) },
+                          { key: 'domestic', label: translateDivision('domestic', lang) },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setDivisionFilter(tab.key)}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            divisionFilter === tab.key
+                              ? 'bg-[#006a4e] text-white'
+                              : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] font-bold text-gray-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
+                      {lang === 'bn'
+                        ? `${formatNumber(filteredPlayers.length, 'bn')} জন`
+                        : `${filteredPlayers.length} players`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     {(
                       [
-                        { key: 'all', label: translateDivision('all', lang) },
-                        { key: 'men', label: translateDivisionShort('men', lang) },
-                        { key: 'women', label: translateDivisionShort('women', lang) },
-                        { key: 'domestic', label: translateDivision('domestic', lang) },
+                        { key: 'all' as const, en: 'All Roles', bn: 'সব ভূমিকা' },
+                        { key: 'Batsman' as const, en: 'Batters', bn: 'ব্যাটার' },
+                        { key: 'Bowler' as const, en: 'Bowlers', bn: 'বোলার' },
+                        { key: 'All-rounder' as const, en: 'All-rounders', bn: 'অলরাউন্ডার' },
+                        { key: 'Wicketkeeper Batsman' as const, en: 'WK', bn: 'উইকেটরক্ষক' },
                       ] as const
-                    ).map((tab) => (
+                    ).map((roleTab) => (
                       <button
-                        key={tab.key}
+                        key={roleTab.key}
                         type="button"
-                        onClick={() => setDivisionFilter(tab.key)}
-                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                          divisionFilter === tab.key
-                            ? 'bg-[#006a4e] text-white'
-                            : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                        onClick={() => setRoleFilter(roleTab.key)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          roleFilter === roleTab.key
+                            ? 'bg-gray-900 dark:bg-white text-white dark:text-slate-950'
+                            : 'bg-gray-50 dark:bg-slate-800/70 text-gray-600 dark:text-slate-300 border border-gray-200 dark:border-slate-700'
                         }`}
                       >
-                        {tab.label}
+                        {lang === 'bn' ? roleTab.bn : roleTab.en}
                       </button>
                     ))}
                   </div>
@@ -975,14 +1272,57 @@ export default function ComparisonPage() {
         {/* Classic Rivalries & Trios Presets */}
         {availablePresets.length > 0 && (
           <div className="mb-8 bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-xs p-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Flame className="w-4 h-4 text-[#f42a41] dark:text-rose-400" aria-hidden="true" />
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-slate-200">
-                {t.comparePage.classicRivalries}
-              </span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[#f42a41] dark:text-rose-400" aria-hidden="true" />
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-slate-200">
+                  {t.comparePage.classicRivalries}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all' as const, labelEn: 'All', labelBn: 'সব' },
+                    { id: 'duel' as const, labelEn: 'Duels', labelBn: 'দ্বৈরথ' },
+                    { id: 'trio' as const, labelEn: 'Trios', labelBn: 'ত্রিমুখী' },
+                    { id: 'tigresses' as const, labelEn: 'Tigresses', labelBn: 'টাইগ্রেস' },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setPresetFilter(pill.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      presetFilter === pill.id
+                        ? 'bg-[#006a4e] text-white'
+                        : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {lang === 'bn' ? pill.labelBn : pill.labelEn}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleRandomMatchup}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors cursor-pointer"
+                >
+                  <Shuffle className="w-3 h-3" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'র‍্যান্ডম' : 'Random'}</span>
+                </button>
+                {selectedSeries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearAll}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-500 dark:text-slate-400 hover:text-[#f42a41] dark:hover:text-rose-400 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'মুছুন' : 'Clear'}</span>
+                  </button>
+                )}
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {availablePresets.map((preset) => {
+              {filteredPresets.map((preset) => {
                 const isActive =
                   playerA?.id === preset.idA &&
                   playerB?.id === preset.idB &&
@@ -1017,6 +1357,81 @@ export default function ComparisonPage() {
           </div>
         )}
 
+        {/* Saved & Recent Matchups (localStorage only, zero Firestore) */}
+        {(savedMatchups.length > 0 || recentMatchups.length > 0) && (
+          <div className="mb-8 bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-xs p-4 space-y-3">
+            {savedMatchups.length > 0 && (
+              <div className="space-y-2">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                  <Bookmark className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'সংরক্ষিত তুলনা' : 'Saved Matchups'}</span>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {savedMatchups.map((item) => {
+                    const label = renderMatchupLabel(item);
+                    if (!label) return null;
+                    return (
+                      <div
+                        key={item.key}
+                        className="inline-flex items-center rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 overflow-hidden"
+                      >
+                        <Link
+                          to={buildComparePath(item.ids, item.format)}
+                          className="px-3 py-1.5 text-xs font-bold text-amber-950 dark:text-amber-100 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 transition-colors whitespace-nowrap"
+                        >
+                          {label} · <span className="opacity-70">{translateFormat(item.format, lang)}</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => removeSavedComparison(item.key)}
+                          aria-label={lang === 'bn' ? 'সংরক্ষণ সরান' : 'Remove saved matchup'}
+                          className="px-2 py-1.5 text-amber-700/70 hover:text-flag-red-600 dark:hover:text-rose-400 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {recentMatchups.length > 0 && (
+              <div className={savedMatchups.length > 0 ? 'pt-3 border-t border-gray-100 dark:border-slate-800 space-y-2' : 'space-y-2'}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                    <History className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'সাম্প্রতিক তুলনা' : 'Recent Matchups'}</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearRecentComparisons}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-400 hover:text-flag-red-600 dark:hover:text-rose-400 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'মুছুন' : 'Clear'}</span>
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                  {recentMatchups.map((item) => {
+                    const label = renderMatchupLabel(item);
+                    if (!label) return null;
+                    return (
+                      <Link
+                        key={item.key}
+                        to={buildComparePath(item.ids, item.format)}
+                        className="px-3 py-1.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:border-[#006a4e] dark:hover:border-emerald-500 text-xs font-bold text-gray-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        {label} · <span className="text-gray-400 dark:text-slate-500">{translateFormat(item.format, lang)}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Format Tabs & Share Actions */}
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-8">
           <div
@@ -1044,6 +1459,30 @@ export default function ComparisonPage() {
 
           {selectedSeries.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-2.5 shrink-0">
+              {playerA && playerB && (
+                <button
+                  type="button"
+                  onClick={handleToggleSaveMatchup}
+                  aria-pressed={isCurrentComparisonSaved}
+                  className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    isCurrentComparisonSaved
+                      ? 'bg-amber-400 border-amber-400 text-gray-950 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:border-amber-400'
+                  }`}
+                >
+                  <Bookmark className={`w-4 h-4 shrink-0 ${isCurrentComparisonSaved ? 'fill-current' : ''}`} aria-hidden="true" />
+                  <span>
+                    {isCurrentComparisonSaved
+                      ? lang === 'bn'
+                        ? 'সংরক্ষিত'
+                        : 'Saved'
+                      : lang === 'bn'
+                        ? 'সংরক্ষণ'
+                        : 'Save'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleCopyComparisonLink}
@@ -1065,20 +1504,35 @@ export default function ComparisonPage() {
               </button>
 
               {playerA && playerB && (
-                <button
-                  type="button"
-                  onClick={() => setStatCardOpen(true)}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
-                >
-                  <ImageDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {isTrioMode
-                      ? lang === 'bn'
-                        ? 'ত্রিমুখী কার্ড (PNG)'
-                        : 'Trio Card (PNG)'
-                      : t.comparePage.statCardBtn}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setStatCardOpen(true)}
+                    className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                  >
+                    <ImageDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {isTrioMode
+                        ? lang === 'bn'
+                          ? 'ত্রিমুখী পোস্টার (PNG)'
+                          : 'Trio Poster (PNG)'
+                        : lang === 'bn'
+                          ? 'টেল অব দ্য টেপ (PNG)'
+                          : 'Tale of the Tape (PNG)'}
+                    </span>
+                  </button>
+                  {whatsappComparisonUrl && (
+                    <a
+                      href={whatsappComparisonUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1fbd5a] text-slate-950 text-xs font-extrabold transition-all shadow-xs whitespace-nowrap shrink-0"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'হোয়াটসঅ্যাপ' : 'WhatsApp'}</span>
+                    </a>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -1142,6 +1596,18 @@ export default function ComparisonPage() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Tale of the Tape Verdict & Cross-Format Leaders */}
+        {verdict && selectedSeries.length >= 2 && (
+          <TaleOfTheTapeVerdict
+            verdict={verdict}
+            activeFormat={format}
+            onSelectFormat={updateFormat}
+            onOpenPoster={() => setStatCardOpen(true)}
+            whatsappShareUrl={whatsappComparisonUrl}
+            isTrioMode={isTrioMode}
+          />
+        )}
 
         {/* Single-format missing stats notice */}
         {missingFormatPlayers.length > 0 && (
@@ -1209,7 +1675,88 @@ export default function ComparisonPage() {
         )}
 
         {/* Comparison Table */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden">
+        <div id="comparison-table" className="scroll-mt-24 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 overflow-hidden">
+          {selectedSeries.length > 0 && (
+            <div className="px-4 sm:px-6 py-3 bg-gray-50/80 dark:bg-slate-800/40 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'bn' ? 'পরিসংখ্যান ধরন' : 'Filter stat rows'}>
+                {(
+                  [
+                    { id: 'all' as const, labelEn: 'All Stats', labelBn: 'সব' },
+                    { id: 'batting' as const, labelEn: 'Batting', labelBn: 'ব্যাটিং' },
+                    { id: 'bowling' as const, labelEn: 'Bowling', labelBn: 'বোলিং' },
+                  ] as const
+                ).map((pill) => {
+                  const active = statGroup === pill.id;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => updateStatGroup(pill.id)}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-[#006a4e] text-white'
+                          : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border border-gray-200 dark:border-slate-700 hover:border-[#006a4e]/50'
+                      }`}
+                    >
+                      {lang === 'bn' ? pill.labelBn : pill.labelEn}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setHideEmptyRows((prev) => !prev)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                    hideEmptyRows
+                      ? 'bg-gray-900 dark:bg-white text-white dark:text-slate-950 border-gray-900 dark:border-white'
+                      : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700'
+                  }`}
+                >
+                  {lang === 'bn' ? 'ফাঁকা বাদ' : 'Hide empty'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEdgesOnly((prev) => !prev)}
+                  aria-pressed={edgesOnly}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                    edgesOnly
+                      ? 'bg-amber-400 text-gray-950 border-amber-400'
+                      : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-amber-400'
+                  }`}
+                >
+                  {lang === 'bn' ? 'শুধু এগিয়ে' : 'Edges only'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-xl p-0.5 gap-0.5">
+                  {(
+                    [
+                      { id: 'totals' as const, en: 'Totals', bn: 'মোট' },
+                      { id: 'perMatch' as const, en: 'Per Match', bn: 'ম্যাচ প্রতি' },
+                    ] as const
+                  ).map((modeOpt) => (
+                    <button
+                      key={modeOpt.id}
+                      type="button"
+                      onClick={() => setStatMode(modeOpt.id)}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        statMode === modeOpt.id
+                          ? 'bg-[#006a4e] text-white'
+                          : 'text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {lang === 'bn' ? modeOpt.bn : modeOpt.en}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] font-bold text-gray-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                  {lang === 'bn'
+                    ? `${formatNumber(filteredStatRows.length, 'bn')}টি`
+                    : `${filteredStatRows.length} rows`}
+                </span>
+              </div>
+            </div>
+          )}
+
           {!isTrioMode ? (
             /* Classic 2-Player Symmetric Table */
             <>
@@ -1249,15 +1796,16 @@ export default function ComparisonPage() {
 
               <div className="divide-y divide-gray-50 dark:divide-slate-800/80">
                 {playerA || playerB ? (
-                  STAT_ROWS.map((row, idx) => {
-                    const valA = statsA ? statsA[row.key] : undefined;
-                    const valB = statsB ? statsB[row.key] : undefined;
+                  filteredStatRows.map((row, idx) => {
+                    const valA = displayStatsA ? displayStatsA[row.key] : undefined;
+                    const valB = displayStatsB ? displayStatsB[row.key] : undefined;
                     const outcome = evaluateMultiRowOutcome(row, [
-                      { slot: 'A', stats: statsA },
-                      { slot: 'B', stats: statsB },
+                      { slot: 'A', stats: displayStatsA },
+                      { slot: 'B', stats: displayStatsB },
                     ]);
                     const bars = computeSlotBarWidths(row, { A: valA, B: valB }, ['A', 'B']);
-                    const label = t.common[row.labelKey];
+                    const label = getRowDisplayLabel(row);
+                    const diffText = formatDiffReadout(row, valA, valB);
 
                     const isTie = outcome.status === 'tie';
                     const isZero = outcome.status === 'zero';
@@ -1272,11 +1820,11 @@ export default function ComparisonPage() {
                         }`}
                       >
                         {/* Player A Value */}
-                        <div className="p-5 sm:p-6 text-center relative">
-                          <div className="flex items-center justify-center space-x-2">
-                            {aWins && <Crown className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />}
+                        <div className="p-4 sm:p-6 text-center relative">
+                          <div className="flex items-center justify-center space-x-1.5 sm:space-x-2">
+                            {aWins && <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" aria-hidden="true" />}
                             <span
-                              className={`text-lg font-black tabular-nums ${
+                              className={`text-base sm:text-lg font-black tabular-nums ${
                                 aWins
                                   ? 'text-[#006a4e] dark:text-emerald-400'
                                   : isTie
@@ -1289,7 +1837,7 @@ export default function ComparisonPage() {
                               {renderValue(row, valA)}
                             </span>
                           </div>
-                          <div className="absolute bottom-2 left-5 right-5 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                          <div className="absolute bottom-2 left-3 right-3 sm:left-5 sm:right-5 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
                             <div
                               className={`h-full transition-all duration-300 ${isTie ? 'bg-amber-400' : 'bg-[#006a4e] dark:bg-emerald-400'}`}
                               style={{ width: `${bars.A}%` }}
@@ -1297,8 +1845,8 @@ export default function ComparisonPage() {
                           </div>
                         </div>
 
-                        {/* Stat Label */}
-                        <div className="p-4 sm:p-5 text-center">
+                        {/* Stat Label & Delta */}
+                        <div className="p-3 sm:p-5 text-center">
                           <p className="text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">
                             {label}
                           </p>
@@ -1312,13 +1860,18 @@ export default function ComparisonPage() {
                               {t.comparePage.noStatData}
                             </p>
                           )}
+                          {!isTie && !isZero && diffText && (
+                            <p className="mt-1 text-[10px] sm:text-[11px] font-semibold text-gray-400 dark:text-slate-500 tabular-nums">
+                              {diffText}
+                            </p>
+                          )}
                         </div>
 
                         {/* Player B Value */}
-                        <div className="p-5 sm:p-6 text-center relative">
-                          <div className="flex items-center justify-center space-x-2">
+                        <div className="p-4 sm:p-6 text-center relative">
+                          <div className="flex items-center justify-center space-x-1.5 sm:space-x-2">
                             <span
-                              className={`text-lg font-black tabular-nums ${
+                              className={`text-base sm:text-lg font-black tabular-nums ${
                                 bWins
                                   ? 'text-[#f42a41] dark:text-rose-400'
                                   : isTie
@@ -1330,9 +1883,9 @@ export default function ComparisonPage() {
                             >
                               {renderValue(row, valB)}
                             </span>
-                            {bWins && <Crown className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />}
+                            {bWins && <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" aria-hidden="true" />}
                           </div>
-                          <div className="absolute bottom-2 left-5 right-5 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden flex justify-end">
+                          <div className="absolute bottom-2 left-3 right-3 sm:left-5 sm:right-5 h-1 bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden flex justify-end">
                             <div
                               className={`h-full transition-all duration-300 ${isTie ? 'bg-amber-400' : 'bg-[#f42a41] dark:bg-rose-400'}`}
                               style={{ width: `${bars.B}%` }}
@@ -1362,7 +1915,7 @@ export default function ComparisonPage() {
             <div className="overflow-x-auto">
               <div className="min-w-[600px]">
                 <div className="grid grid-cols-12 bg-gray-50/70 dark:bg-slate-800/60 border-b border-gray-100 dark:border-slate-800 items-center">
-                  <div className="col-span-3 p-4 sm:p-5 flex items-center justify-between gap-2 border-r border-gray-100 dark:border-slate-800">
+                  <div className="col-span-3 sticky left-0 z-10 bg-gray-50 dark:bg-slate-800 p-4 sm:p-5 flex items-center justify-between gap-2 border-r border-gray-100 dark:border-slate-700">
                     <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
                       {t.comparePage.statColumn}
                     </span>
@@ -1402,19 +1955,19 @@ export default function ComparisonPage() {
                 </div>
 
                 <div className="divide-y divide-gray-50 dark:divide-slate-800/80">
-                  {STAT_ROWS.map((row, idx) => {
+                  {filteredStatRows.map((row, idx) => {
                     const values = {
-                      A: statsA ? statsA[row.key] : undefined,
-                      B: statsB ? statsB[row.key] : undefined,
-                      C: statsC ? statsC[row.key] : undefined,
+                      A: displayStatsA ? displayStatsA[row.key] : undefined,
+                      B: displayStatsB ? displayStatsB[row.key] : undefined,
+                      C: displayStatsC ? displayStatsC[row.key] : undefined,
                     };
                     const outcome = evaluateMultiRowOutcome(row, [
-                      { slot: 'A', stats: statsA },
-                      { slot: 'B', stats: statsB },
-                      { slot: 'C', stats: statsC },
+                      { slot: 'A', stats: displayStatsA },
+                      { slot: 'B', stats: displayStatsB },
+                      { slot: 'C', stats: displayStatsC },
                     ]);
                     const bars = computeSlotBarWidths(row, values, ['A', 'B', 'C']);
-                    const label = t.common[row.labelKey];
+                    const label = getRowDisplayLabel(row);
                     const isZero = outcome.status === 'zero';
                     const isTie = outcome.status === 'tie';
 
@@ -1425,8 +1978,10 @@ export default function ComparisonPage() {
                           idx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-gray-50/40 dark:bg-slate-800/35'
                         }`}
                       >
-                        {/* Stat Label */}
-                        <div className="col-span-3 p-4 sm:p-5 border-r border-gray-100/70 dark:border-slate-800/80">
+                        {/* Stat Label (Sticky on mobile scroll) */}
+                        <div className={`col-span-3 sticky left-0 z-10 p-3.5 sm:p-5 border-r border-gray-100/70 dark:border-slate-800/80 ${
+                          idx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-gray-50 dark:bg-slate-900'
+                        }`}>
                           <p className="text-xs font-bold text-gray-700 dark:text-slate-200">
                             {label}
                           </p>
@@ -1536,6 +2091,9 @@ export default function ComparisonPage() {
           statsB={statsB}
           statsC={statsC}
           scorecard={activeScorecard}
+          verdictLine={
+            verdict ? (lang === 'bn' ? verdict.posterLineBn : verdict.posterLineEn) : undefined
+          }
         />
       )}
     </div>

@@ -2,7 +2,6 @@ import {
   FieldValue,
   collection,
   doc,
-  getDoc,
   getDocs,
   increment,
   limit,
@@ -12,6 +11,13 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  fetchWithCache,
+  getCachedValue,
+  isFirestoreNotFoundError,
+  setCachedValue,
+} from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 
 export type DebateSideKey = 'sideA' | 'sideB';
 
@@ -23,6 +29,8 @@ export interface DebateVoteTally {
 
 const LOCAL_STORAGE_KEY = 'cricketer_bd_debate_votes_v1';
 const DEBATE_ID_RE = /^[a-z0-9][a-z0-9-]{2,80}$/;
+const POLL_CACHE_KEY = 'poll_debate_votes';
+const POLL_CACHE_TTL_MS = 3 * 60_000;
 
 export function createEmptyDebateTally(debateId: string): DebateVoteTally {
   return {
@@ -75,26 +83,45 @@ export function saveLocalDebateVote(
 }
 
 /**
- * Fetches all Debate Arena tallies in a single bounded Firestore read.
+ * Fetches all Debate Arena tallies with a 3-minute TTL cache.
  */
-export async function fetchAllDebateVotes(): Promise<Record<string, DebateVoteTally>> {
-  try {
-    const q = query(collection(db, 'debateVotes'), limit(40));
-    const snap = await getDocs(q);
-    const out: Record<string, DebateVoteTally> = {};
-    snap.forEach((docSnap) => {
-      if (DEBATE_ID_RE.test(docSnap.id)) {
-        out[docSnap.id] = hydrateTally(docSnap.id, docSnap.data() as Record<string, unknown>);
+export async function fetchAllDebateVotes(force = false): Promise<Record<string, DebateVoteTally>> {
+  return fetchWithCache(
+    POLL_CACHE_KEY,
+    async () => {
+      try {
+        const q = query(collection(db, 'debateVotes'), limit(40));
+        const snap = await getDocs(q);
+        const out: Record<string, DebateVoteTally> = {};
+        snap.forEach((docSnap) => {
+          if (DEBATE_ID_RE.test(docSnap.id)) {
+            out[docSnap.id] = hydrateTally(docSnap.id, docSnap.data() as Record<string, unknown>);
+          }
+        });
+        recordFirestoreOp({
+          component: 'Polls / Debates',
+          category: 'Polls',
+          op: 'read',
+          count: Math.max(1, Object.keys(out).length),
+          detail: 'debateVotes',
+        });
+        return out;
+      } catch {
+        return {};
       }
-    });
-    return out;
-  } catch {
-    return {};
-  }
+    },
+    {
+      ttlMs: POLL_CACHE_TTL_MS,
+      force,
+      metricComponent: 'Polls / Debates',
+      metricCategory: 'Polls',
+      estimatedDocs: 12,
+    }
+  );
 }
 
 /**
- * Atomically casts a +1 community vote for Side A or Side B of a debate.
+ * Atomically casts a +1 community vote for Side A or Side B without a preceding getDoc() read on existing debates.
  */
 export async function castDebateVote(
   debateId: string,
@@ -103,32 +130,56 @@ export async function castDebateVote(
   if (!DEBATE_ID_RE.test(debateId)) return null;
   const fieldKey = side === 'sideA' ? 'sideAVotes' : 'sideBVotes';
   const ref = doc(db, 'debateVotes', debateId);
+  const cached = getCachedValue<Record<string, DebateVoteTally>>(POLL_CACHE_KEY);
+  const knownPrev = cached?.[debateId] ?? createEmptyDebateTally(debateId);
 
   try {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
+    try {
+      const updatePayload: Record<string, FieldValue> = {
+        [fieldKey]: increment(1),
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(ref, updatePayload);
+      recordFirestoreOp({
+        component: 'Polls / Debates',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Vote ${debateId} (${side})`,
+      });
+      recordFirestoreOp({
+        component: 'Polls / Debates',
+        category: 'Polls',
+        op: 'saved_read',
+        count: 1,
+        detail: 'Skipped pre-read getDoc()',
+      });
+      const next: DebateVoteTally = {
+        ...knownPrev,
+        [fieldKey]: knownPrev[fieldKey] + 1,
+      };
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [debateId]: next }, POLL_CACHE_TTL_MS);
+      return next;
+    } catch (err) {
+      if (!isFirestoreNotFoundError(err)) throw err;
       const base = createEmptyDebateTally(debateId);
-      const createPayload = {
+      await setDoc(ref, {
         ...base,
         [fieldKey]: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      };
-      await setDoc(ref, createPayload);
-      return { ...base, [fieldKey]: 1 };
+      });
+      recordFirestoreOp({
+        component: 'Polls / Debates',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Create vote ${debateId} (${side})`,
+      });
+      const next: DebateVoteTally = { ...base, [fieldKey]: 1 };
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [debateId]: next }, POLL_CACHE_TTL_MS);
+      return next;
     }
-
-    const updatePayload: Record<string, FieldValue> = {
-      [fieldKey]: increment(1),
-      updatedAt: serverTimestamp(),
-    };
-    await updateDoc(ref, updatePayload);
-
-    const prev = hydrateTally(debateId, existing.data() as Record<string, unknown>);
-    return {
-      ...prev,
-      [fieldKey]: prev[fieldKey] + 1,
-    };
   } catch {
     return null;
   }

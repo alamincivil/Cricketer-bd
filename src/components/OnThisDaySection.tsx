@@ -6,8 +6,10 @@ import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
+  Search,
   Sparkles,
   Trophy,
+  X,
 } from 'lucide-react';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -53,6 +55,7 @@ export default function OnThisDaySection() {
   const [activeMonth, setActiveMonth] = useState<number>(calendar.today.month);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [eventFilter, setEventFilter] = useState<EventFilter>('all');
+  const [eventQuery, setEventQuery] = useState('');
 
   const ot = t.onThisDay;
 
@@ -91,13 +94,26 @@ export default function OnThisDaySection() {
 
     const combined: CombinedCalendarEvent[] = [];
 
+    const q = eventQuery.trim().toLowerCase();
+
     if (eventFilter === 'all' || eventFilter === 'milestones') {
       for (const item of sourceMilestones) {
+        if (q) {
+          const loc = getLocalizedMilestone(item.milestone, lang);
+          const hay = `${loc.title} ${loc.description} ${item.milestone.title} ${item.year} ${item.milestone.era}`.toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
         combined.push({ kind: 'milestone', day: item.day, item });
       }
     }
     if (eventFilter === 'all' || eventFilter === 'birthdays') {
       for (const item of sourceBirthdays) {
+        if (q) {
+          const locName = getLocalizedPlayerName(item.player, lang).toLowerCase();
+          const bnDist = translateDistrict(item.player.district, 'bn').toLowerCase();
+          const hay = `${locName} ${item.player.knownAs} ${item.player.fullName} ${item.player.district || ''} ${bnDist} ${item.birthYear}`.toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
         combined.push({ kind: 'birthday', day: item.day, item });
       }
     }
@@ -112,7 +128,7 @@ export default function OnThisDaySection() {
     });
 
     return combined;
-  }, [activeMonthSummary, selectedDay, eventFilter]);
+  }, [activeMonthSummary, selectedDay, eventFilter, eventQuery, lang]);
 
   const handleSelectMonth = (month: number) => {
     setActiveMonth(month);
@@ -452,29 +468,57 @@ export default function OnThisDaySection() {
               )}
             </div>
 
-            {/* Event Type Filter */}
-            <div className="inline-flex items-center p-1 rounded-xl bg-gray-100 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 self-start lg:self-auto">
-              {(
-                [
-                  { id: 'all', label: ot.filterAll },
-                  { id: 'birthdays', label: ot.filterBirthdays },
-                  { id: 'milestones', label: ot.filterMilestones },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={eventFilter === option.id}
-                  onClick={() => setEventFilter(option.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flag-500 ${
-                    eventFilter === option.id
-                      ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 shadow-sm'
-                      : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Quick Event Search */}
+              <div className="relative w-full sm:w-52">
+                <Search
+                  className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={eventQuery}
+                  onChange={(e) => setEventQuery(e.target.value)}
+                  placeholder={lang === 'bn' ? 'খেলোয়াড় বা ঘটনা খুঁজুন...' : 'Filter events...'}
+                  aria-label={lang === 'bn' ? 'খেলোয়াড় বা ঘটনা খুঁজুন' : 'Filter calendar events'}
+                  className="w-full min-h-[38px] pl-8 pr-8 py-1.5 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 text-xs font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-flag-500/30 focus:border-flag-500"
+                />
+                {eventQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setEventQuery('')}
+                    aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear search'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              {/* Event Type Filter */}
+              <div className="inline-flex items-center p-1 rounded-xl bg-gray-100 dark:bg-slate-950 border border-gray-200 dark:border-slate-800">
+                {(
+                  [
+                    { id: 'all', label: ot.filterAll },
+                    { id: 'birthdays', label: ot.filterBirthdays },
+                    { id: 'milestones', label: ot.filterMilestones },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={eventFilter === option.id}
+                    onClick={() => setEventFilter(option.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flag-500 ${
+                      eventFilter === option.id
+                        ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 shadow-sm'
+                        : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -696,19 +740,39 @@ export default function OnThisDaySection() {
 
               <div className="divide-y divide-gray-100 dark:divide-slate-800/80 max-h-[460px] overflow-y-auto flex-1">
                 {activeMonthEvents.length === 0 ? (
-                  <div className="px-6 py-12 text-center">
+                  <div className="px-6 py-12 text-center space-y-3">
                     <p className="text-sm font-medium text-gray-500 dark:text-slate-400">
-                      {selectedDay !== null ? ot.noEventsOnDate : ot.noFilteredEventsInMonth}
+                      {eventQuery.trim()
+                        ? lang === 'bn'
+                          ? 'এই খোঁজের সাথে মিল পাওয়া যায়নি'
+                          : 'No events match your search in this view'
+                        : selectedDay !== null
+                          ? ot.noEventsOnDate
+                          : ot.noFilteredEventsInMonth}
                     </p>
-                    {selectedDay !== null && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDay(null)}
-                        className="mt-3 text-xs font-bold uppercase tracking-wider text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        {ot.showFullMonth}
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {selectedDay !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDay(null)}
+                          className="text-xs font-bold uppercase tracking-wider text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          {ot.showFullMonth}
+                        </button>
+                      )}
+                      {(eventQuery.trim() || eventFilter !== 'all') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEventQuery('');
+                            setEventFilter('all');
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          {lang === 'bn' ? 'ফিল্টার রিসেট' : 'Reset filters'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   activeMonthEvents.map((entry) => {

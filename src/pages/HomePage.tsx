@@ -21,6 +21,7 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
+  X,
 } from 'lucide-react';
 import { getDistrictStats, getLeaders } from '../services/players';
 import { useData } from '../contexts/DataContext';
@@ -28,7 +29,11 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { formatNumber } from '../i18n/translations';
 import PlayerCard from '../components/PlayerCard';
 import StatsHighlight from '../components/StatsHighlight';
-import LiveScores, { LiveTickerMatch } from '../components/LiveScores';
+import HomeFeatureSpotlight from '../components/HomeFeatureSpotlight';
+import HomeLiveScoreTicker from '../components/HomeLiveScoreTicker';
+import LiveScores from '../components/LiveScores';
+import MatchdayQuickHub from '../components/MatchdayQuickHub';
+import MatchdayRunRateTool from '../components/MatchdayRunRateTool';
 import DailyChallengeBanner from '../components/DailyChallengeBanner';
 import OnThisDaySection from '../components/OnThisDaySection';
 import EraHighlight from '../components/EraHighlight';
@@ -48,8 +53,8 @@ export default function HomePage() {
   const { lang, t } = useLanguage();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [hubTab, setHubTab] = useState<HubFilterGroup>('all');
+  const [hubQuery, setHubQuery] = useState('');
   const [showAllHubsMobile, setShowAllHubsMobile] = useState(false);
-  const [liveTickerMatches, setLiveTickerMatches] = useState<LiveTickerMatch[]>([]);
 
   const jersey1999 = useMemo(() => JERSEY_BY_ID.get('1999-wc-northampton'), []);
   const jersey2019 = useMemo(() => JERSEY_BY_ID.get('2019-wc-england'), []);
@@ -92,6 +97,8 @@ export default function HomePage() {
   return (
     <div className="pb-16">
       <SEOHead description={t.home.seoDesc} />
+      {/* Real-Time Live Score Ticker Banner */}
+      <HomeLiveScoreTicker />
       {/* Hero Section */}
       <section className="relative min-h-[520px] sm:min-h-[560px] lg:h-[600px] py-16 sm:py-20 flex items-center overflow-hidden bg-gradient-to-br from-flag-600 via-flag-500 to-gray-950">
         <div className="absolute inset-0 z-0">
@@ -153,72 +160,41 @@ export default function HomePage() {
                 {t.home.learnMore}
               </Link>
             </div>
+            {/* Quick-Jump Discovery Chips */}
+            <div
+              aria-label={lang === 'bn' ? 'দ্রুত নেভিগেশন' : 'Quick jump links'}
+              className="mt-6 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar max-w-2xl"
+            >
+              {[
+                { to: '/fixtures', label: lang === 'bn' ? 'লাইভ ও সূচি' : 'Live & Fixtures' },
+                { to: '/records', label: lang === 'bn' ? 'রেকর্ড বুক' : 'Record Book' },
+                { to: '/compare', label: lang === 'bn' ? 'খেলোয়াড় তুলনা' : 'Compare Players' },
+                { to: '/tigresses', label: lang === 'bn' ? 'টাইগ্রেস হাব' : 'Tigresses' },
+                { to: '/daily', label: lang === 'bn' ? 'ডেইলি চ্যালেঞ্জ' : 'Daily Challenge' },
+              ].map((chip) => (
+                <Link
+                  key={chip.to}
+                  to={chip.to}
+                  className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold text-white/95 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  {chip.label}
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
       </section>
-
-      {/* Conditional Live Match Ticker (renders only when a Bangladesh match is live) */}
-      {liveTickerMatches.length > 0 && (() => {
-        const primary = liveTickerMatches[0];
-        const extraCount = liveTickerMatches.length - 1;
-        return (
-          <div
-            role="region"
-            aria-label={t.home.liveTickerAria}
-            className="bg-[#062C20] dark:bg-emerald-950 text-white border-b border-emerald-700/40"
-          >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <span className="bg-flag-red-500 text-white px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider shrink-0">
-                  {t.home.liveBadge}
-                </span>
-                <p className="text-xs sm:text-sm font-bold text-white truncate">
-                  {primary.name}
-                  {primary.scoreLine ? (
-                    <span className="text-flag-gold-300 font-extrabold tabular-nums ml-2">
-                      {primary.scoreLine}
-                    </span>
-                  ) : primary.status ? (
-                    <span className="text-emerald-200 font-medium ml-2">
-                      {primary.status}
-                    </span>
-                  ) : null}
-                </p>
-                {extraCount > 0 && (
-                  <span className="hidden sm:inline-block text-[11px] font-bold text-emerald-200/80 whitespace-nowrap shrink-0 tabular-nums">
-                    +{formatNumber(extraCount, lang)} {t.home.liveMore}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-3 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const el = document.getElementById('live-scores');
-                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="text-xs font-extrabold text-flag-gold-300 hover:text-flag-gold-200 whitespace-nowrap cursor-pointer"
-                >
-                  {t.home.viewLiveScore}
-                </button>
-                <Link
-                  to="/fixtures#live"
-                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-100/90 hover:text-white whitespace-nowrap"
-                >
-                  <span>{t.home.matchdayLabel}</span>
-                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                </Link>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {/* Stats Section */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <StatsHighlight />
       </section>
+
+      {/* Returning Fan Quick Hub: Pinned Shortcuts, Radio & Recently Visited */}
+      <MatchdayQuickHub />
+
+      {/* Interactive Explore Spotlight: Dream XI, Record Chase, Districts Map */}
+      <HomeFeatureSpotlight players={players} />
 
       {/* Featured Players */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
@@ -242,8 +218,11 @@ export default function HomePage() {
       </section>
 
       <div id="live-scores" className="scroll-mt-20">
-        <LiveScores onLiveMatchesChange={setLiveTickerMatches} />
+        <LiveScores />
       </div>
+
+      {/* Zero-Firestore Matchday Utility: Run Rate & Chase Calculator */}
+      <MatchdayRunRateTool />
 
       {/* Daily Mystery Tiger Challenge Entry Banner */}
       <section
@@ -589,74 +568,133 @@ export default function HomePage() {
             },
           ];
 
-          const visible = hubTab === 'all' ? allHubs : allHubs.filter((h) => h.group === hubTab);
+          const normalizedQuery = hubQuery.trim().toLowerCase();
+          const byTab = hubTab === 'all' ? allHubs : allHubs.filter((h) => h.group === hubTab);
+          const visible = normalizedQuery
+            ? byTab.filter(
+                (h) =>
+                  h.title.toLowerCase().includes(normalizedQuery) ||
+                  h.desc.toLowerCase().includes(normalizedQuery) ||
+                  h.to.toLowerCase().includes(normalizedQuery)
+              )
+            : byTab;
 
           return (
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 dark:border-slate-800 pb-4">
-                {tabDefs.map((tab) => {
-                  const active = hubTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setHubTab(tab.id)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-flag-700 dark:bg-emerald-600 text-white shadow-xs'
-                          : 'bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-gray-700 dark:text-slate-300 hover:border-flag-500 dark:hover:border-emerald-500'
-                      }`}
-                    >
-                      <span>{tab.label}</span>
-                      <span
-                        className={`text-[11px] tabular-nums ${
-                          active ? 'text-emerald-100' : 'text-gray-400 dark:text-slate-500'
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-200 dark:border-slate-800 pb-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {tabDefs.map((tab) => {
+                    const active = hubTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setHubTab(tab.id)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-flag-700 dark:bg-emerald-600 text-white shadow-xs'
+                            : 'bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-gray-700 dark:text-slate-300 hover:border-flag-500 dark:hover:border-emerald-500'
                         }`}
                       >
-                        {formatNumber(tab.count, lang)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <span>{tab.label}</span>
+                        <span
+                          className={`text-[11px] tabular-nums ${
+                            active ? 'text-emerald-100' : 'text-gray-400 dark:text-slate-500'
+                          }`}
+                        >
+                          {formatNumber(tab.count, lang)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {visible.map((hub, idx) => {
-                  const Icon = hub.icon;
-                  const hideOnMobile = !showAllHubsMobile && idx >= 4;
-                  return (
-                    <Link
-                      key={hub.to}
-                      to={hub.to}
-                      className={`group rounded-2xl p-5 border bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border-gray-200/80 dark:border-slate-800 hover:border-flag-500/60 dark:hover:border-emerald-500/60 hover:shadow-lg transition-all flex-col justify-between gap-4 ${
-                        hideOnMobile ? 'hidden sm:flex' : 'flex'
-                      }`}
+                {/* Live Hub Filter Input */}
+                <div className="relative w-full sm:w-64 shrink-0">
+                  <Search
+                    className="w-4 h-4 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={hubQuery}
+                    onChange={(e) => setHubQuery(e.target.value)}
+                    placeholder={
+                      lang === 'bn' ? 'ভল্ট বা বিভাগ খুঁজুন...' : 'Filter hubs...'
+                    }
+                    aria-label={lang === 'bn' ? 'ভল্ট বা বিভাগ খুঁজুন' : 'Filter hubs'}
+                    className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-xs sm:text-sm font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-flag-500/40 focus:border-flag-500 transition-colors"
+                  />
+                  {hubQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setHubQuery('')}
+                      aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear filter'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
                     >
-                      <div>
-                        <div className="w-10 h-10 rounded-xl bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400 flex items-center justify-center mb-3.5">
-                          <Icon className="w-5 h-5" aria-hidden="true" />
-                        </div>
-                        <h3 className="text-base font-black tracking-tight text-gray-900 dark:text-white group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors">
-                          {hub.title}
-                        </h3>
-                        <p className="mt-1.5 text-xs leading-relaxed text-gray-600 dark:text-slate-400">
-                          {hub.desc}
-                        </p>
-                      </div>
-
-                      <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-flag-600 dark:text-emerald-400">
-                        <span>{t.home.openHub}</span>
-                        <ArrowRight
-                          className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    </Link>
-                  );
-                })}
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {visible.length > 4 && (
+              {visible.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
+                  <p className="text-sm font-bold text-gray-800 dark:text-slate-200">
+                    {lang === 'bn'
+                      ? 'এই নামে কোনো ভল্ট পাওয়া যায়নি'
+                      : 'No hubs match your filter'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubTab('all');
+                      setHubQuery('');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    {lang === 'bn' ? 'সব ভল্ট দেখুন' : 'Show all hubs'}
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {visible.map((hub, idx) => {
+                    const Icon = hub.icon;
+                    const hideOnMobile = !showAllHubsMobile && !normalizedQuery && idx >= 4;
+                    return (
+                      <Link
+                        key={hub.to}
+                        to={hub.to}
+                        className={`group rounded-2xl p-5 border bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border-gray-200/80 dark:border-slate-800 hover:border-flag-500/60 dark:hover:border-emerald-500/60 hover:shadow-lg transition-all flex-col justify-between gap-4 ${
+                          hideOnMobile ? 'hidden sm:flex' : 'flex'
+                        }`}
+                      >
+                        <div>
+                          <div className="w-10 h-10 rounded-xl bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400 flex items-center justify-center mb-3.5">
+                            <Icon className="w-5 h-5" aria-hidden="true" />
+                          </div>
+                          <h3 className="text-base font-black tracking-tight text-gray-900 dark:text-white group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors">
+                            {hub.title}
+                          </h3>
+                          <p className="mt-1.5 text-xs leading-relaxed text-gray-600 dark:text-slate-400">
+                            {hub.desc}
+                          </p>
+                        </div>
+
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-flag-600 dark:text-emerald-400">
+                          <span>{t.home.openHub}</span>
+                          <ArrowRight
+                            className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+
+              {visible.length > 4 && !normalizedQuery && (
                 <button
                   type="button"
                   onClick={() => setShowAllHubsMobile((prev) => !prev)}

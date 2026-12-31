@@ -1,23 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
+  ArrowUpDown,
   Award,
+  Bookmark,
   BookMarked,
   Check,
   Flame,
+  GitCompareArrows,
   ImageDown,
   Loader2,
-  Radar,
+  Search,
   Shield,
   Target,
   Trophy,
   Users,
   Vote,
+  X,
   Zap,
 } from 'lucide-react';
 import SEOHead from '../components/SEOHead';
 import PlayerAvatar from '../components/PlayerAvatar';
+import RecordChaseTracker from '../components/RecordChaseTracker';
 import StatCardModal from '../components/StatCardModal';
 import { useData } from '../contexts/DataContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -28,9 +33,9 @@ import {
   translateFormat,
 } from '../i18n/translations';
 import { getPlayerDivision } from '../services/players';
+import { normalizeBnDigits, useSavedRecords } from '../services/recordsBookmarks';
 import { Player } from '../types/player';
 import {
-  ActiveMilestoneWatchItem,
   LANDMARK_RECORDS,
   LandmarkCategory,
   LandmarkRecord,
@@ -40,8 +45,11 @@ import {
   PartnershipRecord,
   UNBREAKABLE_RECORD_BALLOT,
   UnbreakableRecordBallotItem,
-  computeActiveMilestoneWatch,
 } from '../data/recordsBook';
+import {
+  computeMilestoneChases,
+  computeRecordOvertakes,
+} from '../utils/recordChase';
 import {
   RecordVoteId,
   castRecordVote,
@@ -54,7 +62,11 @@ type SectionTab = 'all' | 'milestones' | 'partnerships' | 'landmarks' | 'h2h' | 
 type PartnershipFilter = 'All' | 'Test' | 'ODI' | 'T20I' | 'Women';
 type LandmarkFilter = 'all' | LandmarkCategory;
 type H2HFormatFilter = 'All' | 'Test' | 'ODI' | 'T20I';
-type MilestoneDivisionFilter = 'all' | 'men' | 'women';
+type H2HSortKey = 'default' | 'winRate' | 'played' | 'won' | 'lost';
+type PartnershipSortKey = 'runs' | 'newest' | 'oldest';
+type LandmarkSortKey = 'default' | 'newest' | 'oldest';
+
+const VALID_SECTIONS: SectionTab[] = ['all', 'milestones', 'partnerships', 'landmarks', 'h2h', 'vote'];
 
 function getFormatLabel(format: string, lang: 'en' | 'bn'): string {
   if (format === 'Test' || format === 'ODI' || format === 'T20I') {
@@ -67,19 +79,6 @@ function getFormatLabel(format: string, lang: 'en' | 'bn'): string {
     return lang === 'bn' ? 'সব ফরম্যাট' : 'All Formats';
   }
   return format;
-}
-
-function getMetricLabel(metric: ActiveMilestoneWatchItem['metric'], lang: 'en' | 'bn'): string {
-  switch (metric) {
-    case 'runs':
-      return lang === 'bn' ? 'রান' : 'Runs';
-    case 'wickets':
-      return lang === 'bn' ? 'উইকেট' : 'Wickets';
-    case 'matches':
-      return lang === 'bn' ? 'ম্যাচ' : 'Matches';
-    case 'hundreds':
-      return lang === 'bn' ? 'সেঞ্চুরি' : 'Centuries';
-  }
 }
 
 function getLandmarkCategoryLabel(cat: LandmarkCategory, lang: 'en' | 'bn'): string {
@@ -98,13 +97,78 @@ function getLandmarkCategoryLabel(cat: LandmarkCategory, lang: 'en' | 'bn'): str
 export default function RecordsPage() {
   const { players } = useData();
   const { lang } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activeSection, setActiveSection] = useState<SectionTab>('all');
-  const [partnershipFilter, setPartnershipFilter] = useState<PartnershipFilter>('All');
-  const [landmarkFilter, setLandmarkFilter] = useState<LandmarkFilter>('all');
-  const [h2hFormat, setH2HFormat] = useState<H2HFormatFilter>('All');
-  const [selectedOpponentId, setSelectedOpponentId] = useState<string>(OPPONENT_HEAD_TO_HEAD[0].id);
-  const [milestoneDivision, setMilestoneDivision] = useState<MilestoneDivisionFilter>('all');
+  const initialSection = searchParams.get('section') as SectionTab | null;
+  const [activeSection, setActiveSection] = useState<SectionTab>(
+    initialSection && VALID_SECTIONS.includes(initialSection) ? initialSection : 'all'
+  );
+  const [partnershipFilter, setPartnershipFilter] = useState<PartnershipFilter>(
+    (searchParams.get('pf') as PartnershipFilter) || 'All'
+  );
+  const [landmarkFilter, setLandmarkFilter] = useState<LandmarkFilter>(
+    (searchParams.get('lf') as LandmarkFilter) || 'all'
+  );
+  const [h2hFormat, setH2HFormat] = useState<H2HFormatFilter>(
+    (searchParams.get('hf') as H2HFormatFilter) || 'All'
+  );
+  const [partnershipSort, setPartnershipSort] = useState<PartnershipSortKey>('runs');
+  const [landmarkSort, setLandmarkSort] = useState<LandmarkSortKey>('default');
+  const [h2hSort, setH2HSort] = useState<H2HSortKey>('default');
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const { count: savedRecordsCount, isSaved: isRecordSaved, toggle: toggleRecordSaved } = useSavedRecords();
+  const [selectedOpponentId, setSelectedOpponentId] = useState<string>(
+    () =>
+      OPPONENT_HEAD_TO_HEAD.find((o) => o.id === searchParams.get('opp'))?.id ||
+      OPPONENT_HEAD_TO_HEAD[0].id
+  );
+  const [compareOpponentId, setCompareOpponentId] = useState<string | null>(() => {
+    const raw = searchParams.get('opp2');
+    return OPPONENT_HEAD_TO_HEAD.find((o) => o.id === raw)?.id || null;
+  });
+
+  const syncParam = (key: string, value: string, defaultValue: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === defaultValue) next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const selectSection = (next: SectionTab) => {
+    setActiveSection(next);
+    syncParam('section', next, 'all');
+  };
+
+  const selectPartnershipFilter = (next: PartnershipFilter) => {
+    setPartnershipFilter(next);
+    syncParam('pf', next, 'All');
+  };
+
+  const selectLandmarkFilter = (next: LandmarkFilter) => {
+    setLandmarkFilter(next);
+    syncParam('lf', next, 'all');
+  };
+
+  const selectH2HFormat = (next: H2HFormatFilter) => {
+    setH2HFormat(next);
+    syncParam('hf', next, 'All');
+  };
+
+  const selectOpponent = (oppId: string) => {
+    setSelectedOpponentId(oppId);
+    syncParam('opp', oppId, OPPONENT_HEAD_TO_HEAD[0].id);
+  };
+
+  const selectCompareOpponent = (oppId: string | null) => {
+    setCompareOpponentId(oppId);
+    syncParam('opp2', oppId || '', '');
+  };
 
   // Share Card Modal state
   const [activeShareCard, setActiveShareCard] = useState<RecordBookCardPayload | null>(null);
@@ -143,31 +207,100 @@ export default function RecordsPage() {
     return map;
   }, [players]);
 
-  const liveMilestones = useMemo(() => {
-    const items = computeActiveMilestoneWatch(players);
-    if (milestoneDivision === 'all') return items;
-    return items.filter((item) => getPlayerDivision(item.player) === milestoneDivision);
-  }, [players, milestoneDivision]);
+  const totalActiveChases = useMemo(
+    () => computeMilestoneChases(players).length + computeRecordOvertakes(players).length,
+    [players]
+  );
+
+  const normalizedQuery = normalizeBnDigits(searchQuery.trim()).toLowerCase();
 
   const filteredPartnerships = useMemo(() => {
-    if (partnershipFilter === 'All') return PARTNERSHIP_RECORDS;
-    if (partnershipFilter === 'Women') {
-      return PARTNERSHIP_RECORDS.filter((p) => p.division === 'women');
-    }
-    return PARTNERSHIP_RECORDS.filter(
-      (p) => p.division === 'men' && p.format === partnershipFilter
-    );
-  }, [partnershipFilter]);
+    const base = PARTNERSHIP_RECORDS.filter((p) => {
+      if (savedOnly && !isRecordSaved(`partnership-${p.id}`)) return false;
+      if (partnershipFilter === 'Women' && p.division !== 'women') return false;
+      if (
+        partnershipFilter !== 'All' &&
+        partnershipFilter !== 'Women' &&
+        !(p.division === 'men' && p.format === partnershipFilter)
+      ) {
+        return false;
+      }
+      if (normalizedQuery) {
+        const hay = normalizeBnDigits(
+          `${p.battersEn} ${p.battersBn} ${p.opponentEn} ${p.opponentBn} ${p.venueEn} ${p.venueBn} ${p.contextEn} ${p.contextBn} ${p.year} ${p.runs}`
+        ).toLowerCase();
+        if (!hay.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+    if (partnershipSort === 'newest') return [...base].sort((a, b) => b.year - a.year || b.runs - a.runs);
+    if (partnershipSort === 'oldest') return [...base].sort((a, b) => a.year - b.year || b.runs - a.runs);
+    return [...base].sort((a, b) => b.runs - a.runs);
+  }, [partnershipFilter, normalizedQuery, partnershipSort, savedOnly, isRecordSaved]);
 
   const filteredLandmarks = useMemo(() => {
-    if (landmarkFilter === 'all') return LANDMARK_RECORDS;
-    return LANDMARK_RECORDS.filter((r) => r.category === landmarkFilter);
-  }, [landmarkFilter]);
+    const base = LANDMARK_RECORDS.filter((r) => {
+      if (savedOnly && !isRecordSaved(`landmark-${r.id}`)) return false;
+      if (landmarkFilter !== 'all' && r.category !== landmarkFilter) return false;
+      if (normalizedQuery) {
+        const hay = normalizeBnDigits(
+          `${r.titleEn} ${r.titleBn} ${r.holderEn} ${r.holderBn} ${r.opponentEn} ${r.opponentBn} ${r.venueEn} ${r.venueBn} ${r.figure} ${r.year}`
+        ).toLowerCase();
+        if (!hay.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+    if (landmarkSort === 'newest') return [...base].sort((a, b) => b.year - a.year);
+    if (landmarkSort === 'oldest') return [...base].sort((a, b) => a.year - b.year);
+    return base;
+  }, [landmarkFilter, normalizedQuery, landmarkSort, savedOnly, isRecordSaved]);
+
+  const filteredOpponents = useMemo(() => {
+    const base = normalizedQuery
+      ? OPPONENT_HEAD_TO_HEAD.filter((o) =>
+          `${o.nameEn} ${o.nameBn} ${o.code} ${o.signatureWinEn} ${o.signatureWinBn}`
+            .toLowerCase()
+            .includes(normalizedQuery)
+        )
+      : [...OPPONENT_HEAD_TO_HEAD];
+
+    if (h2hSort === 'default') return base;
+    const statsFor = (opp: OpponentHeadToHead) => {
+      if (h2hFormat === 'Test') return opp.test;
+      if (h2hFormat === 'ODI') return opp.odi;
+      if (h2hFormat === 'T20I') return opp.t20i;
+      return {
+        played: opp.test.played + opp.odi.played + opp.t20i.played,
+        won: opp.test.won + opp.odi.won + opp.t20i.won,
+        lost: opp.test.lost + opp.odi.lost + opp.t20i.lost,
+        other: opp.test.other + opp.odi.other + opp.t20i.other,
+      };
+    };
+    return [...base].sort((a, b) => {
+      const sa = statsFor(a);
+      const sb = statsFor(b);
+      if (h2hSort === 'played') return sb.played - sa.played;
+      if (h2hSort === 'won') return sb.won - sa.won;
+      if (h2hSort === 'lost') return sb.lost - sa.lost;
+      const wa = sa.played > 0 ? sa.won / sa.played : 0;
+      const wb = sb.played > 0 ? sb.won / sb.played : 0;
+      return wb - wa;
+    });
+  }, [normalizedQuery, h2hSort, h2hFormat]);
 
   const selectedOpponent = useMemo(
     () => OPPONENT_HEAD_TO_HEAD.find((o) => o.id === selectedOpponentId) || OPPONENT_HEAD_TO_HEAD[0],
     [selectedOpponentId]
   );
+
+  const comparedOpponent = useMemo(() => {
+    if (!compareOpponentId) return null;
+    const found = OPPONENT_HEAD_TO_HEAD.find((o) => o.id === compareOpponentId);
+    if (!found || found.id === selectedOpponent.id) {
+      return OPPONENT_HEAD_TO_HEAD.find((o) => o.id !== selectedOpponent.id) || null;
+    }
+    return found;
+  }, [compareOpponentId, selectedOpponent.id]);
 
   const totalVotes = useMemo(
     () => Object.values(voteTallies).reduce((sum, count) => sum + count, 0),
@@ -273,38 +406,6 @@ export default function RecordsPage() {
     });
   };
 
-  const openMilestoneCard = (item: ActiveMilestoneWatchItem) => {
-    const nameEn = getLocalizedPlayerName(item.player, 'en');
-    const nameBn = getLocalizedPlayerName(item.player, 'bn');
-    const metricEn = getMetricLabel(item.metric, 'en');
-    const metricBn = getMetricLabel(item.metric, 'bn');
-    const fmtEn = getFormatLabel(item.format, 'en');
-    const fmtBn = getFormatLabel(item.format, 'bn');
-
-    setActiveShareCard({
-      id: `milestone-${item.id}`,
-      categoryLabelEn: 'Live Milestone Radar',
-      categoryLabelBn: 'লাইভ মাইলফলক রাডার',
-      formatLabelEn: fmtEn,
-      formatLabelBn: fmtBn,
-      figure: `${item.remaining}`,
-      figureLabelEn: `${metricEn} To Reach ${item.target.toLocaleString()}`,
-      figureLabelBn: `${formatNumber(item.target, 'bn')} ${metricBn}-এ বাকি`,
-      titleEn: `${nameEn} Chasing ${item.target.toLocaleString()} ${fmtEn} ${metricEn}`,
-      titleBn: `${formatNumber(item.target, 'bn')} ${fmtBn} ${metricBn}-এর দোরগোড়ায় ${nameBn}`,
-      holderEn: `${item.current.toLocaleString()} / ${item.target.toLocaleString()} ${metricEn}`,
-      holderBn: `${formatNumber(item.current, 'bn')} / ${formatNumber(item.target, 'bn')} ${metricBn}`,
-      metaLineEn: `Active Bangladesh International · ${item.progressPct}% Complete`,
-      metaLineBn: `বর্তমান বাংলাদেশ আন্তর্জাতিক তারকা · ${formatNumber(item.progressPct, 'bn')}% সম্পন্ন`,
-      contextEn: `Only ${item.remaining.toLocaleString()} more ${metricEn.toLowerCase()} needed in ${fmtEn} cricket to join Bangladesh’s milestone club.`,
-      contextBn: `${fmtBn} ক্রিকেটে বাংলাদেশের এই ঐতিহাসিক মাইলফলক ছুঁতে আর মাত্র ${formatNumber(item.remaining, 'bn')} ${metricBn} প্রয়োজন।`,
-      accentTone: getPlayerDivision(item.player) === 'women' ? 'crimson' : 'gold',
-      progressPct: item.progressPct,
-      progressLabelEn: `${item.progressPct}% towards ${item.target.toLocaleString()} ${metricEn}`,
-      progressLabelBn: `${formatNumber(item.target, 'bn')} ${metricBn}-এর পথে ${formatNumber(item.progressPct, 'bn')}% অগ্রগতি`,
-    });
-  };
-
   const openOpponentCard = (opp: OpponentHeadToHead) => {
     const stats = getOpponentStatsForFormat(opp, h2hFormat);
     const winPct = stats.played > 0 ? Math.round((stats.won / stats.played) * 100) : 0;
@@ -380,12 +481,12 @@ export default function RecordsPage() {
   const showH2H = activeSection === 'all' || activeSection === 'h2h';
   const showVote = activeSection === 'all' || activeSection === 'vote';
 
-  const sectionTabs: { id: SectionTab; labelEn: string; labelBn: string }[] = [
+  const sectionTabs: { id: SectionTab; labelEn: string; labelBn: string; count?: number }[] = [
     { id: 'all', labelEn: 'Full Record Book', labelBn: 'সম্পূর্ণ রেকর্ড বুক' },
-    { id: 'milestones', labelEn: 'Live Milestone Radar', labelBn: 'লাইভ মাইলফলক রাডার' },
-    { id: 'partnerships', labelEn: 'Partnerships', labelBn: 'সর্বোচ্চ জুটি' },
-    { id: 'landmarks', labelEn: 'Fastest & Landmarks', labelBn: 'দ্রুততম ও দলীয়' },
-    { id: 'h2h', labelEn: 'Opponent H2H', labelBn: 'প্রতিপক্ষ মুখোমুখি' },
+    { id: 'milestones', labelEn: 'Record Chase Tracker', labelBn: 'রেকর্ড চেজ ট্র্যাকার', count: totalActiveChases },
+    { id: 'partnerships', labelEn: 'Partnerships', labelBn: 'সর্বোচ্চ জুটি', count: filteredPartnerships.length },
+    { id: 'landmarks', labelEn: 'Fastest & Landmarks', labelBn: 'দ্রুততম ও দলীয়', count: filteredLandmarks.length },
+    { id: 'h2h', labelEn: 'Opponent H2H', labelBn: 'প্রতিপক্ষ মুখোমুখি', count: filteredOpponents.length },
     { id: 'vote', labelEn: 'Unbreakable Vote', labelBn: 'অভঙ্গনীয় ভোট' },
   ];
 
@@ -482,10 +583,10 @@ export default function RecordsPage() {
             </div>
             <div>
               <div className="text-2xl sm:text-3xl font-black text-emerald-300 tabular-nums">
-                {formatNumber(liveMilestones.length, lang)}
+                {formatNumber(totalActiveChases, lang)}
               </div>
               <div className="text-xs font-semibold text-emerald-100/80 mt-0.5">
-                {lang === 'bn' ? 'সক্রিয় মাইলফলক রাডার' : 'Live Active Milestones'}
+                {lang === 'bn' ? 'সক্রিয় রেকর্ড চেজ' : 'Active Record Chases'}
               </div>
             </div>
           </div>
@@ -494,178 +595,144 @@ export default function RecordsPage() {
 
       {/* Sticky Section Filter Bar */}
       <div className="sticky top-16 z-20 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-gray-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {sectionTabs.map((tab) => {
-            const active = activeSection === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveSection(tab.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
-                  active
-                    ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
-                    : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-800 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
-                }`}
-              >
-                {lang === 'bn' ? tab.labelBn : tab.labelEn}
-              </button>
-            );
-          })}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {sectionTabs.map((tab) => {
+              const active = activeSection === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => selectSection(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                    active
+                      ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-800 hover:border-flag-500/60 dark:hover:border-emerald-500/60'
+                  }`}
+                >
+                  <span>{lang === 'bn' ? tab.labelBn : tab.labelEn}</span>
+                  {typeof tab.count === 'number' && (
+                    <span
+                      className={`text-[11px] tabular-nums ${
+                        active ? 'text-emerald-100' : 'text-gray-400 dark:text-slate-500'
+                      }`}
+                    >
+                      {formatNumber(tab.count, lang)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 w-full lg:w-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSavedOnly((prev) => {
+                  const next = !prev;
+                  if (next && activeSection !== 'all' && activeSection !== 'partnerships' && activeSection !== 'landmarks') {
+                    selectSection('all');
+                  }
+                  return next;
+                });
+              }}
+              aria-pressed={savedOnly}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                savedOnly
+                  ? 'bg-flag-gold-400 border-flag-gold-400 text-gray-950'
+                  : 'bg-gray-50 dark:bg-slate-900 border-gray-200 dark:border-slate-800 text-gray-700 dark:text-slate-200 hover:border-flag-gold-400'
+              }`}
+            >
+              <Bookmark className={`w-3.5 h-3.5 ${savedOnly ? 'fill-current' : ''}`} aria-hidden="true" />
+              <span>
+                {lang === 'bn' ? 'সংরক্ষিত' : 'Saved'} ({formatNumber(savedRecordsCount, lang)})
+              </span>
+            </button>
+
+            <div className="relative flex-1 lg:w-64 shrink-0">
+              <Search
+                className="w-4 h-4 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  lang === 'bn' ? 'রেকর্ড, জুটি বা প্রতিপক্ষ খুঁজুন...' : 'Search records, pairs, rivals...'
+                }
+                aria-label={
+                  lang === 'bn' ? 'রেকর্ড, জুটি বা প্রতিপক্ষ খুঁজুন' : 'Search records, pairs, rivals'
+                }
+                className="w-full min-h-[38px] pl-9 pr-9 py-1.5 rounded-xl bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-xs sm:text-sm font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-flag-500/40 focus:border-flag-500 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear search'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-16">
+        {normalizedQuery && (
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-slate-300">
+              <span className="font-bold text-gray-900 dark:text-white">
+                {lang === 'bn'
+                  ? `“${searchQuery.trim()}” এর ফলাফল:`
+                  : `Matches for “${searchQuery.trim()}”:`}
+              </span>
+              <button
+                type="button"
+                onClick={() => selectSection('partnerships')}
+                className="font-semibold hover:text-flag-600 dark:hover:text-emerald-400 cursor-pointer tabular-nums"
+              >
+                {lang === 'bn' ? 'জুটি' : 'Partnerships'} {formatNumber(filteredPartnerships.length, lang)}
+              </button>
+              <span aria-hidden="true" className="text-gray-300 dark:text-slate-700">·</span>
+              <button
+                type="button"
+                onClick={() => selectSection('landmarks')}
+                className="font-semibold hover:text-flag-600 dark:hover:text-emerald-400 cursor-pointer tabular-nums"
+              >
+                {lang === 'bn' ? 'রেকর্ড' : 'Landmarks'} {formatNumber(filteredLandmarks.length, lang)}
+              </button>
+              <span aria-hidden="true" className="text-gray-300 dark:text-slate-700">·</span>
+              <button
+                type="button"
+                onClick={() => selectSection('h2h')}
+                className="font-semibold hover:text-flag-600 dark:hover:text-emerald-400 cursor-pointer tabular-nums"
+              >
+                {lang === 'bn' ? 'প্রতিপক্ষ' : 'Rivals'} {formatNumber(filteredOpponents.length, lang)}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="font-bold text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+            >
+              {lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear search'}
+            </button>
+          </div>
+        )}
+
         {/* =================================================================
             SECTION 1: LIVE ACTIVE TIGERS MILESTONE WATCH RADAR
            ================================================================= */}
         {showMilestones && (
-          <section aria-labelledby="section-milestone-radar">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-gray-200 dark:border-slate-800">
-              <div>
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-flag-600 dark:text-emerald-400 flex items-center gap-1.5 mb-1.5">
-                  <Radar className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {lang === 'bn' ? 'লাইভ ডাটাবেস থেকে স্বয়ংক্রিয় গণনা' : 'AUTO-COMPUTED FROM LIVE ROSTER'}
-                  </span>
-                </p>
-                <h2
-                  id="section-milestone-radar"
-                  className="text-2xl sm:text-3xl font-black tracking-tight text-gray-900 dark:text-white"
-                >
-                  {lang === 'bn' ? 'সক্রিয় টাইগারদের মাইলফলক রাডার' : 'Active Tigers Milestone Radar'}
-                </h2>
-                <p className="text-sm text-gray-600 dark:text-slate-400 mt-1">
-                  {lang === 'bn'
-                    ? 'বর্তমান পুরুষ ও নারী দলের যেসব ক্রিকেটার বড় রান, উইকেট, ম্যাচ বা সেঞ্চুরির মাইলফলকের খুব কাছাকাছি রয়েছেন।'
-                    : 'Current Men’s and Women’s internationals closing in on major runs, wickets, caps, and century landmarks.'}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {(
-                  [
-                    { id: 'all', en: 'All Squads', bn: 'সব দল' },
-                    { id: 'men', en: "Men's", bn: 'পুরুষ' },
-                    { id: 'women', en: "Women's", bn: 'নারী' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setMilestoneDivision(opt.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
-                      milestoneDivision === opt.id
-                        ? 'bg-gray-900 dark:bg-white text-white dark:text-slate-950 border-gray-900 dark:border-white'
-                        : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-800 hover:border-gray-400'
-                    }`}
-                  >
-                    {lang === 'bn' ? opt.bn : opt.en}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {liveMilestones.length === 0 ? (
-              <div className="mt-6 rounded-2xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-gray-600 dark:text-slate-400">
-                {lang === 'bn'
-                  ? 'এই বিভাগে বর্তমানে কোনো আসন্ন মাইলফলক তালিকাভুক্ত নেই।'
-                  : 'No active milestones currently within radar threshold for this division.'}
-              </div>
-            ) : (
-              <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {liveMilestones.slice(0, 9).map((item) => {
-                  const div = getPlayerDivision(item.player);
-                  const playerName = getLocalizedPlayerName(item.player, lang);
-                  const fmtLabel = getFormatLabel(item.format, lang);
-                  const metricLabel = getMetricLabel(item.metric, lang);
-
-                  return (
-                    <article
-                      key={item.id}
-                      className="rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4 hover:border-flag-500/60 dark:hover:border-emerald-500/60 transition-colors"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-3">
-                          <Link
-                            to={`/players/${item.player.id}`}
-                            className="flex items-center gap-3 min-w-0 group"
-                          >
-                            <PlayerAvatar
-                              name={item.player.knownAs}
-                              imageUrl={item.player.imageUrl}
-                              size="md"
-                              division={div}
-                            />
-                            <div className="min-w-0">
-                              <h3 className="text-base font-extrabold text-gray-900 dark:text-white group-hover:text-flag-600 dark:group-hover:text-emerald-400 transition-colors truncate">
-                                {playerName}
-                              </h3>
-                              <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">
-                                {fmtLabel} · {metricLabel}
-                                {div === 'women'
-                                  ? ` · ${lang === 'bn' ? 'নারী দল' : "Women's"}`
-                                  : ''}
-                              </p>
-                            </div>
-                          </Link>
-
-                          <div className="text-right shrink-0">
-                            <div className="text-xl font-black text-flag-600 dark:text-emerald-400 tabular-nums leading-none">
-                              {formatNumber(item.remaining, lang)}
-                            </div>
-                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500 dark:text-slate-400 mt-1">
-                              {lang === 'bn' ? 'বাকি' : 'TO GO'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-4">
-                          <div className="flex items-baseline justify-between text-xs mb-1.5">
-                            <span className="font-bold text-gray-700 dark:text-slate-200 tabular-nums">
-                              {formatNumber(item.current, lang)} / {formatNumber(item.target, lang)}{' '}
-                              {metricLabel}
-                            </span>
-                            <span className="font-extrabold text-gray-500 dark:text-slate-400 tabular-nums">
-                              {formatNumber(item.progressPct, lang)}%
-                            </span>
-                          </div>
-                          <div className="h-2 rounded-full bg-gray-100 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                div === 'women'
-                                  ? 'bg-flag-red-500'
-                                  : 'bg-flag-500 dark:bg-emerald-500'
-                              }`}
-                              style={{ width: `${Math.max(8, Math.min(100, item.progressPct))}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-gray-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <Link
-                          to={`/players/${item.player.id}`}
-                          className="text-xs font-bold text-gray-600 dark:text-slate-300 hover:text-flag-600 dark:hover:text-emerald-400 inline-flex items-center gap-1"
-                        >
-                          <span>{lang === 'bn' ? 'প্রোফাইল দেখুন' : 'View Profile'}</span>
-                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => openMilestoneCard(item)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-flag-600 dark:text-emerald-400 hover:bg-flag-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                        >
-                          <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{lang === 'bn' ? 'কার্ড শেয়ার' : 'Share Card'}</span>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          <RecordChaseTracker
+            players={players}
+            onShareCard={setActiveShareCard}
+          />
         )}
 
         {/* =================================================================
@@ -708,8 +775,8 @@ export default function RecordsPage() {
                   <button
                     key={fmt}
                     type="button"
-                    onClick={() => setPartnershipFilter(fmt)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
+                    onClick={() => selectPartnershipFilter(fmt)}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                       partnershipFilter === fmt
                         ? 'bg-gray-900 dark:bg-white text-white dark:text-slate-950 border-gray-900 dark:border-white'
                         : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-800 hover:border-gray-400'
@@ -722,9 +789,37 @@ export default function RecordsPage() {
                       : getFormatLabel(fmt, lang)}
                   </button>
                 ))}
+                <select
+                  value={partnershipSort}
+                  onChange={(e) => setPartnershipSort(e.target.value as PartnershipSortKey)}
+                  aria-label={lang === 'bn' ? 'জুটি সাজানোর ক্রম' : 'Sort partnerships'}
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-xs font-bold text-gray-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-flag-500/30"
+                >
+                  <option value="runs">{lang === 'bn' ? 'সর্বোচ্চ রান' : 'Highest Runs'}</option>
+                  <option value="newest">{lang === 'bn' ? 'সাম্প্রতিক' : 'Newest First'}</option>
+                  <option value="oldest">{lang === 'bn' ? 'প্রাচীনতম' : 'Earliest First'}</option>
+                </select>
               </div>
             </div>
 
+            {filteredPartnerships.length === 0 ? (
+              <div className="mt-6 rounded-2xl border border-dashed border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
+                <p className="text-sm font-bold text-gray-800 dark:text-slate-200">
+                  {lang === 'bn' ? 'কোনো জুটি রেকর্ড পাওয়া যায়নি' : 'No partnerships match your filter'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectPartnershipFilter('All');
+                    setSavedOnly(false);
+                    setSearchQuery('');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  {lang === 'bn' ? 'ফিল্টার রিসেট' : 'Reset filters'}
+                </button>
+              </div>
+            ) : (
             <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-5">
               {filteredPartnerships.map((rec) => {
                 const figureStr = `${rec.runs}${rec.unbroken ? '*' : ''}`;
@@ -783,19 +878,46 @@ export default function RecordsPage() {
                         ))}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => openPartnershipCard(rec)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-flag-600 dark:text-emerald-400 hover:bg-flag-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{lang === 'bn' ? 'কার্ড শেয়ার' : 'Share Card'}</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleRecordSaved(`partnership-${rec.id}`)}
+                          aria-pressed={isRecordSaved(`partnership-${rec.id}`)}
+                          aria-label={
+                            isRecordSaved(`partnership-${rec.id}`)
+                              ? lang === 'bn'
+                                ? 'সংরক্ষিত রেকর্ড থেকে সরান'
+                                : 'Remove saved record'
+                              : lang === 'bn'
+                                ? 'রেকর্ড সংরক্ষণ করুন'
+                                : 'Save record'
+                          }
+                          className={`min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                            isRecordSaved(`partnership-${rec.id}`)
+                              ? 'bg-flag-gold-400 border-flag-gold-400 text-gray-950'
+                              : 'bg-gray-50 dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-400 hover:text-flag-600 dark:hover:text-emerald-400'
+                          }`}
+                        >
+                          <Bookmark
+                            className={`w-3.5 h-3.5 ${isRecordSaved(`partnership-${rec.id}`) ? 'fill-current' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openPartnershipCard(rec)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-flag-600 dark:text-emerald-400 hover:bg-flag-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{lang === 'bn' ? 'কার্ড শেয়ার' : 'Share Card'}</span>
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );
               })}
             </div>
+            )}
           </section>
         )}
 
@@ -879,8 +1001,8 @@ export default function RecordsPage() {
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setLandmarkFilter(cat.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
+                    onClick={() => selectLandmarkFilter(cat.id)}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                       landmarkFilter === cat.id
                         ? 'bg-gray-900 dark:bg-white text-white dark:text-slate-950 border-gray-900 dark:border-white'
                         : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-800 hover:border-gray-400'
@@ -889,9 +1011,37 @@ export default function RecordsPage() {
                     {lang === 'bn' ? cat.bn : cat.en}
                   </button>
                 ))}
+                <select
+                  value={landmarkSort}
+                  onChange={(e) => setLandmarkSort(e.target.value as LandmarkSortKey)}
+                  aria-label={lang === 'bn' ? 'রেকর্ড সাজানোর ক্রম' : 'Sort landmarks'}
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-xs font-bold text-gray-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-flag-500/30"
+                >
+                  <option value="default">{lang === 'bn' ? 'নির্বাচিত ক্রম' : 'Featured'}</option>
+                  <option value="newest">{lang === 'bn' ? 'সাম্প্রতিক' : 'Newest First'}</option>
+                  <option value="oldest">{lang === 'bn' ? 'প্রাচীনতম' : 'Earliest First'}</option>
+                </select>
               </div>
             </div>
 
+            {filteredLandmarks.length === 0 ? (
+              <div className="mt-6 rounded-2xl border border-dashed border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
+                <p className="text-sm font-bold text-gray-800 dark:text-slate-200">
+                  {lang === 'bn' ? 'কোনো রেকর্ড পাওয়া যায়নি' : 'No landmark records match your filter'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectLandmarkFilter('all');
+                    setSavedOnly(false);
+                    setSearchQuery('');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  {lang === 'bn' ? 'ফিল্টার রিসেট' : 'Reset filters'}
+                </button>
+              </div>
+            ) : (
             <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredLandmarks.map((rec) => {
                 const primaryPlayer = rec.playerIds[0] ? playerMap.get(rec.playerIds[0]) : undefined;
@@ -957,19 +1107,46 @@ export default function RecordsPage() {
                         </span>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => openLandmarkCard(rec)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-flag-600 dark:text-emerald-400 hover:bg-flag-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{lang === 'bn' ? 'কার্ড শেয়ার' : 'Share Card'}</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleRecordSaved(`landmark-${rec.id}`)}
+                          aria-pressed={isRecordSaved(`landmark-${rec.id}`)}
+                          aria-label={
+                            isRecordSaved(`landmark-${rec.id}`)
+                              ? lang === 'bn'
+                                ? 'সংরক্ষিত রেকর্ড থেকে সরান'
+                                : 'Remove saved record'
+                              : lang === 'bn'
+                                ? 'রেকর্ড সংরক্ষণ করুন'
+                                : 'Save record'
+                          }
+                          className={`min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                            isRecordSaved(`landmark-${rec.id}`)
+                              ? 'bg-flag-gold-400 border-flag-gold-400 text-gray-950'
+                              : 'bg-gray-50 dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-400 hover:text-flag-600 dark:hover:text-emerald-400'
+                          }`}
+                        >
+                          <Bookmark
+                            className={`w-3.5 h-3.5 ${isRecordSaved(`landmark-${rec.id}`) ? 'fill-current' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openLandmarkCard(rec)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-flag-600 dark:text-emerald-400 hover:bg-flag-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{lang === 'bn' ? 'কার্ড শেয়ার' : 'Share Card'}</span>
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );
               })}
             </div>
+            )}
           </section>
         )}
 
@@ -1004,7 +1181,7 @@ export default function RecordsPage() {
                   <button
                     key={fmt}
                     type="button"
-                    onClick={() => setH2HFormat(fmt)}
+                    onClick={() => selectH2HFormat(fmt)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                       h2hFormat === fmt
                         ? 'bg-gray-900 dark:bg-white text-white dark:text-slate-950 border-gray-900 dark:border-white'
@@ -1021,7 +1198,31 @@ export default function RecordsPage() {
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Mobile Quick-Pick Rival Chips */}
+            <div className="mt-5 flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              {OPPONENT_HEAD_TO_HEAD.map((opp) => {
+                const active = opp.id === selectedOpponent.id;
+                const isSecond = comparedOpponent?.id === opp.id;
+                return (
+                  <button
+                    key={opp.id}
+                    type="button"
+                    onClick={() => selectOpponent(opp.id)}
+                    className={`min-h-[40px] px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-flag-500 text-white border-flag-500'
+                        : isSecond
+                          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                          : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-800'
+                    }`}
+                  >
+                    {opp.code}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 lg:mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Left: Archival Data Table */}
               <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 overflow-hidden">
                 <div className="overflow-x-auto">
@@ -1029,15 +1230,65 @@ export default function RecordsPage() {
                     <thead>
                       <tr className="border-b border-gray-200 dark:border-slate-800 bg-gray-50/80 dark:bg-slate-950/60 text-[11px] font-extrabold uppercase tracking-wider text-gray-500 dark:text-slate-400">
                         <th className="py-3.5 px-4">{lang === 'bn' ? 'প্রতিপক্ষ' : 'Opponent'}</th>
-                        <th className="py-3.5 px-3 text-right">{lang === 'bn' ? 'ম্যাচ' : 'P'}</th>
-                        <th className="py-3.5 px-3 text-right">{lang === 'bn' ? 'জয়' : 'W'}</th>
-                        <th className="py-3.5 px-3 text-right">{lang === 'bn' ? 'হার' : 'L'}</th>
+                        <th className="py-3.5 px-3 text-right" aria-sort={h2hSort === 'played' ? 'descending' : 'none'}>
+                          <button
+                            type="button"
+                            onClick={() => setH2HSort((prev) => (prev === 'played' ? 'default' : 'played'))}
+                            className={`inline-flex items-center gap-1 cursor-pointer hover:text-gray-900 dark:hover:text-white ${
+                              h2hSort === 'played' ? 'text-flag-600 dark:text-emerald-400' : ''
+                            }`}
+                          >
+                            <span>{lang === 'bn' ? 'ম্যাচ' : 'P'}</span>
+                            <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </th>
+                        <th className="py-3.5 px-3 text-right" aria-sort={h2hSort === 'won' ? 'descending' : 'none'}>
+                          <button
+                            type="button"
+                            onClick={() => setH2HSort((prev) => (prev === 'won' ? 'default' : 'won'))}
+                            className={`inline-flex items-center gap-1 cursor-pointer hover:text-gray-900 dark:hover:text-white ${
+                              h2hSort === 'won' ? 'text-flag-600 dark:text-emerald-400' : ''
+                            }`}
+                          >
+                            <span>{lang === 'bn' ? 'জয়' : 'W'}</span>
+                            <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </th>
+                        <th className="py-3.5 px-3 text-right" aria-sort={h2hSort === 'lost' ? 'descending' : 'none'}>
+                          <button
+                            type="button"
+                            onClick={() => setH2HSort((prev) => (prev === 'lost' ? 'default' : 'lost'))}
+                            className={`inline-flex items-center gap-1 cursor-pointer hover:text-gray-900 dark:hover:text-white ${
+                              h2hSort === 'lost' ? 'text-flag-600 dark:text-emerald-400' : ''
+                            }`}
+                          >
+                            <span>{lang === 'bn' ? 'হার' : 'L'}</span>
+                            <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </th>
                         <th className="py-3.5 px-3 text-right">{lang === 'bn' ? 'ড্র/অন্য' : 'D/NR'}</th>
-                        <th className="py-3.5 px-4 text-right">{lang === 'bn' ? 'জয়ের হার' : 'Win %'}</th>
+                        <th className="py-3.5 px-4 text-right" aria-sort={h2hSort === 'winRate' ? 'descending' : 'none'}>
+                          <button
+                            type="button"
+                            onClick={() => setH2HSort((prev) => (prev === 'winRate' ? 'default' : 'winRate'))}
+                            className={`inline-flex items-center gap-1 cursor-pointer hover:text-gray-900 dark:hover:text-white ${
+                              h2hSort === 'winRate' ? 'text-flag-600 dark:text-emerald-400' : ''
+                            }`}
+                          >
+                            <span>{lang === 'bn' ? 'জয়ের হার' : 'Win %'}</span>
+                            <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 dark:divide-slate-800 text-sm">
-                      {OPPONENT_HEAD_TO_HEAD.map((opp) => {
+                      {filteredOpponents.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-10 px-4 text-center text-sm font-semibold text-gray-500 dark:text-slate-400">
+                            {lang === 'bn' ? 'কোনো প্রতিপক্ষ পাওয়া যায়নি' : 'No rivals match your search'}
+                          </td>
+                        </tr>
+                      ) : filteredOpponents.map((opp) => {
                         const stats = getOpponentStatsForFormat(opp, h2hFormat);
                         const winRate =
                           stats.played > 0 ? Math.round((stats.won / stats.played) * 100) : 0;
@@ -1046,7 +1297,7 @@ export default function RecordsPage() {
                         return (
                           <tr
                             key={opp.id}
-                            onClick={() => setSelectedOpponentId(opp.id)}
+                            onClick={() => selectOpponent(opp.id)}
                             className={`cursor-pointer transition-colors ${
                               isSelected
                                 ? 'bg-flag-50/80 dark:bg-emerald-950/50'
@@ -1102,29 +1353,157 @@ export default function RecordsPage() {
                 </div>
               </div>
 
-              {/* Right: Selected Opponent Editorial Dossier */}
-              <aside className="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-6 space-y-5">
+              {/* Right: Selected Opponent Editorial Dossier / Side-by-Side Rival Compare */}
+              <aside className="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 sm:p-6 space-y-5">
                 <div className="flex items-start justify-between gap-3 pb-4 border-b border-gray-100 dark:border-slate-800">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-[11px] font-extrabold uppercase tracking-widest text-flag-600 dark:text-emerald-400">
-                      {lang === 'bn' ? 'প্রতিপক্ষ ডসিয়ার' : 'RIVAL DOSSIER'} · {selectedOpponent.code}
+                      {comparedOpponent
+                        ? lang === 'bn'
+                          ? 'দুই প্রতিপক্ষের তুলনা'
+                          : 'RIVAL COMPARISON'
+                        : `${lang === 'bn' ? 'প্রতিপক্ষ ডসিয়ার' : 'RIVAL DOSSIER'} · ${selectedOpponent.code}`}
                     </p>
-                    <h3 className="text-2xl font-black text-gray-900 dark:text-white mt-1">
-                      {lang === 'bn'
-                        ? `বাংলাদেশ বনাম ${selectedOpponent.nameBn}`
-                        : `Bangladesh vs ${selectedOpponent.nameEn}`}
+                    <h3 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white mt-1 leading-tight">
+                      {comparedOpponent
+                        ? lang === 'bn'
+                          ? `${selectedOpponent.nameBn} বনাম ${comparedOpponent.nameBn}`
+                          : `${selectedOpponent.nameEn} vs ${comparedOpponent.nameEn}`
+                        : lang === 'bn'
+                          ? `বাংলাদেশ বনাম ${selectedOpponent.nameBn}`
+                          : `Bangladesh vs ${selectedOpponent.nameEn}`}
                     </h3>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openOpponentCard(selectedOpponent)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 hover:bg-flag-100 dark:hover:bg-emerald-900/60 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{lang === 'bn' ? 'কার্ড' : 'Share Card'}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (comparedOpponent) {
+                          selectCompareOpponent(null);
+                        } else {
+                          const fallback = OPPONENT_HEAD_TO_HEAD.find((o) => o.id !== selectedOpponent.id);
+                          selectCompareOpponent(fallback ? fallback.id : null);
+                        }
+                      }}
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                        comparedOpponent
+                          ? 'bg-gray-900 dark:bg-white text-white dark:text-slate-950 border-gray-900 dark:border-white'
+                          : 'bg-white dark:bg-slate-950 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500'
+                      }`}
+                    >
+                      <GitCompareArrows className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{comparedOpponent ? (lang === 'bn' ? 'বন্ধ' : 'Close') : (lang === 'bn' ? 'তুলনা' : 'Compare')}</span>
+                    </button>
+                    {!comparedOpponent && (
+                      <button
+                        type="button"
+                        onClick={() => openOpponentCard(selectedOpponent)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 hover:bg-flag-100 dark:hover:bg-emerald-900/60 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <ImageDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{lang === 'bn' ? 'কার্ড' : 'Card'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {comparedOpponent && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="text-[11px] font-bold text-gray-500 dark:text-slate-400">
+                        {lang === 'bn' ? 'প্রতিপক্ষ ১' : 'Rival 1'}
+                        <select
+                          value={selectedOpponent.id}
+                          onChange={(e) => selectOpponent(e.target.value)}
+                          className="mt-1 w-full min-h-[40px] px-2.5 rounded-lg bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 text-xs font-bold text-gray-900 dark:text-white cursor-pointer"
+                        >
+                          {OPPONENT_HEAD_TO_HEAD.map((o) => (
+                            <option key={o.id} value={o.id} disabled={o.id === comparedOpponent.id}>
+                              {o.code} · {lang === 'bn' ? o.nameBn : o.nameEn}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-[11px] font-bold text-gray-500 dark:text-slate-400">
+                        {lang === 'bn' ? 'প্রতিপক্ষ ২' : 'Rival 2'}
+                        <select
+                          value={comparedOpponent.id}
+                          onChange={(e) => selectCompareOpponent(e.target.value)}
+                          className="mt-1 w-full min-h-[40px] px-2.5 rounded-lg bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 text-xs font-bold text-gray-900 dark:text-white cursor-pointer"
+                        >
+                          {OPPONENT_HEAD_TO_HEAD.map((o) => (
+                            <option key={o.id} value={o.id} disabled={o.id === selectedOpponent.id}>
+                              {o.code} · {lang === 'bn' ? o.nameBn : o.nameEn}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="divide-y divide-gray-100 dark:divide-slate-800 rounded-xl border border-gray-200/80 dark:border-slate-800 bg-gray-50/60 dark:bg-slate-950/60 px-3.5 py-1">
+                      {(['All', 'Test', 'ODI', 'T20I'] as const).map((fmtKey) => {
+                        const sA = getOpponentStatsForFormat(selectedOpponent, fmtKey);
+                        const sB = getOpponentStatsForFormat(comparedOpponent, fmtKey);
+                        const wrA = sA.played > 0 ? Math.round((sA.won / sA.played) * 100) : 0;
+                        const wrB = sB.played > 0 ? Math.round((sB.won / sB.played) * 100) : 0;
+                        const label =
+                          fmtKey === 'All'
+                            ? lang === 'bn'
+                              ? 'সব'
+                              : 'All'
+                            : translateFormat(fmtKey, lang);
+                        return (
+                          <div key={fmtKey} className="py-3 space-y-1.5">
+                            <div className="flex items-center justify-between text-xs tabular-nums">
+                              <span className="font-extrabold text-flag-600 dark:text-emerald-400">
+                                {formatNumber(sA.won, lang)}-{formatNumber(sA.lost, lang)} ({formatNumber(wrA, lang)}%)
+                              </span>
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                                {label}
+                              </span>
+                              <span className="font-extrabold text-amber-600 dark:text-amber-400">
+                                {formatNumber(sB.won, lang)}-{formatNumber(sB.lost, lang)} ({formatNumber(wrB, lang)}%)
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <div className="h-1.5 rounded-full bg-gray-200 dark:bg-slate-800 overflow-hidden flex justify-end">
+                                <div
+                                  className="h-full rounded-full bg-flag-500 dark:bg-emerald-500"
+                                  style={{ width: `${Math.min(100, wrA)}%` }}
+                                />
+                              </div>
+                              <div className="h-1.5 rounded-full bg-gray-200 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-amber-500 dark:bg-amber-400"
+                                  style={{ width: `${Math.min(100, wrB)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="space-y-1">
+                        <p className="font-extrabold text-flag-700 dark:text-emerald-400">{selectedOpponent.code}</p>
+                        <p className="text-gray-600 dark:text-slate-300 leading-relaxed">
+                          {lang === 'bn' ? selectedOpponent.signatureWinBn : selectedOpponent.signatureWinEn}
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="font-extrabold text-amber-700 dark:text-amber-400">{comparedOpponent.code}</p>
+                        <p className="text-gray-600 dark:text-slate-300 leading-relaxed">
+                          {lang === 'bn' ? comparedOpponent.signatureWinBn : comparedOpponent.signatureWinEn}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {!comparedOpponent && (
+                <>
 
                 {/* Format Breakdown Grid */}
                 <div className="grid grid-cols-3 gap-3">
@@ -1219,6 +1598,8 @@ export default function RecordsPage() {
                     })}
                   </div>
                 </div>
+                </>
+                )}
               </aside>
             </div>
           </section>

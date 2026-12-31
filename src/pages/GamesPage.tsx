@@ -12,6 +12,9 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  Flame,
+  Send,
+  Shuffle,
 } from 'lucide-react';
 import { useFanSync } from '../contexts/FanSyncContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -19,10 +22,15 @@ import { formatNumber } from '../i18n/translations';
 import {
   getGameSoundEnabled,
   getGameSoundVolume,
+  loadGuessTigerStore,
   playGameSound,
   setGameSoundEnabled,
   setGameSoundVolume,
 } from '../utils/cricketMiniGames';
+import {
+  recordLocalArcadeRun,
+  useLocalArcadeStats,
+} from '../services/fanActivityProgress';
 import { ArcadeScoreCardPayload } from '../utils/statCardCanvas';
 import { ArcadeScoreEntry, loadSavedArcadeIdentity } from '../services/arcadeLeaderboard';
 import {
@@ -72,6 +80,8 @@ export default function GamesPage() {
     won?: boolean;
     rematchPayload?: FriendChallengePayload;
   } | null>(null);
+  const { stats: localArcadeStats } = useLocalArcadeStats();
+  const guessTigerLocal = useMemo(() => loadGuessTigerStore(), [leaderboardRefresh, challengeResult]);
 
   const incomingChallenge = useMemo(() => {
     const decoded = decodeChallengePayload(searchParams.get('ch'));
@@ -156,7 +166,14 @@ export default function GamesPage() {
     });
   };
 
+  const handlePickRandomGame = () => {
+    const others = (['grid', 'guess', 'duel'] as ActiveMiniGame[]).filter((g) => g !== activeGame);
+    const chosen = others[Math.floor(Math.random() * others.length)] ?? 'grid';
+    handleSelectGame(chosen);
+  };
+
   const handleOpenPostModal = (report: ArcadeScoreReport) => {
+    recordLocalArcadeRun(report.game, report.score);
     playGameSound('click', soundEnabled);
     setSubmitReport(report);
   };
@@ -370,14 +387,14 @@ export default function GamesPage() {
           <div
             role="tablist"
             aria-label={t.gamesPage.title}
-            className="mt-8 inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-black/25 border border-white/15"
+            className="mt-8 flex items-center gap-1.5 p-1.5 rounded-2xl bg-black/25 border border-white/15 overflow-x-auto max-w-full"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeGame === 'grid'}
               onClick={() => handleSelectGame('grid')}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeGame === 'grid'
                   ? 'bg-flag-gold-400 text-gray-950 shadow-sm'
                   : 'text-white/85 hover:text-white hover:bg-white/10'
@@ -391,7 +408,7 @@ export default function GamesPage() {
               role="tab"
               aria-selected={activeGame === 'guess'}
               onClick={() => handleSelectGame('guess')}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeGame === 'guess'
                   ? 'bg-white text-flag-700 shadow-sm'
                   : 'text-white/85 hover:text-white hover:bg-white/10'
@@ -405,7 +422,7 @@ export default function GamesPage() {
               role="tab"
               aria-selected={activeGame === 'duel'}
               onClick={() => handleSelectGame('duel')}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeGame === 'duel'
                   ? 'bg-white text-flag-700 shadow-sm'
                   : 'text-white/85 hover:text-white hover:bg-white/10'
@@ -426,7 +443,64 @@ export default function GamesPage() {
       </div>
 
       {/* Active Game + Global Leaderboard */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-6 relative z-20 space-y-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-6 relative z-20 space-y-6 sm:space-y-8">
+        {/* Mobile-First Quick Explorer & Jump Strip */}
+        <nav
+          aria-label={lang === 'bn' ? 'আর্কেড দ্রুত নেভিগেশন' : 'Arcade quick navigation'}
+          className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 shadow-sm p-2 flex items-center gap-1.5 overflow-x-auto"
+        >
+          <a
+            href="#arcade-stage"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 hover:bg-flag-100 dark:hover:bg-emerald-900/60 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'খেলুন' : 'Play Now'}</span>
+          </a>
+          <a
+            href="#arcade-streak"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Flame className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'দৈনিক ধারা' : 'Daily Streak'}</span>
+          </a>
+          <a
+            href="#arcade-challenge"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Send className="w-3.5 h-3.5 text-flag-500 dark:text-emerald-400" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'বন্ধুকে চ্যালেঞ্জ' : 'Challenge Friend'}</span>
+          </a>
+          <a
+            href="#arcade-leaderboard"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Trophy className="w-3.5 h-3.5 text-flag-gold-500" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'লিডারবোর্ড' : 'Leaderboard'}</span>
+          </a>
+          <Link
+            to="/daily"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <span>{lang === 'bn' ? 'দৈনিক পাজল' : 'Daily Puzzle'}</span>
+            <ArrowRight className="w-3 h-3 opacity-70" aria-hidden="true" />
+          </Link>
+          <Link
+            to="/quiz"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <span>{lang === 'bn' ? 'কুইজ' : 'Trivia Quiz'}</span>
+            <ArrowRight className="w-3 h-3 opacity-70" aria-hidden="true" />
+          </Link>
+          <button
+            type="button"
+            onClick={handlePickRandomGame}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-flag-700 dark:text-emerald-300 bg-flag-50/60 dark:bg-emerald-950/40 hover:bg-flag-100 dark:hover:bg-emerald-900/50 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'যেকোনো গেম' : 'Surprise Game'}</span>
+          </button>
+        </nav>
+
         <DailyChallengeBanner compact />
 
         {incomingChallenge && (
@@ -438,11 +512,124 @@ export default function GamesPage() {
           />
         )}
 
+        {/* Active Mode Quick Switch & Tip Strip */}
+        <div
+          id="arcade-stage"
+          className="scroll-mt-24 grid grid-cols-1 md:grid-cols-3 gap-3"
+        >
+          {(
+            [
+              {
+                id: 'grid' as const,
+                icon: Grid3x3,
+                titleEn: 'Tigers Grid 3×3',
+                titleBn: 'টাইগার্স গ্রিড ৩×৩',
+                metaEn: '9 Cells · Uniqueness Score',
+                metaBn: '৯ ঘর · ইউনিকনেস স্কোর',
+                descEn: 'Match row & column criteria with 9 different Bangladesh cricketers.',
+                descBn: 'সারি ও কলামের শর্ত মিলিয়ে ৯ জন ভিন্ন বাংলাদেশি ক্রিকেটার বসান।',
+              },
+              {
+                id: 'guess' as const,
+                icon: Search,
+                titleEn: 'Guess the Tiger',
+                titleBn: 'টাইগার অনুমান',
+                metaEn: '6 Tries · Endless Mode',
+                metaBn: '৬ চেষ্টা · আনলিমিটেড মোড',
+                descEn: 'Deduce the mystery player using district, era, role, and stat clues.',
+                descBn: 'জেলা, যুগ, ভূমিকা ও পরিসংখ্যানের ইঙ্গিত দেখে রহস্যময় টাইগার চিনুন।',
+              },
+              {
+                id: 'duel' as const,
+                icon: Scale,
+                titleEn: 'Stat Duel',
+                titleBn: 'স্ট্যাট ডুয়েল',
+                metaEn: 'Higher / Lower · Streak',
+                metaBn: 'বেশি / কম · স্ট্রিক মোড',
+                descEn: 'Compare runs, wickets, and matches head-to-head to build a record run.',
+                descBn: 'রান, উইকেট ও ম্যাচের তুলনা করে টানা সঠিক উত্তরের রেকর্ড গড়ুন।',
+              },
+            ] as const
+          ).map((card) => {
+            const Icon = card.icon;
+            const isActive = activeGame === card.id;
+            const gameLocal = localArcadeStats[card.id];
+            const bestLabelEn =
+              card.id === 'guess'
+                ? `${Math.max(gameLocal.bestScore, guessTigerLocal.bestDailyStreak)}d streak · ${Math.max(gameLocal.plays, guessTigerLocal.totalSolved)} solved`
+                : gameLocal.plays > 0
+                  ? `Best ${gameLocal.bestScore} · ${gameLocal.plays} played`
+                  : 'No local run yet';
+            const bestLabelBn =
+              card.id === 'guess'
+                ? `সর্বোচ্চ ${formatNumber(Math.max(gameLocal.bestScore, guessTigerLocal.bestDailyStreak), 'bn')} দি ধারা · ${formatNumber(Math.max(gameLocal.plays, guessTigerLocal.totalSolved), 'bn')} সমাধান`
+                : gameLocal.plays > 0
+                  ? `সেরা ${formatNumber(gameLocal.bestScore, 'bn')} · ${formatNumber(gameLocal.plays, 'bn')} রাউন্ড`
+                  : 'এখনো খেলা হয়নি';
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => handleSelectGame(card.id)}
+                className={`text-left rounded-2xl p-4 border transition-all cursor-pointer flex flex-col justify-between ${
+                  isActive
+                    ? 'bg-flag-50/90 dark:bg-emerald-950/50 border-flag-500 dark:border-emerald-500 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 hover:border-flag-300 dark:hover:border-emerald-700'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-2 font-black text-sm text-gray-900 dark:text-slate-100">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-flag-600 dark:text-emerald-400' : 'text-gray-400 dark:text-slate-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{lang === 'bn' ? card.titleBn : card.titleEn}</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
+                        isActive
+                          ? 'bg-flag-500 text-white'
+                          : 'bg-stone-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {isActive
+                        ? lang === 'bn'
+                          ? 'চালু'
+                          : 'Active'
+                        : lang === 'bn'
+                          ? 'খেলুন'
+                          : 'Play'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-bold text-flag-600 dark:text-emerald-400 mb-1">
+                    {lang === 'bn' ? card.metaBn : card.metaEn}
+                  </p>
+                  <p className="text-xs text-gray-600 dark:text-slate-400 leading-relaxed">
+                    {lang === 'bn' ? card.descBn : card.descEn}
+                  </p>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-stone-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-bold text-gray-500 dark:text-slate-400 tabular-nums">
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <Trophy className="w-3 h-3 text-amber-500 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{lang === 'bn' ? bestLabelBn : bestLabelEn}</span>
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
         {activeGame === 'grid' ? (
           <TigersGridGame
             soundEnabled={soundEnabled}
             incomingChallenge={incomingChallenge?.game === 'grid' ? incomingChallenge : null}
-            onChallengeComplete={(res) => setChallengeResult(res)}
+            onChallengeComplete={(res) => {
+              recordLocalArcadeRun('grid', res.score);
+              setChallengeResult(res);
+            }}
             onFinish={handleOpenPostModal}
             onShareCard={openShareCardFromReport}
           />
@@ -450,7 +637,10 @@ export default function GamesPage() {
           <GuessTheTigerGame
             soundEnabled={soundEnabled}
             incomingChallenge={incomingChallenge?.game === 'guess' ? incomingChallenge : null}
-            onChallengeComplete={(res) => setChallengeResult(res)}
+            onChallengeComplete={(res) => {
+              recordLocalArcadeRun('guess', res.score);
+              setChallengeResult(res);
+            }}
             onPostScore={handleOpenPostModal}
             onShareCard={openShareCardFromReport}
           />
@@ -458,18 +648,25 @@ export default function GamesPage() {
           <StatDuelGame
             soundEnabled={soundEnabled}
             incomingChallenge={incomingChallenge?.game === 'duel' ? incomingChallenge : null}
-            onChallengeComplete={(res) => setChallengeResult(res)}
+            onChallengeComplete={(res) => {
+              recordLocalArcadeRun('duel', res.score);
+              setChallengeResult(res);
+            }}
             onPostScore={handleOpenPostModal}
             onShareCard={openShareCardFromReport}
           />
         )}
 
-        <DailyStreakLoopCard compact />
+        <div id="arcade-streak" className="scroll-mt-24">
+          <DailyStreakLoopCard compact />
+        </div>
 
-        <ChallengeLinkGenerator
-          defaultGame="quiz"
-          soundEnabled={soundEnabled}
-        />
+        <div id="arcade-challenge" className="scroll-mt-24">
+          <ChallengeLinkGenerator
+            defaultGame="quiz"
+            soundEnabled={soundEnabled}
+          />
+        </div>
 
         <ArcadeLeaderboard
           refreshTrigger={leaderboardRefresh}

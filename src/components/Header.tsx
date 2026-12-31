@@ -27,10 +27,14 @@ import {
   Crown,
   Zap,
   Shirt,
+  SlidersHorizontal,
+  Radio,
 } from 'lucide-react';
 import { useFavorites } from '../hooks/useFavorites';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useRadio } from '../contexts/RadioContext';
 import { formatNumber } from '../i18n/translations';
+import { normalizeBnDigits } from '../services/recordsBookmarks';
 import LanguageToggle from './LanguageToggle';
 import ThemeToggle from './ThemeToggle';
 import PWAInstallButton from './PWAInstallButton';
@@ -42,9 +46,13 @@ export default function Header() {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [hasLoadedSearch, setHasLoadedSearch] = useState(false);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [moreQuery, setMoreQuery] = useState('');
+  const [mobileSection, setMobileSection] = useState<'all' | 'core' | 'history' | 'hubs' | 'play'>('all');
   const location = useLocation();
   const { favoriteIds } = useFavorites();
   const { lang, t } = useLanguage();
+  const { isPlaying: isRadioPlaying, openDefaultBulletin } = useRadio();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
@@ -52,7 +60,17 @@ export default function Header() {
     setIsMenuOpen(false);
     setIsMoreOpen(false);
     setIsSearchOpen(false);
+    setMenuQuery('');
+    setMoreQuery('');
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isMoreOpen) setMoreQuery('');
+  }, [isMoreOpen]);
+
+  useEffect(() => {
+    if (!isMenuOpen) setMenuQuery('');
+  }, [isMenuOpen]);
 
   useEffect(() => {
     if (isSearchOpen) setHasLoadedSearch(true);
@@ -190,6 +208,7 @@ export default function Header() {
       links: [
         { name: t.nav.passport, path: '/passport', icon: BadgeCheck },
         { name: t.nav.fixtures, path: '/fixtures', icon: CalendarDays },
+        { name: t.nav.predictor, path: '/predictor', icon: SlidersHorizontal },
         { name: t.nav.debates, path: '/debates', icon: Scale },
         { name: t.nav.daily, path: '/daily', icon: Flame },
         { name: t.nav.games, path: '/games', icon: Gamepad2 },
@@ -223,6 +242,7 @@ export default function Header() {
     { name: t.nav.districts, path: '/districts' },
     { name: t.nav.compare, path: '/compare' },
     { name: t.nav.fixtures, path: '/fixtures' },
+    { name: t.nav.predictor, path: '/predictor' },
     { name: t.nav.debates, path: '/debates' },
     { name: t.nav.daily, path: '/daily' },
     { name: t.nav.games, path: '/games' },
@@ -239,6 +259,64 @@ export default function Header() {
 
   const isMoreSectionActive = allExploreLinks.some((link) => isActive(link.path));
   const isFanZoneActive = isActive('/fanzone');
+
+  const mobileSectionMap: Record<string, 'core' | 'history' | 'hubs' | 'play'> = {
+    '/': 'core',
+    '/players': 'core',
+    '/captains': 'core',
+    '/leaders': 'core',
+    '/compare': 'core',
+    '/rivalries': 'history',
+    '/partnerships': 'history',
+    '/honors': 'history',
+    '/thrillers': 'history',
+    '/jerseys': 'history',
+    '/cabinet': 'history',
+    '/records': 'history',
+    '/caps': 'history',
+    '/matches': 'history',
+    '/milestones': 'history',
+    '/tournaments': 'history',
+    '/tigresses': 'hubs',
+    '/domestic': 'hubs',
+    '/venues': 'hubs',
+    '/districts': 'hubs',
+    '/fixtures': 'play',
+    '/predictor': 'play',
+    '/debates': 'play',
+    '/daily': 'play',
+    '/games': 'play',
+    '/quiz': 'play',
+    '/fanzone': 'play',
+    '/passport': 'play',
+    '/about': 'core',
+  };
+
+  const normalizedMoreQuery = normalizeBnDigits(moreQuery).trim().toLowerCase();
+  const filteredExploreGroups = normalizedMoreQuery
+    ? exploreGroups
+        .map((group) => ({
+          ...group,
+          links: group.links.filter(
+            (link) =>
+              link.name.toLowerCase().includes(normalizedMoreQuery) ||
+              link.path.toLowerCase().includes(normalizedMoreQuery)
+          ),
+        }))
+        .filter((group) => group.links.length > 0)
+    : exploreGroups;
+
+  const normalizedMenuQuery = normalizeBnDigits(menuQuery).trim().toLowerCase();
+  const filteredMobileNavLinks = mobileNavLinks.filter((link) => {
+    if (mobileSection !== 'all' && mobileSectionMap[link.path] !== mobileSection) {
+      return false;
+    }
+    if (!normalizedMenuQuery) return true;
+    return (
+      link.name.toLowerCase().includes(normalizedMenuQuery) ||
+      link.path.toLowerCase().includes(normalizedMenuQuery)
+    );
+  });
 
   return (
     <>
@@ -302,37 +380,72 @@ export default function Header() {
               {isMoreOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2.5 w-[560px] max-w-[92vw] bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-gray-200/80 dark:border-slate-800 p-4 z-50"
+                  className="absolute right-0 mt-2.5 w-[560px] max-w-[92vw] bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-gray-200/80 dark:border-slate-800 p-4 z-50 space-y-3"
                 >
-                  <div className="grid grid-cols-3 gap-4">
-                    {exploreGroups.map((group) => (
-                      <div key={group.title} className="space-y-1.5">
-                        <p className="px-2.5 pb-1 text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500 border-b border-gray-100 dark:border-slate-800">
-                          {group.title}
-                        </p>
-                        {group.links.map((link) => {
-                          const Icon = link.icon;
-                          const active = isActive(link.path);
-                          return (
-                            <Link
-                              key={link.path}
-                              to={link.path}
-                              role="menuitem"
-                              aria-current={active ? 'page' : undefined}
-                              className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-                                active
-                                  ? 'bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400'
-                                  : 'text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-flag-600 dark:hover:text-emerald-400'
-                              }`}
-                            >
-                              <Icon className="w-4 h-4 shrink-0 opacity-80" aria-hidden="true" />
-                              <span className="truncate">{link.name}</span>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    ))}
+                  <div className="relative">
+                    <Search
+                      className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={moreQuery}
+                      onChange={(e) => setMoreQuery(e.target.value)}
+                      placeholder={
+                        lang === 'bn' ? 'বিভাগ খুঁজুন...' : 'Filter pages...'
+                      }
+                      aria-label={lang === 'bn' ? 'বিভাগ খুঁজুন' : 'Filter pages'}
+                      className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-flag-500/40"
+                    />
+                    {moreQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setMoreQuery('')}
+                        aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear filter'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
+
+                  {filteredExploreGroups.length === 0 ? (
+                    <p className="py-6 text-center text-xs font-semibold text-gray-500 dark:text-slate-400">
+                      {lang === 'bn'
+                        ? 'এই নামে কোনো বিভাগ পাওয়া যায়নি'
+                        : 'No pages match your filter'}
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-4">
+                      {filteredExploreGroups.map((group) => (
+                        <div key={group.title} className="space-y-1.5">
+                          <p className="px-2.5 pb-1 text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500 border-b border-gray-100 dark:border-slate-800">
+                            {group.title}
+                          </p>
+                          {group.links.map((link) => {
+                            const Icon = link.icon;
+                            const active = isActive(link.path);
+                            return (
+                              <Link
+                                key={link.path}
+                                to={link.path}
+                                role="menuitem"
+                                aria-current={active ? 'page' : undefined}
+                                className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                                  active
+                                    ? 'bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400'
+                                    : 'text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-flag-600 dark:hover:text-emerald-400'
+                                }`}
+                              >
+                                <Icon className="w-4 h-4 shrink-0 opacity-80" aria-hidden="true" />
+                                <span className="truncate">{link.name}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -380,6 +493,23 @@ export default function Header() {
                 </span>
               )}
             </Link>
+            <button
+              type="button"
+              onClick={openDefaultBulletin}
+              aria-pressed={isRadioPlaying}
+              aria-label={lang === 'bn' ? 'লাইভ রেডিও ধারাভাষ্য চালু করুন' : 'Toggle live radio commentary'}
+              title={lang === 'bn' ? 'লাইভ রেডিও' : 'Live Radio'}
+              className={`relative inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                isRadioPlaying
+                  ? 'bg-flag-red-600 text-white border-flag-red-400 shadow-xs'
+                  : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+              }`}
+            >
+              <Radio className="w-4 h-4" aria-hidden="true" />
+              {isRadioPlaying && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-flag-gold-400 animate-ping" aria-hidden="true" />
+              )}
+            </button>
             <PWAInstallButton variant="header" compact />
             <ThemeToggle variant="header" compact />
             <LanguageToggle variant="header" />
@@ -452,34 +582,128 @@ export default function Header() {
               <div className="flex items-center gap-2">
                 <LanguageToggle variant="header" />
                 <ThemeToggle variant="header" compact />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    openDefaultBulletin();
+                  }}
+                  aria-pressed={isRadioPlaying}
+                  className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
+                    isRadioPlaying
+                      ? 'bg-flag-red-600 text-white border-flag-red-400'
+                      : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+                  }`}
+                >
+                  <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'রেডিও' : 'Radio'}</span>
+                </button>
               </div>
               <PWAInstallButton variant="header" />
             </div>
 
-            {mobileNavLinks.map((link) => {
-              const active = isActive(link.path);
-              return (
-                <Link
-                  key={link.path}
-                  to={link.path}
-                  onClick={() => setIsMenuOpen(false)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`flex items-center justify-between min-h-[44px] px-3 py-2.5 rounded-lg text-base font-medium transition-colors ${
-                    active
-                      ? 'bg-flag-500 text-flag-gold-400'
-                      : 'text-white hover:bg-flag-500 active:bg-flag-700'
-                  }`}
+            {/* Mobile Drawer Quick-Filter Input */}
+            <div className="relative mb-2">
+              <Search
+                className="w-4 h-4 text-white/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={menuQuery}
+                onChange={(e) => setMenuQuery(e.target.value)}
+                placeholder={
+                  lang === 'bn' ? 'যেকোনো বিভাগ খুঁজুন...' : 'Filter menu pages...'
+                }
+                aria-label={lang === 'bn' ? 'যেকোনো বিভাগ খুঁজুন' : 'Filter menu pages'}
+                className="w-full min-h-[42px] pl-9 pr-9 py-2 rounded-xl bg-white/12 border border-white/20 text-sm font-medium text-white placeholder:text-white/65 focus:outline-none focus:ring-2 focus:ring-flag-gold-400/60"
+              />
+              {menuQuery && (
+                <button
+                  type="button"
+                  onClick={() => setMenuQuery('')}
+                  aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear filter'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-white/75 hover:text-white cursor-pointer"
                 >
-                  <span>{link.name}</span>
-                  {link.path === '/fanzone' && favoriteIds.length > 0 && (
-                    <span className="flex items-center gap-1 bg-flag-red-500 text-[10px] px-2 py-1 rounded-full text-white tabular-nums">
-                      <Heart className="w-2.5 h-2.5 fill-white" aria-hidden="true" />
-                      {formatNumber(favoriteIds.length, lang)}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {/* Mobile Drawer Section Filter Chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 mb-1 no-scrollbar">
+              {(
+                [
+                  { id: 'all', en: 'All', bn: 'সব' },
+                  { id: 'core', en: 'Stats', bn: 'পরিসংখ্যান' },
+                  { id: 'history', en: 'History', bn: 'ইতিহাস' },
+                  { id: 'hubs', en: 'Hubs', bn: 'হাব' },
+                  { id: 'play', en: 'Play', bn: 'খেলুন' },
+                ] as const
+              ).map((sec) => {
+                const active = mobileSection === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => setMobileSection(sec.id)}
+                    aria-pressed={active}
+                    className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-flag-gold-400 text-gray-950 border-flag-gold-300'
+                        : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                    }`}
+                  >
+                    {lang === 'bn' ? sec.bn : sec.en}
+                  </button>
+                );
+              })}
+            </div>
+
+            {filteredMobileNavLinks.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <p className="text-sm font-semibold text-white/85">
+                  {lang === 'bn'
+                    ? 'কোনো বিভাগ পাওয়া যায়নি'
+                    : 'No pages match your filter'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuQuery('');
+                    setMobileSection('all');
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-white cursor-pointer"
+                >
+                  {lang === 'bn' ? 'সব দেখুন' : 'Show all pages'}
+                </button>
+              </div>
+            ) : (
+              filteredMobileNavLinks.map((link) => {
+                const active = isActive(link.path);
+                return (
+                  <Link
+                    key={link.path}
+                    to={link.path}
+                    onClick={() => setIsMenuOpen(false)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex items-center justify-between min-h-[44px] px-3 py-2.5 rounded-lg text-base font-medium transition-colors ${
+                      active
+                        ? 'bg-flag-500 text-flag-gold-400'
+                        : 'text-white hover:bg-flag-500 active:bg-flag-700'
+                    }`}
+                  >
+                    <span>{link.name}</span>
+                    {link.path === '/fanzone' && favoriteIds.length > 0 && (
+                      <span className="flex items-center gap-1 bg-flag-red-500 text-[10px] px-2 py-1 rounded-full text-white tabular-nums">
+                        <Heart className="w-2.5 h-2.5 fill-white" aria-hidden="true" />
+                        {formatNumber(favoriteIds.length, lang)}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })
+            )}
           </div>
         </nav>
       )}

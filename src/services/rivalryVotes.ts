@@ -2,7 +2,6 @@ import {
   FieldValue,
   collection,
   doc,
-  getDoc,
   getDocs,
   increment,
   limit,
@@ -12,6 +11,13 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  fetchWithCache,
+  getCachedValue,
+  isFirestoreNotFoundError,
+  setCachedValue,
+} from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 
 export type RivalryConfidencePick = 'confident' | 'cautious';
 
@@ -29,6 +35,8 @@ export interface LocalRivalryVoteStore {
 
 const LOCAL_STORAGE_KEY = 'cricketer_bd_rivalry_votes_v1';
 const RIVALRY_ID_RE = /^[a-z0-9][a-z0-9-]{2,60}$/;
+const POLL_CACHE_KEY = 'poll_rivalry_votes';
+const POLL_CACHE_TTL_MS = 3 * 60_000;
 
 export function createEmptyRivalryTally(rivalryId: string): RivalryVoteTally {
   return {
@@ -92,22 +100,41 @@ export function saveLocalRivalryVotes(next: LocalRivalryVoteStore): LocalRivalry
 }
 
 /**
- * Fetches all Rivalry Hub community tallies in a single bounded Firestore read.
+ * Fetches all Rivalry Hub community tallies with a 3-minute TTL cache.
  */
-export async function fetchAllRivalryVotes(): Promise<Record<string, RivalryVoteTally>> {
-  try {
-    const q = query(collection(db, 'rivalryVotes'), limit(30));
-    const snap = await getDocs(q);
-    const out: Record<string, RivalryVoteTally> = {};
-    snap.forEach((docSnap) => {
-      if (RIVALRY_ID_RE.test(docSnap.id)) {
-        out[docSnap.id] = hydrateTally(docSnap.id, docSnap.data() as Record<string, unknown>);
+export async function fetchAllRivalryVotes(force = false): Promise<Record<string, RivalryVoteTally>> {
+  return fetchWithCache(
+    POLL_CACHE_KEY,
+    async () => {
+      try {
+        const q = query(collection(db, 'rivalryVotes'), limit(30));
+        const snap = await getDocs(q);
+        const out: Record<string, RivalryVoteTally> = {};
+        snap.forEach((docSnap) => {
+          if (RIVALRY_ID_RE.test(docSnap.id)) {
+            out[docSnap.id] = hydrateTally(docSnap.id, docSnap.data() as Record<string, unknown>);
+          }
+        });
+        recordFirestoreOp({
+          component: 'Polls / Rivalries',
+          category: 'Polls',
+          op: 'read',
+          count: Math.max(1, Object.keys(out).length),
+          detail: 'rivalryVotes',
+        });
+        return out;
+      } catch {
+        return {};
       }
-    });
-    return out;
-  } catch {
-    return {};
-  }
+    },
+    {
+      ttlMs: POLL_CACHE_TTL_MS,
+      force,
+      metricComponent: 'Polls / Rivalries',
+      metricCategory: 'Polls',
+      estimatedDocs: 10,
+    }
+  );
 }
 
 async function incrementRivalryCounter(
@@ -116,32 +143,56 @@ async function incrementRivalryCounter(
 ): Promise<RivalryVoteTally | null> {
   if (!RIVALRY_ID_RE.test(rivalryId)) return null;
   const ref = doc(db, 'rivalryVotes', rivalryId);
+  const cached = getCachedValue<Record<string, RivalryVoteTally>>(POLL_CACHE_KEY);
+  const knownPrev = cached?.[rivalryId] ?? createEmptyRivalryTally(rivalryId);
 
   try {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
+    try {
+      const updatePayload: Record<string, FieldValue> = {
+        [fieldKey]: increment(1),
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(ref, updatePayload);
+      recordFirestoreOp({
+        component: 'Polls / Rivalries',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Vote ${rivalryId} (${fieldKey})`,
+      });
+      recordFirestoreOp({
+        component: 'Polls / Rivalries',
+        category: 'Polls',
+        op: 'saved_read',
+        count: 1,
+        detail: 'Skipped pre-read getDoc()',
+      });
+      const next: RivalryVoteTally = {
+        ...knownPrev,
+        [fieldKey]: knownPrev[fieldKey] + 1,
+      };
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [rivalryId]: next }, POLL_CACHE_TTL_MS);
+      return next;
+    } catch (err) {
+      if (!isFirestoreNotFoundError(err)) throw err;
       const base = createEmptyRivalryTally(rivalryId);
-      const createPayload = {
+      await setDoc(ref, {
         ...base,
         [fieldKey]: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      };
-      await setDoc(ref, createPayload);
-      return { ...base, [fieldKey]: 1 };
+      });
+      recordFirestoreOp({
+        component: 'Polls / Rivalries',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Create vote ${rivalryId} (${fieldKey})`,
+      });
+      const next: RivalryVoteTally = { ...base, [fieldKey]: 1 };
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [rivalryId]: next }, POLL_CACHE_TTL_MS);
+      return next;
     }
-
-    const updatePayload: Record<string, FieldValue> = {
-      [fieldKey]: increment(1),
-      updatedAt: serverTimestamp(),
-    };
-    await updateDoc(ref, updatePayload);
-
-    const prev = hydrateTally(rivalryId, existing.data() as Record<string, unknown>);
-    return {
-      ...prev,
-      [fieldKey]: prev[fieldKey] + 1,
-    };
   } catch {
     return null;
   }

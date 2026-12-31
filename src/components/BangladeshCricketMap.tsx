@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Compass, Layers, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { Compass, Layers, RotateCcw, Search, Shuffle, X, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   BANGLADESH_DISTRICTS,
   BANGLADESH_DIVISIONS,
@@ -54,6 +54,7 @@ export default function BangladeshCricketMap({
   } | null>(null);
   const justDraggedRef = useRef(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [districtQuery, setDistrictQuery] = useState('');
 
   // Map players to canonical DistrictGeo entries (handling Dhaka/Chattogram/Cumilla/Barishal/Bogura/Jashore aliases)
   const districtPlayersMap = useMemo(() => {
@@ -175,6 +176,32 @@ export default function BangladeshCricketMap({
     setZoomScale(1);
     setPanOffset({ x: 0, y: 0 });
   };
+
+  const handleRandomDistrict = () => {
+    const hubs = districtNodes.filter((n) => n.count > 0);
+    if (hubs.length === 0) return;
+    const pool = hubs.filter((n) => n.id !== selectedDistrict);
+    const list = pool.length > 0 ? pool : hubs;
+    const pick = list[Math.floor(Math.random() * list.length)];
+    onSelectDistrict(pick.id);
+    setActiveDivision(pick.division);
+    setZoomScale(1.15);
+    setPanOffset({ x: 0, y: 0 });
+  };
+
+  const matchedSearchNodes = useMemo(() => {
+    const q = districtQuery.trim().toLowerCase();
+    if (!q) return [];
+    return districtNodes
+      .filter((n) => {
+        if (n.nameEn.toLowerCase().includes(q)) return true;
+        if (n.nameBn.toLowerCase().includes(q)) return true;
+        if (n.id.toLowerCase().includes(q)) return true;
+        return Boolean(n.aliases?.some((a) => a.toLowerCase().includes(q)));
+      })
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
+  }, [districtNodes, districtQuery]);
 
   const handleZoomIn = () => {
     setZoomScale((prev) => Math.min(3, Math.round((prev + 0.45) * 100) / 100));
@@ -347,6 +374,14 @@ export default function BangladeshCricketMap({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleRandomDistrict}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-slate-800 hover:bg-flag-50 dark:hover:bg-emerald-950/60 text-xs font-bold text-gray-700 dark:text-slate-200 hover:text-flag-600 dark:hover:text-emerald-400 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'র‍্যান্ডম জেলা' : 'Random Hub'}</span>
+          </button>
           <div className="inline-flex items-center p-1 bg-gray-100 dark:bg-slate-800 rounded-xl">
             <button
               type="button"
@@ -416,6 +451,61 @@ export default function BangladeshCricketMap({
             </button>
           );
         })}
+      </div>
+
+      {/* District Quick-Search Strip */}
+      <div className="px-6 py-2.5 bg-white dark:bg-slate-900 border-b border-gray-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="relative w-full sm:w-64 shrink-0">
+          <Search
+            className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={districtQuery}
+            onChange={(e) => setDistrictQuery(e.target.value)}
+            placeholder={lang === 'bn' ? 'জেলা খুঁজে জুম করুন...' : 'Find & zoom to district...'}
+            aria-label={lang === 'bn' ? 'জেলা খুঁজে জুম করুন' : 'Find and zoom to district'}
+            className="w-full min-h-[36px] pl-8 pr-8 py-1 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-flag-500/30 focus:border-flag-500"
+          />
+          {districtQuery && (
+            <button
+              type="button"
+              onClick={() => setDistrictQuery('')}
+              aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear search'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {districtQuery.trim() && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            {matchedSearchNodes.length === 0 ? (
+              <span className="text-xs font-medium text-gray-400 dark:text-slate-500">
+                {lang === 'bn' ? 'কোনো জেলা পাওয়া যায়নি' : 'No matching districts'}
+              </span>
+            ) : (
+              matchedSearchNodes.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectDistrict(n.id);
+                    setActiveDivision(n.division);
+                    setZoomScale(1.2);
+                    setPanOffset({ x: 0, y: 0 });
+                    setDistrictQuery('');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-flag-50 dark:bg-emerald-950/60 border border-flag-200 dark:border-emerald-800 text-xs font-bold text-flag-700 dark:text-emerald-300 hover:bg-flag-100 dark:hover:bg-emerald-900/60 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
+                >
+                  {lang === 'bn' ? n.nameBn : n.nameEn} ({formatNumber(n.count, lang)})
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </div>
 
       {/* Interactive SVG Map Canvas */}

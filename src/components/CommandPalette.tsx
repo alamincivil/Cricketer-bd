@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   Award,
   BadgeCheck,
   BookMarked,
@@ -53,6 +54,7 @@ import { HONOR_VAULT } from '../data/honors';
 import { PARTNERSHIP_VAULT } from '../data/partnerships';
 import { RIVALRY_DOSSIERS } from '../data/rivalries';
 import { HISTORIC_MATCHES } from '../data/historicMatches';
+import { normalizeBnDigits } from '../services/recordsBookmarks';
 import PlayerAvatar from './PlayerAvatar';
 
 export type QuickSearchCategory =
@@ -97,6 +99,8 @@ interface CommandSearchItem {
   avatarName?: string;
   division?: PlayerDivision;
   badgeKind?: ItemBadgeKind;
+  playerId?: string;
+  popularityScore?: number;
   searchScore: number;
 }
 
@@ -321,6 +325,17 @@ const VAULT_SHORTCUTS: VaultShortcutDef[] = [
     badgeKind: 'fixtures',
   },
   {
+    id: 'predictor',
+    path: '/predictor',
+    titleEn: 'ODI & T20I Match Predictor Simulator',
+    titleBn: 'ওয়ানডে ও টি-টোয়েন্টি ম্যাচ প্রেডিক্টর সিমুলেটর',
+    subtitleEn: 'Custom venue, pitch, dew, toss & Monte Carlo match simulations',
+    subtitleBn: 'ভেন্যু, পিচ, শিশির, টস ও মন্টে কার্লো ম্যাচ সিমুলেশন',
+    keywords: ['predictor', 'simulator', 'monte carlo', 'odds', 'forecast', 'pitch', 'সিমুলেটর', 'প্রেডিক্টর', 'পূর্বাভাস'],
+    badgeKind: 'vault',
+    featured: true,
+  },
+  {
     id: 'compare',
     path: '/compare',
     titleEn: 'Head-to-Head Player Comparison',
@@ -417,6 +432,14 @@ function saveRecentItem(item: StoredRecentItem): StoredRecentItem[] {
   return next;
 }
 
+function clearRecentItems(): void {
+  try {
+    localStorage.removeItem(RECENT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function scoreFieldMatch(field: string, query: string, weight: number): number {
   const f = field.trim().toLowerCase();
   if (!f || !query) return 0;
@@ -435,6 +458,9 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<QuickSearchCategory>('all');
+  const [divisionFilter, setDivisionFilter] = useState<'all' | PlayerDivision>('all');
+  const [sortMode, setSortMode] = useState<'relevance' | 'name' | 'popular'>('relevance');
+  const [comparePicks, setComparePicks] = useState<Array<{ id: string; name: string }>>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [recentRefs, setRecentRefs] = useState<StoredRecentItem[]>(() => readRecentItems());
 
@@ -605,6 +631,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     if (!isOpen) return;
     setQuery('');
     setActiveCategory('all');
+    setDivisionFilter('all');
+    setSortMode('relevance');
     setActiveIndex(0);
     setRecentRefs(readRecentItems());
 
@@ -622,7 +650,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   }, [isOpen]);
 
   const { groupedResults, countsByCategory } = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeBnDigits(query).trim().toLowerCase();
 
     const toVaultItem = (v: VaultShortcutDef, score: number): CommandSearchItem => ({
       uid: `vault:${v.id}`,
@@ -666,6 +694,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         imageUrl: p.imageUrl,
         avatarName: p.fullName,
         division: getPlayerDivision(p),
+        playerId: p.id,
+        popularityScore: agg.runs + agg.wickets * 25 + (p.featured ? 5000 : 0),
         searchScore: score,
       };
     };
@@ -708,6 +738,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         imageUrl: linkedPlayer?.imageUrl,
         avatarName: cap.name,
         division: linkedPlayer ? getPlayerDivision(linkedPlayer) : 'men',
+        playerId: linkedPlayer?.id,
+        popularityScore: cap.matches * 50 + cap.won * 80,
         searchScore: score,
       };
     };
@@ -735,13 +767,30 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         activeCategory === 'moment' ? allMomentItems.slice(0, 12) : allMomentItems.slice(0, 4)
       ).map((m, idx) => toMomentItem(m, 100 - idx));
 
-      const featuredPool = players.filter((p) => p.featured);
-      const topPlayers = (featuredPool.length >= 4 ? featuredPool : players)
-        .slice(0, 5)
-        .map((p, idx) => toPlayerItem(p, 100 - idx));
+      const playerPool = players.filter(
+        (p) => divisionFilter === 'all' || getPlayerDivision(p) === divisionFilter
+      );
+      const featuredPool = playerPool.filter((p) => p.featured);
+      const topPlayerBase = featuredPool.length >= 4 ? featuredPool : playerPool;
+      const topPlayers = topPlayerBase
+        .map((p, idx) => toPlayerItem(p, 100 - idx))
+        .sort((a, b) => {
+          if (sortMode === 'name') return a.title.localeCompare(b.title);
+          if (sortMode === 'popular') return (b.popularityScore || 0) - (a.popularityScore || 0);
+          return b.searchScore - a.searchScore;
+        })
+        .slice(0, activeCategory === 'player' ? 12 : 5);
 
       const topDistricts = districtRecords.slice(0, 4).map((d, idx) => toDistrictItem(d, 100 - idx));
-      const topCaptains = aggregatedCaptains.slice(0, 4).map((c, idx) => toCaptainItem(c, 100 - idx));
+      const topCaptains = aggregatedCaptains
+        .map((c, idx) => toCaptainItem(c, 100 - idx))
+        .filter((c) => divisionFilter === 'all' || c.division === divisionFilter)
+        .sort((a, b) => {
+          if (sortMode === 'name') return a.title.localeCompare(b.title);
+          if (sortMode === 'popular') return (b.popularityScore || 0) - (a.popularityScore || 0);
+          return b.searchScore - a.searchScore;
+        })
+        .slice(0, 4);
       const allEras = eras.map((e, idx) => toEraItem(e, 100 - idx));
 
       return {
@@ -845,7 +894,13 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       });
     }
 
-    scoredPlayers.sort((a, b) => b.searchScore - a.searchScore);
+    const filteredScoredPlayers = scoredPlayers
+      .filter((p) => divisionFilter === 'all' || p.division === divisionFilter)
+      .sort((a, b) => {
+        if (sortMode === 'name') return a.title.localeCompare(b.title);
+        if (sortMode === 'popular') return (b.popularityScore || 0) - (a.popularityScore || 0);
+        return b.searchScore - a.searchScore;
+      });
 
     // Score Districts
     const scoredDistricts = districtRecords
@@ -902,40 +957,55 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       .filter((x): x is CommandSearchItem => Boolean(x))
       .sort((a, b) => b.searchScore - a.searchScore);
 
+    const filteredScoredCaptains = scoredCaptains
+      .filter((c) => divisionFilter === 'all' || c.division === divisionFilter)
+      .sort((a, b) => {
+        if (sortMode === 'name') return a.title.localeCompare(b.title);
+        if (sortMode === 'popular') return (b.popularityScore || 0) - (a.popularityScore || 0);
+        return b.searchScore - a.searchScore;
+      });
+
+    const sortGeneric = (list: CommandSearchItem[]) =>
+      sortMode === 'name'
+        ? [...list].sort((a, b) => a.title.localeCompare(b.title))
+        : list;
+
     return {
       groupedResults: {
-        vault: activeCategory === 'vault' ? scoredVaults.slice(0, 20) : scoredVaults.slice(0, 5),
+        vault: activeCategory === 'vault' ? sortGeneric(scoredVaults).slice(0, 20) : sortGeneric(scoredVaults).slice(0, 5),
         moment:
-          activeCategory === 'moment' ? scoredMoments.slice(0, 20) : scoredMoments.slice(0, 6),
+          activeCategory === 'moment' ? sortGeneric(scoredMoments).slice(0, 20) : sortGeneric(scoredMoments).slice(0, 6),
         player:
-          activeCategory === 'player' ? scoredPlayers.slice(0, 12) : scoredPlayers.slice(0, 5),
+          activeCategory === 'player' ? filteredScoredPlayers.slice(0, 12) : filteredScoredPlayers.slice(0, 5),
         district:
           activeCategory === 'district'
-            ? scoredDistricts.slice(0, 12)
-            : scoredDistricts.slice(0, 4),
+            ? sortGeneric(scoredDistricts).slice(0, 12)
+            : sortGeneric(scoredDistricts).slice(0, 4),
         captain:
-          activeCategory === 'captain' ? scoredCaptains.slice(0, 12) : scoredCaptains.slice(0, 4),
-        era: scoredEras,
+          activeCategory === 'captain' ? filteredScoredCaptains.slice(0, 12) : filteredScoredCaptains.slice(0, 4),
+        era: sortGeneric(scoredEras),
       },
       countsByCategory: {
         all:
           scoredVaults.length +
           scoredMoments.length +
-          scoredPlayers.length +
+          filteredScoredPlayers.length +
           scoredDistricts.length +
-          scoredCaptains.length +
+          filteredScoredCaptains.length +
           scoredEras.length,
         vault: scoredVaults.length,
         moment: scoredMoments.length,
-        player: scoredPlayers.length,
+        player: filteredScoredPlayers.length,
         district: scoredDistricts.length,
-        captain: scoredCaptains.length,
+        captain: filteredScoredCaptains.length,
         era: scoredEras.length,
       },
     };
   }, [
     query,
     activeCategory,
+    divisionFilter,
+    sortMode,
     allMomentItems,
     players,
     districtRecords,
@@ -987,6 +1057,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         imageUrl: p.imageUrl,
         avatarName: p.fullName,
         division: getPlayerDivision(p),
+        playerId: p.id,
         searchScore: 0,
       });
     });
@@ -1130,6 +1201,25 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     );
     activeEl?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, isOpen]);
+
+  const toggleComparePick = (id: string, name: string) => {
+    setComparePicks((prev) => {
+      if (prev.some((x) => x.id === id)) {
+        return prev.filter((x) => x.id !== id);
+      }
+      if (prev.length >= 2) {
+        return [prev[1], { id, name }];
+      }
+      return [...prev, { id, name }];
+    });
+  };
+
+  const launchQuickCompare = () => {
+    if (comparePicks.length !== 2) return;
+    const url = `/compare?a=${encodeURIComponent(comparePicks[0].id)}&b=${encodeURIComponent(comparePicks[1].id)}`;
+    onClose();
+    navigate(url);
+  };
 
   const selectItem = (item: CommandSearchItem) => {
     const canonicalUid = item.uid.startsWith('recent:')
@@ -1448,6 +1538,79 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           })}
         </div>
 
+        {/* Division Filter + Sort Controls */}
+        <div className="px-4 py-2 bg-gray-50/50 dark:bg-slate-900 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { id: 'all', en: 'All', bn: 'সব' },
+                { id: 'men', en: "Men's", bn: 'পুরুষ' },
+                { id: 'women', en: 'Tigresses', bn: 'বাঘিনী' },
+              ] as const
+            ).map((d) => {
+              const active = divisionFilter === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => {
+                    setDivisionFilter(d.id);
+                    inputRef.current?.focus();
+                  }}
+                  aria-pressed={active}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? d.id === 'women'
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-gray-900 dark:bg-white text-white dark:text-slate-950 border-gray-900 dark:border-white'
+                      : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400'
+                  }`}
+                >
+                  {lang === 'bn' ? d.bn : d.en}
+                </button>
+              );
+            })}
+          </div>
+
+          <select
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as 'relevance' | 'name' | 'popular')}
+            aria-label={lang === 'bn' ? 'ফলাফল সাজান' : 'Sort search results'}
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-[11px] font-bold text-gray-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+          >
+            <option value="relevance">{lang === 'bn' ? 'সেরা মিল' : 'Best Match'}</option>
+            <option value="popular">{lang === 'bn' ? 'জনপ্রিয়তা / পরিসংখ্যান' : 'Most Popular'}</option>
+            <option value="name">{lang === 'bn' ? 'নাম অনুযায়ী (A–Z)' : 'Name (A–Z)'}</option>
+          </select>
+        </div>
+
+        {/* Quick Suggestion Chips (shown when query is empty) */}
+        {!query.trim() && (
+          <div className="px-4 py-2 border-b border-gray-100 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span className="text-[11px] font-bold text-gray-400 dark:text-slate-500 shrink-0 mr-0.5">
+              {lang === 'bn' ? 'জনপ্রিয়:' : 'Try:'}
+            </span>
+            {(
+              lang === 'bn'
+                ? ['সাকিব', 'বাঘিনী', 'ট্রফি', 'জার্সি', 'মিরপুর', 'হ্যাটট্রিক']
+                : ['Shakib', 'Tigresses', 'Trophy', 'Jersey', 'Mirpur', 'Hat-trick']
+            ).map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => {
+                  setQuery(chip);
+                  setActiveCategory('all');
+                  inputRef.current?.focus();
+                }}
+                className="px-2.5 py-1 rounded-full bg-gray-100 dark:bg-slate-800 hover:bg-flag-50 dark:hover:bg-emerald-950/60 hover:text-flag-700 dark:hover:text-emerald-300 text-[11px] font-bold text-gray-700 dark:text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Results List */}
         <div
           id="quick-search-results"
@@ -1462,6 +1625,19 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                   <span className="text-[11px] font-bold uppercase tracking-widest text-gray-400 dark:text-slate-400">
                     {section.label}
                   </span>
+                  {section.key === 'recent' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearRecentItems();
+                        setRecentRefs([]);
+                        inputRef.current?.focus();
+                      }}
+                      className="text-[11px] font-bold text-gray-400 hover:text-rose-600 dark:text-slate-500 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'মুছে ফেলুন' : 'Clear'}
+                    </button>
+                  )}
                 </div>
                 <div>
                   {section.items.map((item) => {
@@ -1471,22 +1647,24 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                     const isRecent = item.uid.startsWith('recent:');
 
                     return (
-                      <button
+                      <div
                         key={item.uid}
-                        id={`command-item-${item.uid}`}
-                        type="button"
-                        role="option"
-                        aria-selected={isActive}
-                        data-command-index={idx}
-                        onMouseEnter={() => setActiveIndex(idx)}
-                        onClick={() => selectItem(item)}
-                        className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                        className={`w-full px-4 py-2 flex items-center justify-between gap-2 transition-colors ${
                           isActive
                             ? 'bg-flag-50/90 dark:bg-emerald-950/60'
                             : 'hover:bg-gray-50 dark:hover:bg-slate-800/70'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <button
+                          id={`command-item-${item.uid}`}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          data-command-index={idx}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => selectItem(item)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left py-0.5 cursor-pointer"
+                        >
                           {renderCategoryIcon(item)}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 min-w-0">
@@ -1510,11 +1688,42 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                               {item.subtitle}
                             </p>
                           </div>
-                        </div>
+                        </button>
 
-                        <div className="flex items-center gap-2 shrink-0 text-xs text-gray-400 dark:text-slate-500">
+                        <div className="flex items-center gap-1.5 shrink-0 text-xs text-gray-400 dark:text-slate-500">
+                          {item.playerId && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleComparePick(item.playerId!, item.title);
+                              }}
+                              aria-pressed={comparePicks.some((p) => p.id === item.playerId)}
+                              aria-label={
+                                lang === 'bn'
+                                  ? `${item.title} তুলনার জন্য নির্বাচন করুন`
+                                  : `Select ${item.title} to compare`
+                              }
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                comparePicks.some((p) => p.id === item.playerId)
+                                  ? 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-600'
+                                  : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500'
+                              }`}
+                            >
+                              <ArrowLeftRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span className="hidden sm:inline">
+                                {comparePicks.some((p) => p.id === item.playerId)
+                                  ? lang === 'bn'
+                                    ? 'বাছাইকৃত'
+                                    : 'Picked'
+                                  : lang === 'bn'
+                                    ? 'তুলনা'
+                                    : 'VS'}
+                              </span>
+                            </button>
+                          )}
                           {item.category === 'captain' && (
-                            <span className="hidden sm:inline text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                            <span className="hidden md:inline text-[11px] font-medium text-amber-700 dark:text-amber-400">
                               {t.quickSearch.captainRolePrefix}
                             </span>
                           )}
@@ -1527,26 +1736,89 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                             aria-hidden="true"
                           />
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
               </div>
             ))
           ) : (
-            <div className="py-14 px-6 text-center">
-              <div className="w-12 h-12 rounded-full bg-gray-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-3">
+            <div className="py-14 px-6 text-center space-y-3">
+              <div className="w-12 h-12 rounded-full bg-gray-100 dark:bg-slate-800 flex items-center justify-center mx-auto">
                 <User className="w-5 h-5 text-gray-400 dark:text-slate-500" aria-hidden="true" />
               </div>
-              <p className="text-sm font-bold text-gray-900 dark:text-slate-100">
-                {t.quickSearch.noResultsTitle}
-              </p>
-              <p className="text-xs text-gray-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                {t.quickSearch.noResultsDesc}
-              </p>
+              <div>
+                <p className="text-sm font-bold text-gray-900 dark:text-slate-100">
+                  {t.quickSearch.noResultsTitle}
+                </p>
+                <p className="text-xs text-gray-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
+                  {t.quickSearch.noResultsDesc}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {activeCategory !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory('all');
+                      inputRef.current?.focus();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-flag-600 hover:bg-flag-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    {lang === 'bn' ? 'সব বিভাগে খুঁজুন' : 'Search all categories'}
+                  </button>
+                )}
+                {query.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setActiveCategory('all');
+                      inputRef.current?.focus();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-gray-800 dark:text-slate-200 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    {lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear search'}
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
+
+        {/* Quick 2-Player Compare Dock */}
+        {comparePicks.length > 0 && (
+          <div className="px-4 py-2.5 bg-flag-50 dark:bg-emerald-950/60 border-t border-flag-200 dark:border-emerald-800/70 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-flag-800 dark:text-emerald-200 min-w-0">
+              <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {comparePicks.length === 1
+                  ? lang === 'bn'
+                    ? `${comparePicks[0].name} বাছাইকৃত — আরেকজন খেলোয়াড় বেছে নিন`
+                    : `${comparePicks[0].name} selected — pick 1 more player`
+                  : `${comparePicks[0].name} vs ${comparePicks[1].name}`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {comparePicks.length === 2 && (
+                <button
+                  type="button"
+                  onClick={launchQuickCompare}
+                  className="px-3 py-1.5 rounded-lg bg-flag-600 hover:bg-flag-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-bold cursor-pointer transition-colors"
+                >
+                  {lang === 'bn' ? 'তুলনা করুন' : 'Compare Now'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setComparePicks([])}
+                className="text-xs font-semibold text-gray-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer"
+              >
+                {lang === 'bn' ? 'মুছুন' : 'Clear'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Keyboard Navigation Legend */}
         <div className="px-4 py-2.5 bg-gray-50 dark:bg-slate-800/70 border-t border-gray-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-slate-400">

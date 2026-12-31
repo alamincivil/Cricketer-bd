@@ -8,6 +8,8 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { logAdminAction } from './auditLog';
+import { fetchWithCache, invalidateCache, invalidateCacheByPrefix } from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 import { TROPHY_BY_ID } from '../data/trophyCabinet';
 import { JERSEY_BY_ID } from '../data/jerseys';
 import { THRILLER_VAULT } from '../data/thrillers';
@@ -30,6 +32,12 @@ export type PollCollectionKey =
   | 'debateVotes'
   | 'recordVotes'
   | 'matchdayPredictions';
+
+const ADMIN_COMMUNITY_TTL_MS = 3 * 60_000;
+const ADMIN_POLLS_CACHE_KEY = 'admin_community_polls';
+const ADMIN_ARCADE_CACHE_KEY = 'admin_community_arcade';
+const ADMIN_QUIZ_CACHE_KEY = 'admin_community_quiz';
+const ADMIN_DAILY_CACHE_KEY = 'admin_community_daily';
 
 export interface PollDocRow {
   id: string;
@@ -294,112 +302,190 @@ function describePollDoc(
 }
 
 export async function fetchAllCommunityPolls(
-  liveFixtures: Array<{ id: string; matchLabelEn: string }> = []
+  liveFixtures: Array<{ id: string; matchLabelEn: string }> = [],
+  force = false
 ): Promise<PollCollectionSummary[]> {
-  const fixtureTitleMap = new Map(liveFixtures.map((f) => [f.id, f.matchLabelEn]));
-  const results = await Promise.all(
-    POLL_COLLECTIONS.map(async (meta): Promise<PollCollectionSummary> => {
+  return fetchWithCache(
+    ADMIN_POLLS_CACHE_KEY,
+    async () => {
+      const fixtureTitleMap = new Map(liveFixtures.map((f) => [f.id, f.matchLabelEn]));
+      const results = await Promise.all(
+        POLL_COLLECTIONS.map(async (meta): Promise<PollCollectionSummary> => {
+          try {
+            const snap = await getDocs(query(collection(db, meta.key), limit(40)));
+            const rows = snap.docs
+              .map((d) => {
+                const raw = d.data() as Record<string, unknown>;
+                const described = describePollDoc(meta.key, d.id, raw, fixtureTitleMap);
+                return {
+                  ...described,
+                  updatedAtMs: toMs(raw.updatedAt),
+                };
+              })
+              .sort((a, b) => b.totalVotes - a.totalVotes || b.updatedAtMs - a.updatedAtMs);
+
+            const totalVotes = rows.reduce((sum, r) => sum + r.totalVotes, 0);
+            return {
+              ...meta,
+              totalVotes,
+              rows,
+            };
+          } catch (err) {
+            console.warn(`[AdminCommunity] Could not load ${meta.key}:`, err);
+            return {
+              ...meta,
+              totalVotes: 0,
+              rows: [],
+            };
+          }
+        })
+      );
+      const totalDocs = results.reduce((sum, r) => sum + r.rows.length, 0);
+      recordFirestoreOp({
+        component: 'AdminCommunity / Polls',
+        category: 'Admin',
+        op: 'read',
+        count: totalDocs,
+        detail: `${POLL_COLLECTIONS.length} poll collections`,
+      });
+      return results;
+    },
+    {
+      ttlMs: ADMIN_COMMUNITY_TTL_MS,
+      force,
+      metricComponent: 'AdminCommunity / Polls',
+      metricCategory: 'Admin',
+      estimatedDocs: 80,
+    }
+  );
+}
+
+export async function fetchArcadeScoresAdmin(force = false): Promise<ArcadeScoreRow[]> {
+  return fetchWithCache(
+    ADMIN_ARCADE_CACHE_KEY,
+    async () => {
       try {
-        const snap = await getDocs(query(collection(db, meta.key), limit(60)));
-        const rows = snap.docs
+        const snap = await getDocs(query(collection(db, 'arcadeScores'), limit(60)));
+        recordFirestoreOp({
+          component: 'AdminCommunity / Arcade',
+          category: 'Admin',
+          op: 'read',
+          count: snap.docs.length,
+          detail: 'arcadeScores (limit 60)',
+        });
+        return snap.docs
           .map((d) => {
             const raw = d.data() as Record<string, unknown>;
-            const described = describePollDoc(meta.key, d.id, raw, fixtureTitleMap);
             return {
-              ...described,
+              id: d.id,
+              displayName: String(raw.displayName || raw.playerName || 'Anonymous'),
+              gameMode: String(raw.game || raw.mode || raw.gameMode || 'arcade'),
+              score: toNum(raw.score),
+              detail: raw.streak
+                ? `Streak: ${toNum(raw.streak)}`
+                : raw.total
+                  ? `${toNum(raw.score)}/${toNum(raw.total)}`
+                  : '',
+              createdAtMs: toMs(raw.createdAt || raw.updatedAt),
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs || b.score - a.score);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, 'arcadeScores');
+      }
+    },
+    {
+      ttlMs: ADMIN_COMMUNITY_TTL_MS,
+      force,
+      metricComponent: 'AdminCommunity / Arcade',
+      metricCategory: 'Admin',
+      estimatedDocs: 30,
+    }
+  );
+}
+
+export async function fetchQuizLeaderboardAdmin(force = false): Promise<QuizLeaderboardRow[]> {
+  return fetchWithCache(
+    ADMIN_QUIZ_CACHE_KEY,
+    async () => {
+      try {
+        const snap = await getDocs(query(collection(db, 'quizLeaderboard'), limit(60)));
+        recordFirestoreOp({
+          component: 'AdminCommunity / Quiz',
+          category: 'Admin',
+          op: 'read',
+          count: snap.docs.length,
+          detail: 'quizLeaderboard (limit 60)',
+        });
+        return snap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              id: d.id,
+              displayName: String(raw.displayName || 'Fan'),
+              category: String(raw.category || 'all'),
+              mode: String(raw.mode || 'standard'),
+              score: toNum(raw.score),
+              total: toNum(raw.total),
+              pct: toNum(raw.pct),
+              updatedAtMs: toMs(raw.updatedAt || raw.createdAt),
+            };
+          })
+          .sort((a, b) => b.updatedAtMs - a.updatedAtMs || b.pct - a.pct);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, 'quizLeaderboard');
+      }
+    },
+    {
+      ttlMs: ADMIN_COMMUNITY_TTL_MS,
+      force,
+      metricComponent: 'AdminCommunity / Quiz',
+      metricCategory: 'Admin',
+      estimatedDocs: 30,
+    }
+  );
+}
+
+export async function fetchDailyChallengeStatsAdmin(force = false): Promise<DailyChallengeStatRow[]> {
+  return fetchWithCache(
+    ADMIN_DAILY_CACHE_KEY,
+    async () => {
+      try {
+        const snap = await getDocs(query(collection(db, 'dailyChallengeStats'), limit(30)));
+        recordFirestoreOp({
+          component: 'AdminCommunity / DailyStats',
+          category: 'Admin',
+          op: 'read',
+          count: snap.docs.length,
+          detail: 'dailyChallengeStats (limit 30)',
+        });
+        return snap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            const totalSolves = toNum(raw.totalSolves);
+            const totalAttemptsOnSolves = toNum(raw.totalAttemptsOnSolves);
+            return {
+              dateKey: d.id,
+              totalPlays: toNum(raw.totalPlays),
+              totalSolves,
+              fails: toNum(raw.fails),
+              avgAttempts: totalSolves > 0 ? totalAttemptsOnSolves / totalSolves : 0,
               updatedAtMs: toMs(raw.updatedAt),
             };
           })
-          .sort((a, b) => b.totalVotes - a.totalVotes || b.updatedAtMs - a.updatedAtMs);
-
-        const totalVotes = rows.reduce((sum, r) => sum + r.totalVotes, 0);
-        return {
-          ...meta,
-          totalVotes,
-          rows,
-        };
+          .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
       } catch (err) {
-        console.warn(`[AdminCommunity] Could not load ${meta.key}:`, err);
-        return {
-          ...meta,
-          totalVotes: 0,
-          rows: [],
-        };
+        handleFirestoreError(err, OperationType.LIST, 'dailyChallengeStats');
       }
-    })
+    },
+    {
+      ttlMs: ADMIN_COMMUNITY_TTL_MS,
+      force,
+      metricComponent: 'AdminCommunity / DailyStats',
+      metricCategory: 'Admin',
+      estimatedDocs: 20,
+    }
   );
-  return results;
-}
-
-export async function fetchArcadeScoresAdmin(): Promise<ArcadeScoreRow[]> {
-  try {
-    const snap = await getDocs(query(collection(db, 'arcadeScores'), limit(100)));
-    return snap.docs
-      .map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          displayName: String(raw.displayName || raw.playerName || 'Anonymous'),
-          gameMode: String(raw.game || raw.mode || raw.gameMode || 'arcade'),
-          score: toNum(raw.score),
-          detail: raw.streak
-            ? `Streak: ${toNum(raw.streak)}`
-            : raw.total
-              ? `${toNum(raw.score)}/${toNum(raw.total)}`
-              : '',
-          createdAtMs: toMs(raw.createdAt || raw.updatedAt),
-        };
-      })
-      .sort((a, b) => b.createdAtMs - a.createdAtMs || b.score - a.score);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'arcadeScores');
-  }
-}
-
-export async function fetchQuizLeaderboardAdmin(): Promise<QuizLeaderboardRow[]> {
-  try {
-    const snap = await getDocs(query(collection(db, 'quizLeaderboard'), limit(100)));
-    return snap.docs
-      .map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          displayName: String(raw.displayName || 'Fan'),
-          category: String(raw.category || 'all'),
-          mode: String(raw.mode || 'standard'),
-          score: toNum(raw.score),
-          total: toNum(raw.total),
-          pct: toNum(raw.pct),
-          updatedAtMs: toMs(raw.updatedAt || raw.createdAt),
-        };
-      })
-      .sort((a, b) => b.updatedAtMs - a.updatedAtMs || b.pct - a.pct);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'quizLeaderboard');
-  }
-}
-
-export async function fetchDailyChallengeStatsAdmin(): Promise<DailyChallengeStatRow[]> {
-  try {
-    const snap = await getDocs(query(collection(db, 'dailyChallengeStats'), limit(45)));
-    return snap.docs
-      .map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        const totalSolves = toNum(raw.totalSolves);
-        const totalAttemptsOnSolves = toNum(raw.totalAttemptsOnSolves);
-        return {
-          dateKey: d.id,
-          totalPlays: toNum(raw.totalPlays),
-          totalSolves,
-          fails: toNum(raw.fails),
-          avgAttempts: totalSolves > 0 ? totalAttemptsOnSolves / totalSolves : 0,
-          updatedAtMs: toMs(raw.updatedAt),
-        };
-      })
-      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'dailyChallengeStats');
-  }
 }
 
 export async function deleteCommunityDocument(
@@ -413,6 +499,25 @@ export async function deleteCommunityDocument(
   const path = `${collectionName}/${docId}`;
   try {
     await deleteDoc(doc(db, collectionName, docId));
+    recordFirestoreOp({
+      component: 'AdminCommunity / Moderation',
+      category: 'Admin',
+      op: 'delete',
+      count: 1,
+      detail: path,
+    });
+    if (collectionName === 'arcadeScores') {
+      invalidateCache(ADMIN_ARCADE_CACHE_KEY);
+      invalidateCache('arcade_leaderboard_top60');
+    } else if (collectionName === 'quizLeaderboard') {
+      invalidateCache(ADMIN_QUIZ_CACHE_KEY);
+    } else if (collectionName === 'dailyChallengeStats') {
+      invalidateCache(ADMIN_DAILY_CACHE_KEY);
+      invalidateCacheByPrefix('daily_challenge_stats_');
+    } else {
+      invalidateCache(ADMIN_POLLS_CACHE_KEY);
+      invalidateCacheByPrefix('poll_');
+    }
     void logAdminAction({
       action: 'moderate',
       resourceType: 'community',

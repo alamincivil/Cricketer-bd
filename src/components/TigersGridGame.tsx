@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Shuffle,
   Sparkles,
   Trophy,
   X,
@@ -97,6 +98,8 @@ export default function TigersGridGame({
   const [guessesLeft, setGuessesLeft] = useState<number>(MAX_GRID_GUESSES);
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pickerRole, setPickerRole] = useState<'all' | 'bat' | 'bowl' | 'ar' | 'wk'>('all');
+  const [hideUsedInPicker, setHideUsedInPicker] = useState(true);
   const [showCounts, setShowCounts] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'hit' | 'miss' | 'dup';
@@ -230,16 +233,37 @@ export default function TigersGridGame({
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = players.filter((p) => {
+      if (hideUsedInPicker && usedPlayerIds.has(p.id)) return false;
+      if (pickerRole !== 'all') {
+        const r = p.role.toLowerCase();
+        if (pickerRole === 'wk' && !r.includes('wicket')) return false;
+        if (pickerRole === 'ar' && !r.includes('all-rounder') && !r.includes('allrounder')) return false;
+        if (pickerRole === 'bowl' && (!r.includes('bowl') || r.includes('all-rounder'))) return false;
+        if (pickerRole === 'bat' && (!r.includes('bat') || r.includes('all-rounder') || r.includes('wicket'))) return false;
+      }
       if (!q) return true;
+      const bnShort = getLocalizedPlayerName(p, 'bn', 'short').toLowerCase();
+      const bnFull = getLocalizedPlayerName(p, 'bn', 'full').toLowerCase();
+      const bnDist = p.district ? translateDistrict(p.district, 'bn').toLowerCase() : '';
       return (
         p.knownAs.toLowerCase().includes(q) ||
         p.fullName.toLowerCase().includes(q) ||
         (p.nameBn || '').toLowerCase().includes(q) ||
-        p.district.toLowerCase().includes(q)
+        bnShort.includes(q) ||
+        bnFull.includes(q) ||
+        p.district.toLowerCase().includes(q) ||
+        bnDist.includes(q)
       );
     });
-    return list.slice(0, 12);
-  }, [players, searchQuery]);
+    return list.slice(0, 16);
+  }, [players, searchQuery, pickerRole, hideUsedInPicker, usedPlayerIds]);
+
+  const handleRandomBoard = () => {
+    if (TIGERS_GRID_BOARDS.length <= 1) return;
+    const pool = TIGERS_GRID_BOARDS.filter((b) => b.id !== activeBoard.id);
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    if (chosen) handleReset(chosen.id);
+  };
 
   const handlePickPlayer = (player: Player) => {
     if (selectedCell === null || isGameOver) return;
@@ -414,6 +438,15 @@ export default function TigersGridGame({
                   ? 'সংখ্যা দেখান'
                   : 'Show Hints'}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRandomBoard}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-stone-200 dark:border-slate-700 text-gray-700 dark:text-slate-300 hover:border-flag-500/50 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Shuffle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'র‍্যান্ডম' : 'Random'}</span>
           </button>
 
           <button
@@ -709,7 +742,7 @@ export default function TigersGridGame({
               </button>
             </div>
 
-            <div className="p-4">
+            <div className="p-4 space-y-3">
               <div className="relative">
                 <Search
                   className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -725,15 +758,83 @@ export default function TigersGridGame({
                       ? 'নাম বা জেলা দিয়ে খুঁজুন...'
                       : 'Search Tiger by name or district...'
                   }
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-flag-500"
+                  className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-flag-500"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={lang === 'bn' ? 'খোঁজ মুছুন' : 'Clear search'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
               </div>
 
-              <div className="mt-3 max-h-72 overflow-y-auto divide-y divide-stone-100 dark:divide-slate-800">
+              {/* Quick Role & Used Filters */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {(
+                    [
+                      { id: 'all', en: 'All', bn: 'সব' },
+                      { id: 'bat', en: 'Bat', bn: 'ব্যাটার' },
+                      { id: 'bowl', en: 'Bowl', bn: 'বোলার' },
+                      { id: 'ar', en: 'AR', bn: 'অলরা.' },
+                      { id: 'wk', en: 'WK', bn: 'উইকেটর.' },
+                    ] as const
+                  ).map((roleOpt) => {
+                    const active = pickerRole === roleOpt.id;
+                    return (
+                      <button
+                        key={roleOpt.id}
+                        type="button"
+                        onClick={() => setPickerRole(roleOpt.id)}
+                        className={`px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-flag-500 text-white dark:bg-emerald-500 dark:text-slate-950'
+                            : 'bg-stone-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {lang === 'bn' ? roleOpt.bn : roleOpt.en}
+                      </button>
+                    );
+                  })}
+                </div>
+                {usedPlayerIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHideUsedInPicker((prev) => !prev)}
+                    aria-pressed={hideUsedInPicker}
+                    className={`px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                      hideUsedInPicker
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-stone-50 dark:bg-slate-800 border-stone-200 dark:border-slate-700 text-gray-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'ব্যবহৃত লুকান' : 'Hide used'}
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-stone-100 dark:divide-slate-800">
                 {filteredCandidates.length === 0 ? (
-                  <p className="py-8 text-center text-xs font-semibold text-gray-500 dark:text-slate-400">
-                    {lang === 'bn' ? 'কোনো খেলোয়াড় পাওয়া যায়নি।' : 'No matching players found.'}
-                  </p>
+                  <div className="py-8 text-center space-y-2.5">
+                    <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">
+                      {lang === 'bn' ? 'কোনো খেলোয়াড় পাওয়া যায়নি।' : 'No matching players found.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setPickerRole('all');
+                        setHideUsedInPicker(false);
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-gray-800 dark:text-slate-100 cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'ফিল্টার রিসেট' : 'Reset filters'}
+                    </button>
+                  </div>
                 ) : (
                   filteredCandidates.map((player) => {
                     const alreadyUsed = usedPlayerIds.has(player.id);

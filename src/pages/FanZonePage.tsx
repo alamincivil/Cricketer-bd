@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Heart, Users, TrendingUp, Zap, ArrowRight, History, Trash2, BookOpen, Wifi, WifiOff, RefreshCw, Download, CheckCircle2, Smartphone, Moon, Gamepad2, Scale, Search, BadgeCheck } from 'lucide-react';
+import { Heart, Users, TrendingUp, Zap, ArrowRight, History, Trash2, BookOpen, Wifi, WifiOff, RefreshCw, Download, CheckCircle2, Smartphone, Moon, Gamepad2, Scale, Search, BadgeCheck, X, Flame, Brain, Trophy, Bookmark } from 'lucide-react';
 import { useFavorites } from '../hooks/useFavorites';
 import { useRecentlyViewed } from '../hooks/useRecentlyViewed';
 import { useOfflineReading } from '../hooks/useOfflineReading';
@@ -11,35 +11,185 @@ import { useFanSync } from '../contexts/FanSyncContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatNumber } from '../i18n/translations';
 import { computeFanActivitySnapshot, evaluateTigerBadges } from '../utils/fanPassport';
+import { getSyncedDailyStreakSnapshot } from '../utils/dailyStreakLoop';
+import { loadLocalDebateVotes } from '../services/debateVotes';
+import { readQuizBestScores } from '../utils/quizStorage';
+import {
+  useDebateBookmarks,
+  useLocalArcadeStats,
+  useQuizProgress,
+} from '../services/fanActivityProgress';
 import PlayerCard from '../components/PlayerCard';
 import DreamXIBuilder from '../components/DreamXIBuilder';
 import FanAccountCard from '../components/FanAccountCard';
+import DailyCricketChallengeWidget from '../components/DailyCricketChallengeWidget';
 import SEOHead from '../components/SEOHead';
 import PWAInstallButton from '../components/PWAInstallButton';
 import ThemeToggle from '../components/ThemeToggle';
+
+type FavFormatFilter = 'all' | 'Test' | 'ODI' | 'T20I';
+type FavRoleFilter = 'all' | 'batter' | 'bowler' | 'all-rounder' | 'wk';
+type FavSortOption = 'saved' | 'runs' | 'wickets' | 'matches' | 'name';
+
+function matchesFavRole(roleRaw: string | undefined, filter: FavRoleFilter): boolean {
+  if (filter === 'all') return true;
+  const role = (roleRaw || '').toLowerCase();
+  if (filter === 'wk') return role.includes('keeper') || role.includes('wk');
+  if (filter === 'all-rounder') return role.includes('all-round') || role.includes('allround');
+  if (filter === 'bowler') return role.includes('bowl') && !role.includes('all-round');
+  return (role.includes('bat') && !role.includes('all-round')) || (!role.includes('bowl') && !role.includes('all-round') && !role.includes('keeper'));
+}
+
+const BN_DIGIT_MAP: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+function normalizeDigits(value: string): string {
+  return value.replace(/[০-৯]/g, (d) => BN_DIGIT_MAP[d] ?? d);
+}
+
+function getPlayerTotals(player: { statsSummary: { test?: { matches: number; runs: number; wickets: number }; odi?: { matches: number; runs: number; wickets: number }; t20i?: { matches: number; runs: number; wickets: number } } }) {
+  let runs = 0;
+  let wickets = 0;
+  let matches = 0;
+  Object.values(player.statsSummary).forEach((s) => {
+    if (s) {
+      runs += s.runs;
+      wickets += s.wickets;
+      matches += s.matches;
+    }
+  });
+  return { runs, wickets, matches };
+}
 
 export default function FanZonePage() {
   const { favoriteIds } = useFavorites();
   const { recentIds, clearRecent } = useRecentlyViewed();
   const { offlineIds, saveManyOffline, cachePortraitsForPlayers } = useOfflineReading();
   const { isOnline, offlineReady } = useOnlineStatus();
-  const { players: allPlayers, lastSyncedAt, refreshCatalog } = useData();
+  const { players: allPlayers, debates, lastSyncedAt, refreshCatalog } = useData();
   const { passport } = useFanSync();
   const { lang, t } = useLanguage();
-  const [searchParams] = useSearchParams();
+  const { progress: quizProgress, missedCount: quizMissedCount } = useQuizProgress();
+  const { totalPlays: arcadeTotalPlays } = useLocalArcadeStats();
+  const { count: debateBookmarkCount } = useDebateBookmarks();
+  const [searchParams, setSearchParams] = useSearchParams();
   const hasSharedXi = Boolean(searchParams.get('xi') && searchParams.get('p'));
   const [syncingCatalog, setSyncingCatalog] = useState(false);
   const [cachingPortraits, setCachingPortraits] = useState(false);
   const [portraitStatus, setPortraitStatus] = useState<string | null>(null);
+  const [favSearch, setFavSearch] = useState('');
+
+  const rawFavFormat = searchParams.get('favFormat');
+  const favFormat: FavFormatFilter =
+    rawFavFormat === 'Test' || rawFavFormat === 'ODI' || rawFavFormat === 'T20I'
+      ? rawFavFormat
+      : 'all';
+
+  const rawFavRole = searchParams.get('favRole');
+  const favRole: FavRoleFilter =
+    rawFavRole === 'batter' ||
+    rawFavRole === 'bowler' ||
+    rawFavRole === 'all-rounder' ||
+    rawFavRole === 'wk'
+      ? rawFavRole
+      : 'all';
+
+  const rawFavSort = searchParams.get('favSort');
+  const favSort: FavSortOption =
+    rawFavSort === 'runs' ||
+    rawFavSort === 'wickets' ||
+    rawFavSort === 'matches' ||
+    rawFavSort === 'name'
+      ? rawFavSort
+      : 'saved';
+
+  const updateFavParams = (next: {
+    favFormat?: FavFormatFilter;
+    favRole?: FavRoleFilter;
+    favSort?: FavSortOption;
+  }) => {
+    const params = new URLSearchParams(searchParams);
+    if (next.favFormat !== undefined) {
+      if (next.favFormat === 'all') params.delete('favFormat');
+      else params.set('favFormat', next.favFormat);
+    }
+    if (next.favRole !== undefined) {
+      if (next.favRole === 'all') params.delete('favRole');
+      else params.set('favRole', next.favRole);
+    }
+    if (next.favSort !== undefined) {
+      if (next.favSort === 'saved') params.delete('favSort');
+      else params.set('favSort', next.favSort);
+    }
+    setSearchParams(params, { replace: true });
+  };
 
   const passportSummary = useMemo(() => {
     const snap = computeFanActivitySnapshot(favoriteIds, passport);
     return evaluateTigerBadges(snap);
   }, [favoriteIds, passport]);
 
+  const dailySnapshot = useMemo(() => getSyncedDailyStreakSnapshot(), []);
+  const quizBestPct = useMemo(() => {
+    const map = readQuizBestScores();
+    const vals = Object.values(map).map((r) => r.pct);
+    return vals.length > 0 ? Math.max(...vals) : 0;
+  }, [quizProgress.history.length]);
+  const debatesVotedCount = useMemo(() => {
+    const votes = loadLocalDebateVotes();
+    return debates.filter((d) => Boolean(votes[d.id])).length;
+  }, [debates]);
+
   const favoritePlayers = useMemo(() => {
     return allPlayers.filter(player => favoriteIds.includes(player.id));
   }, [allPlayers, favoriteIds]);
+
+  const filteredFavoritePlayers = useMemo(() => {
+    const q = normalizeDigits(favSearch.trim().toLowerCase());
+    const list = favoritePlayers.filter((p) => {
+      if (favFormat !== 'all' && !p.formats.some((f) => f.toLowerCase() === favFormat.toLowerCase())) {
+        return false;
+      }
+      if (!matchesFavRole(p.role, favRole)) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = normalizeDigits(
+        [p.knownAs, p.fullName, p.nameBn, p.fullNameBn, p.district, p.role]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+      );
+      return haystack.includes(q);
+    });
+
+    if (favSort === 'saved') return list;
+    return [...list].sort((a, b) => {
+      if (favSort === 'name') {
+        const na = lang === 'bn' ? a.nameBn || a.knownAs : a.knownAs;
+        const nb = lang === 'bn' ? b.nameBn || b.knownAs : b.knownAs;
+        return na.localeCompare(nb);
+      }
+      const ta = getPlayerTotals(a);
+      const tb = getPlayerTotals(b);
+      if (favSort === 'runs') return tb.runs - ta.runs;
+      if (favSort === 'wickets') return tb.wickets - ta.wickets;
+      return tb.matches - ta.matches;
+    });
+  }, [favoritePlayers, favFormat, favRole, favSearch, favSort, lang]);
+
+  const hasActiveFavFilters =
+    favFormat !== 'all' || favRole !== 'all' || favSort !== 'saved' || favSearch.trim().length > 0;
 
   const recentPlayers = useMemo(() => {
     return recentIds
@@ -181,12 +331,200 @@ export default function FanZonePage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 -mt-10 relative z-20 space-y-12">
+      <div className="max-w-7xl mx-auto px-4 -mt-10 relative z-20 space-y-10 sm:space-y-12">
+        {/* Mobile-First Quick-Jump Section Strip */}
+        <nav
+          aria-label={lang === 'bn' ? 'ফ্যান জোন দ্রুত নেভিগেশন' : 'Fan Zone quick navigation'}
+          className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-sm p-2 flex items-center gap-1.5 overflow-x-auto"
+        >
+          <a
+            href="#daily-challenge"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-flag-50 dark:bg-emerald-950/60 text-flag-700 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Flame className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'দৈনিক চ্যালেঞ্জ' : 'Daily Challenge'}</span>
+          </a>
+          <a
+            href="#fan-passport"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <BadgeCheck className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'পাসপোর্ট' : 'Passport'}</span>
+          </a>
+          <a
+            href="#fan-debates"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Scale className="w-3.5 h-3.5 text-flag-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'বিতর্ক মঞ্চ' : 'Debates'}</span>
+          </a>
+          <a
+            href="#saved-tigers"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors tabular-nums"
+          >
+            <Heart className="w-3.5 h-3.5 text-flag-red-500" aria-hidden="true" />
+            <span>
+              {lang === 'bn'
+                ? `সংরক্ষিত (${formatNumber(favoritePlayers.length, 'bn')})`
+                : `Favorites (${favoritePlayers.length})`}
+            </span>
+          </a>
+          <a
+            href="#fan-arcade"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Gamepad2 className="w-3.5 h-3.5 text-flag-500 dark:text-emerald-400" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'মিনি গেমস' : 'Arcade'}</span>
+          </a>
+          <a
+            href="#dream-xi"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'ড্রিম একাদশ' : 'Dream XI'}</span>
+          </a>
+          {recentPlayers.length > 0 && (
+            <a
+              href="#recent-tigers"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <History className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'সাম্প্রতিক' : 'Recent'}</span>
+            </a>
+          )}
+          <a
+            href="#offline-reading"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'অফলাইন' : 'Offline'}</span>
+          </a>
+        </nav>
+
+        {/* Zero-Firestore Personal Progress & Streaks Dashboard */}
+        <section
+          aria-label={lang === 'bn' ? 'আপনার অগ্রগতি ও ধারা' : "Today's Progress & Streaks"}
+          className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-xs p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-flag-600 dark:text-emerald-400">
+                {lang === 'bn' ? 'ডিভাইসে সংরক্ষিত অগ্রগতি' : 'Saved On This Device'}
+              </p>
+              <h2 className="text-base sm:text-lg font-black text-gray-900 dark:text-slate-100">
+                {lang === 'bn' ? 'আজকের অগ্রগতি ও আপনার ধারা' : "Today's Progress & Local Streaks"}
+              </h2>
+            </div>
+            <span className="text-xs font-bold text-gray-500 dark:text-slate-400 tabular-nums">
+              {lang === 'bn'
+                ? `${formatNumber(dailySnapshot.completedCount, 'bn')}/${formatNumber(dailySnapshot.totalMissions, 'bn')} দৈনিক মিশন`
+                : `${dailySnapshot.completedCount}/${dailySnapshot.totalMissions} daily missions`}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            <Link
+              to="/daily"
+              className="group rounded-xl bg-gray-50 dark:bg-slate-800/70 border border-gray-200/80 dark:border-slate-700/80 hover:border-flag-500 dark:hover:border-emerald-500 p-3 transition-colors"
+            >
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Flame className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-flag-600 dark:text-emerald-400">
+                  {dailySnapshot.completedMissions.includes('daily')
+                    ? lang === 'bn'
+                      ? 'সম্পন্ন'
+                      : 'Done'
+                    : lang === 'bn'
+                      ? 'প্রস্তুত'
+                      : 'Ready'}
+                </span>
+              </div>
+              <div className="text-xl font-black text-gray-900 dark:text-white tabular-nums">
+                {formatNumber(dailySnapshot.currentStreak, lang)}
+                <span className="text-xs font-bold text-gray-500 dark:text-slate-400 ml-1">
+                  {lang === 'bn' ? 'দিন' : 'd'}
+                </span>
+              </div>
+              <div className="text-[11px] font-semibold text-gray-600 dark:text-slate-300 mt-0.5 truncate">
+                {lang === 'bn' ? 'দৈনিক টাইগার ধারা' : 'Daily Tiger Streak'}
+              </div>
+            </Link>
+
+            <Link
+              to="/quiz"
+              className="group rounded-xl bg-gray-50 dark:bg-slate-800/70 border border-gray-200/80 dark:border-slate-700/80 hover:border-flag-500 dark:hover:border-emerald-500 p-3 transition-colors"
+            >
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Brain className="w-4 h-4 text-flag-500 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                {quizMissedCount > 0 && (
+                  <span className="text-[10px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                    {lang === 'bn'
+                      ? `${formatNumber(quizMissedCount, 'bn')} ভুল`
+                      : `${quizMissedCount} to retry`}
+                  </span>
+                )}
+              </div>
+              <div className="text-xl font-black text-gray-900 dark:text-white tabular-nums">
+                {formatNumber(quizBestPct, lang)}%
+              </div>
+              <div className="text-[11px] font-semibold text-gray-600 dark:text-slate-300 mt-0.5 truncate">
+                {lang === 'bn'
+                  ? `কুইজ সেরা · ${formatNumber(quizProgress.passStreak, 'bn')} ধারা`
+                  : `Quiz Best · ${quizProgress.passStreak} pass run`}
+              </div>
+            </Link>
+
+            <Link
+              to="/debates"
+              className="group rounded-xl bg-gray-50 dark:bg-slate-800/70 border border-gray-200/80 dark:border-slate-700/80 hover:border-flag-500 dark:hover:border-emerald-500 p-3 transition-colors"
+            >
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Scale className="w-4 h-4 text-sky-500 shrink-0" aria-hidden="true" />
+                {debateBookmarkCount > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                    <Bookmark className="w-2.5 h-2.5" aria-hidden="true" />
+                    {formatNumber(debateBookmarkCount, lang)}
+                  </span>
+                )}
+              </div>
+              <div className="text-xl font-black text-gray-900 dark:text-white tabular-nums">
+                {formatNumber(debatesVotedCount, lang)}/{formatNumber(debates.length, lang)}
+              </div>
+              <div className="text-[11px] font-semibold text-gray-600 dark:text-slate-300 mt-0.5 truncate">
+                {lang === 'bn' ? 'বিতর্ক রায় দেওয়া' : 'Debates Settled'}
+              </div>
+            </Link>
+
+            <Link
+              to="/games"
+              className="group rounded-xl bg-gray-50 dark:bg-slate-800/70 border border-gray-200/80 dark:border-slate-700/80 hover:border-flag-500 dark:hover:border-emerald-500 p-3 transition-colors"
+            >
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Trophy className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+                <span className="text-[10px] font-extrabold text-gray-500 dark:text-slate-400 tabular-nums">
+                  {lang === 'bn'
+                    ? `${formatNumber(passportSummary.unlockedCount, 'bn')}/${formatNumber(passportSummary.badges.length, 'bn')} ব্যাজ`
+                    : `${passportSummary.unlockedCount}/${passportSummary.badges.length} badges`}
+                </span>
+              </div>
+              <div className="text-xl font-black text-gray-900 dark:text-white tabular-nums">
+                {formatNumber(arcadeTotalPlays, lang)}
+              </div>
+              <div className="text-[11px] font-semibold text-gray-600 dark:text-slate-300 mt-0.5 truncate">
+                {lang === 'bn' ? 'আর্কেড রাউন্ড সম্পন্ন' : 'Arcade Rounds Played'}
+              </div>
+            </Link>
+          </div>
+        </section>
+
+        {/* Bilingual Daily Cricket Challenge Widget (localStorage streak & share badge) */}
+        <DailyCricketChallengeWidget />
+
         {hasSharedXi && <DreamXIBuilder />}
         <FanAccountCard />
 
         {/* Tigers Fan Passport & Unlockable Badges Hub Banner */}
-        <section className="rounded-2xl bg-[#03261d] text-white border border-amber-400/35 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section id="fan-passport" className="scroll-mt-24 rounded-2xl bg-[#03261d] text-white border border-amber-400/35 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-4 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
               <BadgeCheck className="w-6 h-6 text-amber-300" aria-hidden="true" />
@@ -220,7 +558,7 @@ export default function FanZonePage() {
         </section>
 
         {/* All-Time Debate Arena Entry Banner */}
-        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section id="fan-debates" className="scroll-mt-24 rounded-2xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-4 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-flag-50 dark:bg-emerald-950/60 border border-flag-200/70 dark:border-emerald-900/70 flex items-center justify-center shrink-0">
               <Scale className="w-6 h-6 text-flag-600 dark:text-emerald-400" aria-hidden="true" />
@@ -325,18 +663,22 @@ export default function FanZonePage() {
               </div>
 
               {/* Grid Section */}
-              <section>
-                <div className="flex items-end justify-between mb-6 gap-4">
+              <section id="saved-tigers" className="scroll-mt-24">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-5 gap-4">
                   <div>
                     <h2 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-1">{t.fanZonePage.yourTigers}</h2>
                     <p className="text-2xl font-extrabold text-gray-900 dark:text-slate-100 uppercase tracking-tight">
-                      {t.fanZonePage.collection} <span className="text-flag-500 dark:text-emerald-400 tabular-nums">({formatNumber(favoritePlayers.length, lang)})</span>
+                      {t.fanZonePage.collection}{' '}
+                      <span className="text-flag-500 dark:text-emerald-400 tabular-nums">
+                        ({formatNumber(filteredFavoritePlayers.length, lang)}
+                        {hasActiveFavFilters ? ` / ${formatNumber(favoritePlayers.length, lang)}` : ''})
+                      </span>
                     </p>
                   </div>
                   {!hasSharedXi && (
                     <a
                       href="#dream-xi"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400 hover:bg-flag-100 dark:hover:bg-emerald-900/60 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-flag-50 dark:bg-emerald-950/60 text-flag-600 dark:text-emerald-400 hover:bg-flag-100 dark:hover:bg-emerald-900/60 text-xs font-bold transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
                     >
                       <span>{t.dreamXI.jumpToBuilder}</span>
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -344,25 +686,165 @@ export default function FanZonePage() {
                   )}
                 </div>
 
-                <motion.div 
-                  layout
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
-                >
-                  <AnimatePresence mode="popLayout">
-                    {favoritePlayers.map((player) => (
-                      <motion.div
-                        key={player.id}
-                        layout
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.8 }}
-                        transition={{ duration: 0.2 }}
+                {/* Interactive Saved Tigers Search, Format Filter & Sort Bar */}
+                {favoritePlayers.length > 1 && (
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-3.5 sm:p-4 mb-6 space-y-3">
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                        <input
+                          type="text"
+                          value={favSearch}
+                          onChange={(e) => setFavSearch(e.target.value)}
+                          placeholder={
+                            lang === 'bn'
+                              ? 'নাম, জেলা বা ভূমিকা দিয়ে খুঁজুন...'
+                              : 'Search favorites by name, district, or role...'
+                          }
+                          className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-sm text-gray-900 dark:text-slate-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-flag-500"
+                        />
+                        {favSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setFavSearch('')}
+                            aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      <select
+                        value={favSort}
+                        onChange={(e) => updateFavParams({ favSort: e.target.value as FavSortOption })}
+                        aria-label={lang === 'bn' ? 'সাজানোর ক্রম' : 'Sort favorites'}
+                        className="px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-xs sm:text-sm font-bold text-gray-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-flag-500 cursor-pointer"
                       >
-                        <PlayerCard player={player} />
-                      </motion.div>
-                    ))}
-                  </AnimatePresence>
-                </motion.div>
+                        <option value="saved">{lang === 'bn' ? 'সংরক্ষণের ক্রম' : 'Saved Order'}</option>
+                        <option value="runs">{lang === 'bn' ? 'সর্বাধিক রান' : 'Most Runs'}</option>
+                        <option value="wickets">{lang === 'bn' ? 'সর্বাধিক উইকেট' : 'Most Wickets'}</option>
+                        <option value="matches">{lang === 'bn' ? 'সর্বাধিক ম্যাচ' : 'Most Matches'}</option>
+                        <option value="name">{lang === 'bn' ? 'নাম (ক–হ / A–Z)' : 'Name (A–Z)'}</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'bn' ? 'ফরম্যাট ফিল্টার' : 'Filter by format'}>
+                        {(['all', 'Test', 'ODI', 'T20I'] as FavFormatFilter[]).map((fmt) => {
+                          const active = favFormat === fmt;
+                          const label =
+                            fmt === 'all'
+                              ? lang === 'bn'
+                                ? 'সব ফরম্যাট'
+                                : 'All Formats'
+                              : lang === 'bn'
+                                ? fmt === 'Test'
+                                  ? 'টেস্ট'
+                                  : fmt === 'ODI'
+                                    ? 'ওয়ানডে'
+                                    : 'টি-টোয়েন্টি'
+                                : fmt;
+                          return (
+                            <button
+                              key={fmt}
+                              type="button"
+                              onClick={() => updateFavParams({ favFormat: fmt })}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-flag-500 text-white'
+                                  : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'bn' ? 'ভূমিকা ফিল্টার' : 'Filter by role'}>
+                        {(
+                          [
+                            { id: 'all' as const, en: 'All Roles', bn: 'সব ভূমিকা' },
+                            { id: 'batter' as const, en: 'Batters', bn: 'ব্যাটার' },
+                            { id: 'bowler' as const, en: 'Bowlers', bn: 'বোলার' },
+                            { id: 'all-rounder' as const, en: 'All-rounders', bn: 'অলরাউন্ডার' },
+                            { id: 'wk' as const, en: 'WK', bn: 'উইকেটকিপার' },
+                          ] as const
+                        ).map((roleItem) => {
+                          const active = favRole === roleItem.id;
+                          return (
+                            <button
+                              key={roleItem.id}
+                              type="button"
+                              onClick={() => updateFavParams({ favRole: roleItem.id })}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                                  : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {lang === 'bn' ? roleItem.bn : roleItem.en}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {hasActiveFavFilters && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFavSearch('');
+                            updateFavParams({ favFormat: 'all', favRole: 'all', favSort: 'saved' });
+                          }}
+                          className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'ফিল্টার রিসেট' : 'Reset Filters'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {filteredFavoritePlayers.length === 0 ? (
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-gray-300 dark:border-slate-700 p-8 text-center">
+                    <p className="text-sm font-bold text-gray-700 dark:text-slate-300">
+                      {lang === 'bn'
+                        ? 'এই ফিল্টারের সাথে কোনো সংরক্ষিত ক্রিকেটার মেলেনি।'
+                        : 'No saved Tigers match your current filter.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFavSearch('');
+                        updateFavParams({ favFormat: 'all', favSort: 'saved' });
+                      }}
+                      className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-flag-500 hover:bg-flag-600 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'ফিল্টার রিসেট করুন' : 'Reset Filters'}
+                    </button>
+                  </div>
+                ) : (
+                  <motion.div 
+                    layout
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
+                  >
+                    <AnimatePresence mode="popLayout">
+                      {filteredFavoritePlayers.map((player) => (
+                        <motion.div
+                          key={player.id}
+                          layout
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.8 }}
+                          transition={{ duration: 0.2 }}
+                        >
+                          <PlayerCard player={player} />
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </motion.div>
+                )}
 
                 <div className="mt-10 text-center">
                   <p className="text-xs font-medium text-gray-500 dark:text-slate-400 italic">
@@ -375,7 +857,7 @@ export default function FanZonePage() {
         </AnimatePresence>
 
         {/* Tigers Mini-Games Arcade Launch Strip */}
-        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-200 dark:border-slate-800 shadow-sm p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <section id="fan-arcade" className="scroll-mt-24 bg-white dark:bg-slate-900 rounded-3xl border border-gray-200 dark:border-slate-800 shadow-sm p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex items-start gap-4">
             <div className="w-12 h-12 rounded-2xl bg-flag-50 dark:bg-emerald-950/70 text-flag-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Gamepad2 className="w-6 h-6" aria-hidden="true" />
@@ -415,7 +897,7 @@ export default function FanZonePage() {
 
         {/* Recently Viewed Players */}
         {recentPlayers.length > 0 && (
-          <section className="mt-14">
+          <section id="recent-tigers" className="mt-14 scroll-mt-24">
             <div className="flex items-end justify-between mb-6">
               <div>
                 <h2 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">

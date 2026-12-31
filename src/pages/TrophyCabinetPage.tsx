@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
   Check,
+  Clock,
   Crown,
   Eye,
   Flame,
   ImageDown,
+  LayoutGrid,
   MapPin,
   ScrollText,
+  Search,
   Shirt,
   Sparkles,
   Trophy,
@@ -68,11 +71,34 @@ const SHELF_META: Record<
 };
 
 const SHELF_ORDER: TrophyCategory[] = ['global-titles', 'banglawash', 'test-wins'];
+type TrophySort = 'newest' | 'oldest' | 'votes';
+type TrophyDecade = 'all' | 'early' | '2010s' | '2020s';
+type TrophyDivision = 'all' | 'men' | 'women' | 'u19';
+type TrophyView = 'shelves' | 'timeline';
+
+function getTrophyDivision(item: TrophyEntry): 'men' | 'women' | 'u19' {
+  const txt = `${item.id} ${item.titleEn} ${item.formatLabelEn}`.toLowerCase();
+  if (txt.includes('u19') || txt.includes('youth')) return 'u19';
+  if (txt.includes('women')) return 'women';
+  return 'men';
+}
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function normalizeDigits(str: string): string {
+  return str.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+}
+
+const VALID_CATS: Array<'all' | TrophyCategory> = ['all', 'global-titles', 'banglawash', 'test-wins'];
+const VALID_SORTS: TrophySort[] = ['newest', 'oldest', 'votes'];
+const VALID_DECADES: TrophyDecade[] = ['all', 'early', '2010s', '2020s'];
+const VALID_DIVISIONS: TrophyDivision[] = ['all', 'men', 'women', 'u19'];
+const VALID_VIEWS: TrophyView[] = ['shelves', 'timeline'];
 
 export default function TrophyCabinetPage() {
   const { lang } = useLanguage();
   const { players, trophies } = useData();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const trophyById = useMemo(() => new Map(trophies.map((t) => [t.id, t])), [trophies]);
   const greatestTrophyNominees = useMemo(
@@ -85,7 +111,59 @@ export default function TrophyCabinetPage() {
   );
   const playerIdsSet = useMemo(() => new Set(players.map((p) => p.id)), [players]);
 
-  const [category, setCategory] = useState<'all' | TrophyCategory>('all');
+  const rawCat = searchParams.get('category') as ('all' | TrophyCategory) | null;
+  const rawSort = searchParams.get('sort') as TrophySort | null;
+  const rawDecade = searchParams.get('decade') as TrophyDecade | null;
+  const rawDiv = searchParams.get('division') as TrophyDivision | null;
+  const rawView = searchParams.get('view') as TrophyView | null;
+
+  const [category, setCategory] = useState<'all' | TrophyCategory>(
+    rawCat && VALID_CATS.includes(rawCat) ? rawCat : 'all'
+  );
+  const [sortBy, setSortBy] = useState<TrophySort>(
+    rawSort && VALID_SORTS.includes(rawSort) ? rawSort : 'newest'
+  );
+  const [decade, setDecade] = useState<TrophyDecade>(
+    rawDecade && VALID_DECADES.includes(rawDecade) ? rawDecade : 'all'
+  );
+  const [division, setDivision] = useState<TrophyDivision>(
+    rawDiv && VALID_DIVISIONS.includes(rawDiv) ? rawDiv : 'all'
+  );
+  const [viewMode, setViewMode] = useState<TrophyView>(
+    rawView && VALID_VIEWS.includes(rawView) ? rawView : 'shelves'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const updateFilterParams = (updates: {
+    category?: 'all' | TrophyCategory;
+    sort?: TrophySort;
+    decade?: TrophyDecade;
+    division?: TrophyDivision;
+    view?: TrophyView;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.category !== undefined) {
+      if (updates.category === 'all') next.delete('category');
+      else next.set('category', updates.category);
+    }
+    if (updates.sort !== undefined) {
+      if (updates.sort === 'newest') next.delete('sort');
+      else next.set('sort', updates.sort);
+    }
+    if (updates.decade !== undefined) {
+      if (updates.decade === 'all') next.delete('decade');
+      else next.set('decade', updates.decade);
+    }
+    if (updates.division !== undefined) {
+      if (updates.division === 'all') next.delete('division');
+      else next.set('division', updates.division);
+    }
+    if (updates.view !== undefined) {
+      if (updates.view === 'shelves') next.delete('view');
+      else next.set('view', updates.view);
+    }
+    setSearchParams(next, { replace: true });
+  };
   const [votes, setVotes] = useState<Record<string, number>>({});
   const [loadingVotes, setLoadingVotes] = useState(true);
   const [votedTrophy, setVotedTrophy] = useState<string | null>(() =>
@@ -170,10 +248,83 @@ export default function TrophyCabinetPage() {
     return counts;
   }, [trophies]);
 
+  const matchingTrophies = useMemo(() => {
+    const q = normalizeDigits(searchQuery.trim()).toLowerCase();
+    const list = trophies.filter((item) => {
+      if (category !== 'all' && item.category !== category) return false;
+      if (decade === 'early' && item.year >= 2010) return false;
+      if (decade === '2010s' && (item.year < 2010 || item.year >= 2020)) return false;
+      if (decade === '2020s' && item.year < 2020) return false;
+      if (division !== 'all' && getTrophyDivision(item) !== division) return false;
+      if (q) {
+        const hay = normalizeDigits(
+          [
+            String(item.year),
+            item.yearBn,
+            item.titleEn,
+            item.titleBn,
+            item.opponentEn,
+            item.opponentBn,
+            item.venueEn,
+            item.venueBn,
+            item.captainEn,
+            item.captainBn,
+            item.mvpEn,
+            item.mvpBn,
+            item.scorelineEn,
+            item.scorelineBn,
+            item.formatLabelEn,
+            item.formatLabelBn,
+          ].join(' ')
+        ).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return list.sort((a, b) => {
+      if (sortBy === 'oldest') return a.year - b.year;
+      if (sortBy === 'votes') return (votes[b.id] ?? 0) - (votes[a.id] ?? 0) || b.year - a.year;
+      return b.year - a.year;
+    });
+  }, [trophies, category, decade, division, searchQuery, sortBy, votes]);
+
+  const timelineYears = useMemo(() => {
+    const yrs = Array.from(new Set(matchingTrophies.map((t) => t.year)));
+    return yrs.sort((a, b) => (sortBy === 'oldest' ? a - b : b - a));
+  }, [matchingTrophies, sortBy]);
+
+  const scrollToTrophyYear = (yr: number) => {
+    const match = matchingTrophies.find((t) => t.year === yr);
+    if (!match) return;
+    document.getElementById(`tl-${match.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   const shelvesToRender = useMemo(() => {
-    if (category === 'all') return SHELF_ORDER;
-    return [category];
-  }, [category]);
+    const order = category === 'all' ? SHELF_ORDER : [category];
+    return order.filter((shelfKey) => matchingTrophies.some((t) => t.category === shelfKey));
+  }, [category, matchingTrophies]);
+
+  const hasShelfFilters =
+    category !== 'all' ||
+    decade !== 'all' ||
+    division !== 'all' ||
+    sortBy !== 'newest' ||
+    searchQuery.trim() !== '';
+
+  const resetShelfFilters = () => {
+    setCategory('all');
+    setDecade('all');
+    setDivision('all');
+    setSortBy('newest');
+    setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('category');
+    next.delete('decade');
+    next.delete('division');
+    next.delete('sort');
+    setSearchParams(next, { replace: true });
+  };
 
   const getVotedForGroup = (group: TrophyPollGroup) =>
     group === 'trophy' ? votedTrophy : votedBanglawash;
@@ -525,39 +676,341 @@ export default function TrophyCabinetPage() {
           </div>
         </section>
 
-        {/* Shelf Filter Tabs */}
+        {/* Shelf Filter Tabs + Search & Sort Toolbar */}
         <section aria-label={lang === 'bn' ? 'ট্রফি তাক ফিল্টার' : 'Trophy shelf filter'}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 dark:border-slate-800 pb-4 mb-8">
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-              {tabItems.map((tab) => {
-                const active = category === tab.key;
-                return (
+          <div className="space-y-4 border-b border-stone-200 dark:border-slate-800 pb-5 mb-8">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
+                {tabItems.map((tab) => {
+                  const active = category === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => {
+                        setCategory(tab.key);
+                        updateFilterParams({ category: tab.key });
+                      }}
+                      aria-pressed={active}
+                      className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors border whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-[#063A29] text-amber-200 border-[#063A29] dark:bg-emerald-700 dark:text-white dark:border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-amber-500/60'
+                      }`}
+                    >
+                      <span>{lang === 'bn' ? tab.labelBn : tab.labelEn}</span>
+                      <span className="ml-2 text-xs opacity-75 tabular-nums">
+                        ({formatNumber(categoryCounts[tab.key], lang)})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0">
+                <div className="relative w-full sm:w-64">
+                  <Search
+                    className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={
+                      lang === 'bn'
+                        ? 'সাল, প্রতিপক্ষ, অধিনায়ক বা ভেন্যু...'
+                        : 'Search year, opponent, captain...'
+                    }
+                    className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-gray-900 dark:text-slate-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <select
+                    aria-label={lang === 'bn' ? 'ট্রফি সাজান' : 'Sort trophies'}
+                    value={sortBy}
+                    onChange={(e) => {
+                      const val = e.target.value as TrophySort;
+                      setSortBy(val);
+                      updateFilterParams({ sort: val });
+                    }}
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-gray-800 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  >
+                    <option value="newest">{lang === 'bn' ? 'নতুন → পুরাতন' : 'Newest First'}</option>
+                    <option value="oldest">{lang === 'bn' ? 'পুরাতন → নতুন' : 'Oldest First'}</option>
+                    <option value="votes">{lang === 'bn' ? 'সর্বাধিক ভোট' : 'Most Voted'}</option>
+                  </select>
+
+                  {hasShelfFilters && (
+                    <button
+                      type="button"
+                      onClick={resetShelfFilters}
+                      className="text-xs font-bold text-flag-600 dark:text-amber-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Decade, Division & View Mode Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', en: 'All Eras', bn: 'সব যুগ' },
+                    { id: 'early', en: '1997–2009', bn: '১৯৯৭–২০০৯' },
+                    { id: '2010s', en: '2010–2019', bn: '২০১০–২০১৯' },
+                    { id: '2020s', en: '2020–Present', bn: '২০২০–বর্তমান' },
+                  ] as const
+                ).map((d) => (
                   <button
-                    key={tab.key}
+                    key={d.id}
                     type="button"
-                    onClick={() => setCategory(tab.key)}
-                    aria-pressed={active}
-                    className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors border whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-[#063A29] text-amber-200 border-[#063A29] dark:bg-emerald-700 dark:text-white dark:border-emerald-600 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-amber-500/60'
+                    aria-pressed={decade === d.id}
+                    onClick={() => {
+                      setDecade(d.id);
+                      updateFilterParams({ decade: d.id });
+                    }}
+                    className={`px-2.5 py-1.5 min-h-[32px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      decade === d.id
+                        ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                        : 'bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-gray-600 dark:text-slate-300 hover:border-amber-500/60'
                     }`}
                   >
-                    <span>{lang === 'bn' ? tab.labelBn : tab.labelEn}</span>
-                    <span className="ml-2 text-xs opacity-75 tabular-nums">
-                      ({formatNumber(categoryCounts[tab.key], lang)})
-                    </span>
+                    {lang === 'bn' ? d.bn : d.en}
                   </button>
-                );
-              })}
+                ))}
+
+                <span className="h-4 w-px bg-stone-300 dark:bg-slate-700 mx-1 hidden sm:inline-block" aria-hidden="true" />
+
+                {(
+                  [
+                    { id: 'all', en: 'All Teams', bn: 'সব দল' },
+                    { id: 'men', en: "Men's", bn: 'পুরুষ' },
+                    { id: 'women', en: "Women's", bn: 'নারী' },
+                    { id: 'u19', en: 'U19', bn: 'অনূর্ধ্ব-১৯' },
+                  ] as const
+                ).map((div) => (
+                  <button
+                    key={div.id}
+                    type="button"
+                    aria-pressed={division === div.id}
+                    onClick={() => {
+                      setDivision(div.id);
+                      updateFilterParams({ division: div.id });
+                    }}
+                    className={`px-2.5 py-1.5 min-h-[32px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      division === div.id
+                        ? 'bg-[#063A29] text-amber-200 dark:bg-emerald-700 dark:text-white'
+                        : 'bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-gray-600 dark:text-slate-300 hover:border-amber-500/60'
+                    }`}
+                  >
+                    {lang === 'bn' ? div.bn : div.en}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div
+                  className="inline-flex items-center p-1 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-xl"
+                  role="group"
+                  aria-label={lang === 'bn' ? 'প্রদর্শনের ধরন' : 'View mode'}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === 'shelves'}
+                    onClick={() => {
+                      setViewMode('shelves');
+                      updateFilterParams({ view: 'shelves' });
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                      viewMode === 'shelves'
+                        ? 'bg-[#063A29] text-amber-200 dark:bg-emerald-700 dark:text-white'
+                        : 'text-gray-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'তাক' : 'Shelves'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === 'timeline'}
+                    onClick={() => {
+                      setViewMode('timeline');
+                      updateFilterParams({ view: 'timeline' });
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                      viewMode === 'timeline'
+                        ? 'bg-[#063A29] text-amber-200 dark:bg-emerald-700 dark:text-white'
+                        : 'text-gray-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'টাইমলাইন' : 'Timeline'}</span>
+                  </button>
+                </div>
+
+                <span className="text-xs font-semibold text-gray-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                  {lang === 'bn'
+                    ? `${formatNumber(matchingTrophies.length, lang)}টি স্মারক`
+                    : `${matchingTrophies.length} / ${trophies.length}`}
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Museum Shelf Rows */}
+          {/* Museum Shelf Rows or Chronological Timeline */}
+          {matchingTrophies.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-12 text-center">
+              <Trophy className="w-8 h-8 mx-auto text-gray-400 dark:text-slate-500 mb-3" aria-hidden="true" />
+              <p className="text-sm font-bold text-gray-700 dark:text-slate-200">
+                {lang === 'bn'
+                  ? 'এই সার্চে কোনো ট্রফি বা সিরিজ পাওয়া যায়নি।'
+                  : 'No trophies or series match your search.'}
+              </p>
+              <button
+                type="button"
+                onClick={resetShelfFilters}
+                className="mt-4 px-4 py-2 rounded-xl bg-flag-600 text-white text-xs font-bold hover:bg-flag-700 cursor-pointer"
+              >
+                {lang === 'bn' ? 'সব ট্রফি দেখান' : 'Reset Filters'}
+              </button>
+            </div>
+          ) : viewMode === 'timeline' ? (
+            <div className="space-y-5">
+              {timelineYears.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400 whitespace-nowrap shrink-0 mr-1">
+                    {lang === 'bn' ? 'বছরে যান:' : 'Jump:'}
+                  </span>
+                  {timelineYears.map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => scrollToTrophyYear(yr)}
+                      className="px-2.5 py-1.5 min-h-[32px] rounded-lg text-[11px] font-bold tabular-nums bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-gray-700 dark:text-slate-300 hover:border-amber-500 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      {lang === 'bn' ? formatNumber(yr, lang) : yr}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="relative pl-6 sm:pl-10 space-y-5 before:content-[''] before:absolute before:left-[9px] sm:before:left-[13px] before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-amber-400 before:via-emerald-600 before:to-amber-500">
+                {matchingTrophies.map((entry) => {
+                  const pickedId = getVotedForGroup(entry.pollGroup);
+                  const isPicked = pickedId === entry.id;
+                  const entryVotes = votes[entry.id] ?? 0;
+
+                  return (
+                    <article
+                      key={entry.id}
+                      id={`tl-${entry.id}`}
+                      className="relative rounded-2xl bg-gradient-to-br from-[#07231A] via-[#0B2D22] to-[#1E120A] border border-amber-400/25 p-4 sm:p-5 text-white shadow-lg scroll-mt-24"
+                    >
+                      <span
+                        className="absolute -left-6 sm:-left-10 top-6 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-amber-400 ring-4 ring-[#FAF8F4] dark:ring-slate-950 flex items-center justify-center"
+                        aria-hidden="true"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#1A0E07]" />
+                      </span>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setInspectTrophy(entry)}
+                          className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 mx-auto sm:mx-0 cursor-pointer hover:scale-105 transition-transform"
+                        >
+                          <TrophySvg trophy={entry} className="w-full h-full" />
+                        </button>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-200/85 mb-1">
+                            <span className="tabular-nums">
+                              <strong className="text-amber-300 mr-1.5">
+                                {lang === 'bn' ? entry.yearBn : entry.year}
+                              </strong>
+                              · {lang === 'bn' ? entry.formatLabelBn : entry.formatLabelEn}
+                            </span>
+                            <span className="tabular-nums text-amber-300">
+                              {formatNumber(entryVotes, lang)} {lang === 'bn' ? 'ভোট' : 'votes'}
+                            </span>
+                          </div>
+
+                          <h3 className="text-lg sm:text-xl font-black text-white leading-snug">
+                            {lang === 'bn' ? entry.titleBn : entry.titleEn}
+                          </h3>
+                          <p className="text-xs font-extrabold text-amber-300 mt-0.5">
+                            {lang === 'bn' ? entry.scorelineBn : entry.scorelineEn}
+                          </p>
+                          <p className="text-xs text-emerald-50/80 mt-1.5 leading-relaxed">
+                            {lang === 'bn' ? entry.highlightBn : entry.highlightEn}
+                          </p>
+
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/10">
+                            <span className="text-[11px] text-white/75">
+                              {lang === 'bn' ? `অধিনায়ক: ${entry.captainBn}` : `Capt: ${entry.captainEn}`} ·{' '}
+                              {lang === 'bn' ? entry.venueBn : entry.venueEn}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setInspectTrophy(entry)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>{lang === 'bn' ? 'গল্প' : 'Story'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(pickedId) || submittingId === entry.id}
+                                onClick={() => void handleVote(entry)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer disabled:cursor-default ${
+                                  isPicked
+                                    ? 'bg-amber-400 text-amber-950'
+                                    : pickedId
+                                      ? 'bg-white/10 text-white/45'
+                                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                }`}
+                              >
+                                {isPicked ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                                <span>{isPicked ? (lang === 'bn' ? 'ভোটকৃত' : 'Voted') : lang === 'bn' ? 'ভোট' : 'Vote'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCardTrophy(entry)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 text-xs font-bold cursor-pointer"
+                              >
+                                <ImageDown className="w-3.5 h-3.5" />
+                                <span>PNG</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
           <div className="space-y-14">
             {shelvesToRender.map((shelfKey) => {
               const meta = SHELF_META[shelfKey];
-              const shelfItems = trophies.filter((t) => t.category === shelfKey);
+              const shelfItems = matchingTrophies.filter((t) => t.category === shelfKey);
 
               return (
                 <div key={shelfKey} className="space-y-5">
@@ -695,6 +1148,7 @@ export default function TrophyCabinetPage() {
               );
             })}
           </div>
+          )}
         </section>
 
         {/* Explore Companion Vaults */}

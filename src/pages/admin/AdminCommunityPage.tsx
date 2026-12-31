@@ -70,15 +70,15 @@ export default function AdminCommunityPage() {
   const [confirmTarget, setConfirmTarget] = useState<DeleteConfirmTarget | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (force = false) => {
     setLoading(true);
     setFeedback(null);
     try {
       const [pollData, arcadeData, quizData, dailyData] = await Promise.all([
-        fetchAllCommunityPolls(fixtures),
-        fetchArcadeScoresAdmin(),
-        fetchQuizLeaderboardAdmin(),
-        fetchDailyChallengeStatsAdmin(),
+        fetchAllCommunityPolls(fixtures, force),
+        fetchArcadeScoresAdmin(force),
+        fetchQuizLeaderboardAdmin(force),
+        fetchDailyChallengeStatsAdmin(force),
       ]);
       setPolls(pollData);
       setArcadeRows(arcadeData);
@@ -95,7 +95,7 @@ export default function AdminCommunityPage() {
   }, [fixtures]);
 
   useEffect(() => {
-    void loadAll();
+    void loadAll(false);
   }, [loadAll]);
 
   const totalVotesAll = useMemo(
@@ -197,7 +197,7 @@ export default function AdminCommunityPage() {
         </div>
         <button
           type="button"
-          onClick={() => void loadAll()}
+          onClick={() => void loadAll(true)}
           disabled={loading}
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
         >

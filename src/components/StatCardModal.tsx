@@ -1,19 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
   Download,
   Facebook,
+  FileText,
+  Globe,
   ImageDown,
   Loader2,
   MessageCircle,
+  RotateCcw,
+  Send,
   Share2,
+  SlidersHorizontal,
   Twitter,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTrackEvent } from '../hooks/useTrackEvent';
-import { translateCaptainName, translateFormat } from '../i18n/translations';
+import {
+  Language,
+  formatNumber,
+  translateCaptainName,
+  translateFormat,
+} from '../i18n/translations';
 import { Player } from '../types/player';
 import { HistoricMatch } from '../data/historicMatches';
 import {
@@ -35,9 +46,13 @@ import {
   RecordBookCardPayload,
   RivalryCardPayload,
   StatCardAspect,
+  StatCardImageFormat,
+  StatCardScale,
+  StatCardTheme,
   ThrillerCardPayload,
   TigressCardPayload,
   TrophyCardPayload,
+  convertCardBlobFormat,
   generateArcadeScoreCardPng,
   generateCapCertificatePng,
   generateComparisonStatCardPng,
@@ -58,6 +73,18 @@ import {
   generateTrophyCardPng,
 } from '../utils/statCardCanvas';
 
+const THEME_OPTIONS: Array<{
+  id: StatCardTheme;
+  labelEn: string;
+  labelBn: string;
+  swatchClass: string;
+}> = [
+  { id: 'emerald', labelEn: 'Emerald', labelBn: 'সবুজ', swatchClass: 'bg-[#006A4E]' },
+  { id: 'crimson', labelEn: 'Crimson', labelBn: 'লাল', swatchClass: 'bg-[#B91C1C]' },
+  { id: 'midnight', labelEn: 'Midnight', labelBn: 'মিডনাইট', swatchClass: 'bg-slate-900' },
+  { id: 'ivory', labelEn: 'Ivory', labelBn: 'আইভরি', swatchClass: 'bg-[#F3EFE3] border border-gray-300' },
+];
+
 interface BaseModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -66,6 +93,7 @@ interface BaseModalProps {
 interface PlayerStatCardModalProps extends BaseModalProps {
   mode: 'player';
   player: Player;
+  initialScope?: PlayerCardScope;
 }
 
 interface ComparisonStatCardModalProps extends BaseModalProps {
@@ -80,6 +108,7 @@ interface ComparisonStatCardModalProps extends BaseModalProps {
   statsB: ComparisonCardStatsInput | null;
   statsC?: ComparisonCardStatsInput | null;
   scorecard: { scoreA: number; scoreB: number; scoreC?: number; ties: number } | null;
+  verdictLine?: string;
 }
 
 interface DreamXiStatCardModalProps extends BaseModalProps {
@@ -197,14 +226,39 @@ export default function StatCardModal(props: StatCardModalProps) {
   const [aspect, setAspect] = useState<StatCardAspect>(() =>
     mode === 'dream-xi' ? 'poster' : 'landscape'
   );
-  const [playerScope, setPlayerScope] = useState<PlayerCardScope>('Career');
+  const [cardLang, setCardLang] = useState<Language>(lang);
+  const [playerScope, setPlayerScope] = useState<PlayerCardScope>(() =>
+    mode === 'player' && props.initialScope ? props.initialScope : 'Career'
+  );
+  const [theme, setTheme] = useState<StatCardTheme>('emerald');
+  const [imageFormat, setImageFormat] = useState<StatCardImageFormat>('png');
+  const [exportScale, setExportScale] = useState<StatCardScale>(1);
+  const [customTagline, setCustomTagline] = useState('');
+  const [debouncedTagline, setDebouncedTagline] = useState('');
+  const [showDistrict, setShowDistrict] = useState(true);
+  const [showFullName, setShowFullName] = useState(true);
+  const [showFormatBadges, setShowFormatBadges] = useState(true);
+  const [showProfileUrl, setShowProfileUrl] = useState(true);
+  const [showCustomize, setShowCustomize] = useState(false);
+
   const [generated, setGenerated] = useState<GeneratedStatCard | null>(null);
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
+  const [copiedCaption, setCopiedCaption] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const captionTimerRef = useRef<number | null>(null);
 
   const playerId = mode === 'player' ? props.player.id : undefined;
+  const initialScopeProp = mode === 'player' ? props.initialScope : undefined;
+
+  // Debounce custom tagline so typing doesn't thrash canvas rendering
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedTagline(customTagline);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [customTagline]);
 
   // Keep default aspect valid when switching modal mode
   useEffect(() => {
@@ -212,17 +266,28 @@ export default function StatCardModal(props: StatCardModalProps) {
       if (mode === 'dream-xi') {
         return prev === 'landscape' ? 'landscape' : 'poster';
       }
-      if (mode === 'comparison') {
+      if (mode === 'comparison' || mode === 'player') {
         return prev === 'square' || prev === 'story' ? prev : 'landscape';
       }
       return prev === 'square' ? 'square' : 'landscape';
     });
   }, [mode]);
 
-  // Reset player scope when switching player
+  // Reset player scope when switching player or opening with an initialScope
   useEffect(() => {
-    setPlayerScope('Career');
-  }, [playerId]);
+    if (isOpen && mode === 'player') {
+      setPlayerScope(initialScopeProp || 'Career');
+    } else if (mode === 'player') {
+      setPlayerScope('Career');
+    }
+  }, [isOpen, playerId, mode, initialScopeProp]);
+
+  // Sync card language with global app language when modal opens or app language changes
+  useEffect(() => {
+    if (isOpen) {
+      setCardLang(lang);
+    }
+  }, [isOpen, lang]);
 
   const dreamXiRenderSig =
     mode === 'dream-xi'
@@ -265,6 +330,9 @@ export default function StatCardModal(props: StatCardModalProps) {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (captionTimerRef.current !== null) {
+        window.clearTimeout(captionTimerRef.current);
+      }
     };
   }, []);
 
@@ -277,13 +345,26 @@ export default function StatCardModal(props: StatCardModalProps) {
 
     const run = async () => {
       try {
-        const result =
+        const baseResult =
           mode === 'player'
             ? await generatePlayerStatCardPng({
                 player: props.player,
-                lang,
+                lang: cardLang,
                 scope: playerScope,
-                aspect: aspect === 'square' ? 'square' : 'landscape',
+                aspect:
+                  aspect === 'square'
+                    ? 'square'
+                    : aspect === 'story'
+                      ? 'story'
+                      : 'landscape',
+                theme,
+                customTagline: debouncedTagline,
+                showDistrict,
+                showFullName,
+                showFormatBadges,
+                showProfileUrl,
+                imageFormat,
+                scale: exportScale,
               })
             : mode === 'comparison'
               ? await generateComparisonStatCardPng({
@@ -295,103 +376,104 @@ export default function StatCardModal(props: StatCardModalProps) {
                   statsC: props.statsC ?? null,
                   scorecard: props.scorecard,
                   format: props.format,
-                  lang,
+                  lang: cardLang,
                   aspect:
                     aspect === 'square'
                       ? 'square'
                       : aspect === 'story'
                         ? 'story'
                         : 'landscape',
+                  verdictLine: props.verdictLine,
                 })
               : mode === 'match'
                 ? await generateMatchMemoryCardPng({
                     match: props.match,
                     playerOfMatch: props.playerOfMatch,
-                    lang,
+                    lang: cardLang,
                     aspect: aspect === 'square' ? 'square' : 'landscape',
                   })
                 : mode === 'record'
                   ? await generateRecordBookCardPng({
                       record: props.record,
-                      lang,
+                      lang: cardLang,
                       aspect: aspect === 'square' ? 'square' : 'landscape',
                     })
                   : mode === 'daily'
                     ? await generateDailyStreakCardPng({
                         daily: props.daily,
-                        lang,
+                        lang: cardLang,
                         aspect: aspect === 'square' ? 'square' : 'landscape',
                       })
                     : mode === 'cap'
                       ? await generateCapCertificatePng({
                           cap: props.cap,
-                          lang,
+                          lang: cardLang,
                           aspect: aspect === 'square' ? 'square' : 'landscape',
                         })
                       : mode === 'matchday'
                         ? await generateMatchdayCardPng({
                             matchday: props.matchday,
-                            lang,
+                            lang: cardLang,
                             aspect: aspect === 'square' ? 'square' : 'landscape',
                           })
                         : mode === 'debate'
                           ? await generateDebateCardPng({
                               debate: props.debate,
-                              lang,
+                              lang: cardLang,
                               aspect: aspect === 'square' ? 'square' : 'landscape',
                             })
                           : mode === 'passport'
                             ? await generateFanPassportCardPng({
                                 passport: props.passport,
-                                lang,
+                                lang: cardLang,
                                 aspect: aspect === 'square' ? 'square' : 'landscape',
                               })
                             : mode === 'rivalry'
                               ? await generateRivalryCardPng({
                                   rivalry: props.rivalry,
-                                  lang,
+                                  lang: cardLang,
                                   aspect: aspect === 'square' ? 'square' : 'landscape',
                                 })
                               : mode === 'partnership'
                                 ? await generatePartnershipCardPng({
                                     partnership: props.partnership,
-                                    lang,
+                                    lang: cardLang,
                                     aspect: aspect === 'square' ? 'square' : 'landscape',
                                   })
                                 : mode === 'arcade'
                                   ? await generateArcadeScoreCardPng({
                                       arcade: props.arcade,
-                                      lang,
+                                      lang: cardLang,
                                       aspect: aspect === 'square' ? 'square' : 'landscape',
                                     })
                                   : mode === 'honor'
                                     ? await generateHonorCardPng({
                                         honor: props.honor,
-                                        lang,
+                                        lang: cardLang,
                                         aspect: aspect === 'square' ? 'square' : 'landscape',
                                       })
                                     : mode === 'tigress'
                                       ? await generateTigressCardPng({
                                           tigress: props.tigress,
-                                          lang,
+                                          lang: cardLang,
                                           aspect: aspect === 'square' ? 'square' : 'landscape',
                                         })
                                       : mode === 'thriller'
                                         ? await generateThrillerCardPng({
                                             thriller: props.thriller,
-                                            lang,
+                                            lang: cardLang,
                                             aspect: aspect === 'square' ? 'square' : 'landscape',
                                           })
                                         : mode === 'jersey'
                                           ? await generateJerseyCardPng({
                                               jersey: props.jersey,
-                                              lang,
+                                              lang: cardLang,
                                               aspect: aspect === 'square' ? 'square' : 'landscape',
                                             })
                                           : mode === 'trophy'
                                             ? await generateTrophyCardPng({
                                                 trophy: props.trophy,
-                                                lang,
+                                                lang: cardLang,
                                                 aspect: aspect === 'square' ? 'square' : 'landscape',
                                               })
                                         : await generateDreamXiPosterPng({
@@ -401,9 +483,18 @@ export default function StatCardModal(props: StatCardModalProps) {
                                       captainId: props.captainId,
                                       viceCaptainId: props.viceCaptainId,
                                       totals: props.totals,
-                                      lang,
-                                      aspect: aspect === 'landscape' ? 'landscape' : 'poster',
+                                      lang: cardLang,
+                                      aspect:
+                                        aspect === 'landscape'
+                                          ? 'landscape'
+                                          : aspect === 'story'
+                                            ? 'story'
+                                            : 'poster',
                                     });
+        const result =
+          mode === 'player'
+            ? baseResult
+            : await convertCardBlobFormat(baseResult, imageFormat, exportScale);
         if (!cancelled) {
           setGenerated(result);
         }
@@ -426,9 +517,17 @@ export default function StatCardModal(props: StatCardModalProps) {
   }, [
     isOpen,
     mode,
-    lang,
+    cardLang,
     aspect,
     playerScope,
+    theme,
+    imageFormat,
+    exportScale,
+    debouncedTagline,
+    showDistrict,
+    showFullName,
+    showFormatBadges,
+    showProfileUrl,
     dreamXiRenderSig,
     mode === 'player' ? props.player : mode === 'comparison' ? props.playerA : null,
     mode === 'comparison' ? props.playerB : null,
@@ -438,6 +537,7 @@ export default function StatCardModal(props: StatCardModalProps) {
     mode === 'comparison' ? props.statsB : null,
     mode === 'comparison' ? props.statsC : null,
     mode === 'comparison' ? props.scorecard : null,
+    mode === 'comparison' ? props.verdictLine : null,
     mode === 'match' ? props.match.id : null,
     mode === 'match' ? props.playerOfMatch?.id : null,
     mode === 'record' ? props.record.id : null,
@@ -480,113 +580,115 @@ export default function StatCardModal(props: StatCardModalProps) {
 
   if (!isOpen) return null;
 
-  const fileName =
+  const fileExt = imageFormat === 'jpeg' ? 'jpg' : imageFormat;
+  const baseFileName =
     mode === 'player'
-      ? `cricketerbd-${props.player.id}-${playerScope.toLowerCase()}-${aspect}.png`
+      ? `cricketerbd-${props.player.id}-${playerScope.toLowerCase()}-${aspect}-${theme}-${cardLang}`
       : mode === 'comparison'
-        ? `cricketerbd-${props.playerA.id}-vs-${props.playerB.id}${props.playerC ? `-vs-${props.playerC.id}` : ''}-${props.format.toLowerCase()}-${aspect}.png`
+        ? `cricketerbd-${props.playerA.id}-vs-${props.playerB.id}${props.playerC ? `-vs-${props.playerC.id}` : ''}-${props.format.toLowerCase()}-${aspect}-${cardLang}`
         : mode === 'match'
-          ? `cricketerbd-match-${props.match.id}-${aspect}.png`
+          ? `cricketerbd-match-${props.match.id}-${aspect}-${cardLang}`
           : mode === 'record'
-            ? `cricketerbd-record-${props.record.id}-${aspect}.png`
+            ? `cricketerbd-record-${props.record.id}-${aspect}-${cardLang}`
             : mode === 'daily'
-              ? `cricketerbd-daily-tiger-${props.daily.puzzleNumber}-${aspect}.png`
+              ? `cricketerbd-daily-tiger-${props.daily.puzzleNumber}-${aspect}-${cardLang}`
               : mode === 'cap'
-                ? `cricketerbd-cap-${props.cap.formatKey}-${props.cap.capNumber}-${aspect}.png`
+                ? `cricketerbd-cap-${props.cap.formatKey}-${props.cap.capNumber}-${aspect}-${cardLang}`
                 : mode === 'matchday'
-                  ? `cricketerbd-matchday-${props.matchday.fixtureId}-${aspect}.png`
+                  ? `cricketerbd-matchday-${props.matchday.fixtureId}-${aspect}-${cardLang}`
                   : mode === 'debate'
-                    ? `cricketerbd-debate-${props.debate.debateId}-${aspect}.png`
+                    ? `cricketerbd-debate-${props.debate.debateId}-${aspect}-${cardLang}`
                     : mode === 'passport'
-                      ? `cricketerbd-passport-${props.passport.passportCode.toLowerCase()}-${aspect}.png`
+                      ? `cricketerbd-passport-${props.passport.passportCode.toLowerCase()}-${aspect}-${cardLang}`
                       : mode === 'rivalry'
-                        ? `cricketerbd-rivalry-${props.rivalry.rivalryId}-${aspect}.png`
+                        ? `cricketerbd-rivalry-${props.rivalry.rivalryId}-${aspect}-${cardLang}`
                         : mode === 'partnership'
-                          ? `cricketerbd-partnership-${props.partnership.id}-${aspect}.png`
+                          ? `cricketerbd-partnership-${props.partnership.id}-${aspect}-${cardLang}`
                           : mode === 'arcade'
-                            ? `cricketerbd-arcade-${props.arcade.game}-${props.arcade.score}-${aspect}.png`
+                            ? `cricketerbd-arcade-${props.arcade.game}-${props.arcade.score}-${aspect}-${cardLang}`
                             : mode === 'honor'
-                              ? `cricketerbd-honor-${props.honor.id}-${aspect}.png`
+                              ? `cricketerbd-honor-${props.honor.id}-${aspect}-${cardLang}`
                               : mode === 'tigress'
-                                ? `cricketerbd-tigress-${props.tigress.id}-${aspect}.png`
+                                ? `cricketerbd-tigress-${props.tigress.id}-${aspect}-${cardLang}`
                                 : mode === 'thriller'
-                                  ? `cricketerbd-thriller-${props.thriller.id}-${aspect}.png`
+                                  ? `cricketerbd-thriller-${props.thriller.id}-${aspect}-${cardLang}`
                                   : mode === 'jersey'
-                                    ? `cricketerbd-jersey-${props.jersey.id}-${aspect}.png`
+                                    ? `cricketerbd-jersey-${props.jersey.id}-${aspect}-${cardLang}`
                                     : mode === 'trophy'
-                                      ? `cricketerbd-trophy-${props.trophy.id}-${aspect}.png`
-                                      : `cricketerbd-dream-xi-${props.squadMode}-${aspect}.png`;
+                                      ? `cricketerbd-trophy-${props.trophy.id}-${aspect}-${cardLang}`
+                                      : `cricketerbd-dream-xi-${props.squadMode}-${aspect}-${cardLang}`;
+  const fileName = `${baseFileName}${exportScale === 2 ? '-2x' : ''}.${fileExt}`;
 
   const shareTitle =
     mode === 'player'
-      ? lang === 'bn'
+      ? cardLang === 'bn'
         ? `${translateCaptainName(props.player.knownAs, 'bn', props.player.id)} — বাংলাদেশ ক্রিকেট পরিসংখ্যান`
         : `${props.player.knownAs} — Bangladesh Cricket Stat Card`
       : mode === 'comparison'
-        ? lang === 'bn'
+        ? cardLang === 'bn'
           ? `${translateCaptainName(props.playerA.knownAs, 'bn', props.playerA.id)} বনাম ${translateCaptainName(props.playerB.knownAs, 'bn', props.playerB.id)}${props.playerC ? ` বনাম ${translateCaptainName(props.playerC.knownAs, 'bn', props.playerC.id)}` : ''}`
           : `${props.playerA.knownAs} vs ${props.playerB.knownAs}${props.playerC ? ` vs ${props.playerC.knownAs}` : ''} Head-to-Head`
         : mode === 'match'
-          ? lang === 'bn'
+          ? cardLang === 'bn'
             ? `${props.match.titleBn} — ${props.match.resultBn}`
             : `${props.match.titleEn} — ${props.match.resultEn}`
           : mode === 'record'
-            ? lang === 'bn'
+            ? cardLang === 'bn'
               ? `${props.record.titleBn} (${props.record.figure})`
               : `${props.record.titleEn} (${props.record.figure})`
             : mode === 'daily'
-              ? lang === 'bn'
+              ? cardLang === 'bn'
                 ? `দৈনিক টাইগার চ্যালেঞ্জ #${props.daily.puzzleNumber} (${props.daily.won ? `${props.daily.attempts}/${props.daily.maxAttempts}` : `X/${props.daily.maxAttempts}`})`
                 : `Daily Mystery Tiger #${props.daily.puzzleNumber} (${props.daily.won ? `${props.daily.attempts}/${props.daily.maxAttempts}` : `X/${props.daily.maxAttempts}`})`
               : mode === 'cap'
-                ? lang === 'bn'
+                ? cardLang === 'bn'
                   ? `${props.cap.playerNameBn} — বাংলাদেশ ${props.cap.shortFormatBn} #${props.cap.capNumber}`
                   : `${props.cap.playerNameEn} — Bangladesh ${props.cap.shortFormatEn} #${props.cap.capNumber}`
                 : mode === 'matchday'
-                  ? lang === 'bn'
+                  ? cardLang === 'bn'
                     ? `${props.matchday.seriesBn} — আমার ম্যাচডে প্রেডিকশন: ${props.matchday.winnerPickLabelBn}`
                     : `${props.matchday.seriesEn} — My Matchday Pick: ${props.matchday.winnerPickLabelEn}`
                   : mode === 'debate'
-                    ? lang === 'bn'
+                    ? cardLang === 'bn'
                       ? `${props.debate.titleBn} — বিতর্ক মঞ্চের রায়`
                       : `${props.debate.titleEn} — Debate Arena Verdict`
                     : mode === 'passport'
-                      ? lang === 'bn'
+                      ? cardLang === 'bn'
                         ? `${props.passport.fanName} — ${props.passport.rankTitleBn} (${props.passport.unlockedBadges}/${props.passport.totalBadges} ব্যাজ)`
                         : `${props.passport.fanName} — ${props.passport.rankTitleEn} (${props.passport.unlockedBadges}/${props.passport.totalBadges} Badges)`
                       : mode === 'rivalry'
-                        ? lang === 'bn'
+                        ? cardLang === 'bn'
                           ? `বাংলাদেশ বনাম ${props.rivalry.opponentBn} — প্রতিদ্বন্দ্বিতা ডসিয়ার`
                           : `Bangladesh vs ${props.rivalry.opponentEn} — Rivalry Dossier`
                         : mode === 'partnership'
-                          ? lang === 'bn'
+                          ? cardLang === 'bn'
                             ? `${props.partnership.titleBn} (${props.partnership.headlineStatBn})`
                             : `${props.partnership.titleEn} (${props.partnership.headlineStatEn})`
                           : mode === 'arcade'
-                            ? lang === 'bn'
+                            ? cardLang === 'bn'
                               ? `${props.arcade.nickname} — ক্রিকেটার.বিডি আর্কেড স্কোর (${props.arcade.score})`
                               : `${props.arcade.nickname} — Cricketer.bd Arcade Score (${props.arcade.score})`
                             : mode === 'honor'
-                              ? lang === 'bn'
+                              ? cardLang === 'bn'
                                 ? `${props.honor.playerNameBn} — ${props.honor.figureBn} (${props.honor.opponentBn})`
                                 : `${props.honor.playerNameEn} — ${props.honor.figureEn} (${props.honor.opponentEn})`
                               : mode === 'tigress'
-                                ? lang === 'bn'
+                                ? cardLang === 'bn'
                                   ? `${props.tigress.nameBn} — বাংলাদেশ নারী ক্রিকেট হাব`
                                   : `${props.tigress.nameEn} — Tigresses Women’s Cricket Hub`
                                 : mode === 'thriller'
-                                  ? lang === 'bn'
+                                  ? cardLang === 'bn'
                                     ? `${props.thriller.titleBn} — হ্যাটট্রিক ও থ্রিলার ভল্ট`
                                     : `${props.thriller.titleEn} — Hat-Tricks & Thrillers Vault`
                                   : mode === 'jersey'
-                                    ? lang === 'bn'
+                                    ? cardLang === 'bn'
                                       ? `${props.jersey.titleBn} — জার্সি আর্কাইভ`
                                       : `${props.jersey.titleEn} — Kit Evolution Archive`
                                     : mode === 'trophy'
-                                      ? lang === 'bn'
+                                      ? cardLang === 'bn'
                                         ? `${props.trophy.titleBn} — ট্রফি ক্যাবিনেট`
                                         : `${props.trophy.titleEn} — Trophy Cabinet Vault`
-                                  : lang === 'bn'
+                                  : cardLang === 'bn'
                                     ? `${props.squadName} — বাংলাদেশ ড্রিম একাদশ`
                                     : `${props.squadName} — Bangladesh Dream XI`;
 
@@ -632,9 +734,11 @@ export default function StatCardModal(props: StatCardModalProps) {
         : 'https://cricketer.bd';
 
   const shareCaption =
-    lang === 'bn'
-      ? `${shareTitle} — Cricketer.bd`
-      : `${shareTitle} on Cricketer.bd`;
+    mode === 'comparison' && props.verdictLine
+      ? `${shareTitle} — ${props.verdictLine} (${cardLang === 'bn' ? 'Cricketer.bd-এ' : 'on Cricketer.bd'})`
+      : cardLang === 'bn'
+        ? `${shareTitle} — Cricketer.bd`
+        : `${shareTitle} on Cricketer.bd`;
 
   const canCopyImage =
     typeof ClipboardItem !== 'undefined' &&
@@ -741,8 +845,12 @@ export default function StatCardModal(props: StatCardModalProps) {
   const handleCopyImage = async () => {
     if (!generated || !canCopyImage) return;
     try {
+      const pngCard =
+        (generated.format ?? 'png') === 'png'
+          ? generated
+          : await convertCardBlobFormat(generated, 'png', 1);
       await navigator.clipboard.write([
-        new ClipboardItem({ 'image/png': generated.blob }),
+        new ClipboardItem({ 'image/png': pngCard.blob }),
       ]);
       track('stat_card_download', {
         mode,
@@ -764,10 +872,83 @@ export default function StatCardModal(props: StatCardModalProps) {
     }
   };
 
+  const handleCopyCaption = async () => {
+    const captionWithUrl = `${shareCaption}\n${shareUrl}`;
+    const markCaptionCopied = () => {
+      setCopiedCaption(true);
+      if (captionTimerRef.current !== null) {
+        window.clearTimeout(captionTimerRef.current);
+      }
+      captionTimerRef.current = window.setTimeout(() => {
+        setCopiedCaption(false);
+        captionTimerRef.current = null;
+      }, 2500);
+    };
+
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(captionWithUrl);
+        markCaptionCopied();
+        return;
+      }
+    } catch {
+      // Fall through to legacy textarea copy
+    }
+
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = captionWithUrl;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (ok) markCaptionCopied();
+    } catch {
+      // Ignore if clipboard access is blocked
+    }
+  };
+
+  const defaultAspect: StatCardAspect = mode === 'dream-xi' ? 'poster' : 'landscape';
+  const hasCustomOptions =
+    cardLang !== lang ||
+    aspect !== defaultAspect ||
+    imageFormat !== 'png' ||
+    exportScale !== 1 ||
+    (mode === 'player' &&
+      (playerScope !== 'Career' ||
+        theme !== 'emerald' ||
+        customTagline.trim().length > 0 ||
+        !showDistrict ||
+        !showFullName ||
+        !showFormatBadges ||
+        !showProfileUrl));
+
+  const handleResetOptions = () => {
+    setCardLang(lang);
+    setAspect(defaultAspect);
+    setImageFormat('png');
+    setExportScale(1);
+    if (mode === 'player') {
+      setPlayerScope('Career');
+      setTheme('emerald');
+      setCustomTagline('');
+      setShowDistrict(true);
+      setShowFullName(true);
+      setShowFormatBadges(true);
+      setShowProfileUrl(true);
+    }
+  };
+
   const handleNativeShare = async () => {
     if (!generated || !canNativeShare) return;
     try {
-      const file = new File([generated.blob], fileName, { type: 'image/png' });
+      const mimeType =
+        generated.mimeType ||
+        (imageFormat === 'jpeg' ? 'image/jpeg' : imageFormat === 'webp' ? 'image/webp' : 'image/png');
+      const file = new File([generated.blob], fileName, { type: mimeType });
       if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
@@ -803,7 +984,7 @@ export default function StatCardModal(props: StatCardModalProps) {
         : ['All', 'Test', 'ODI', 'T20I']
       : [];
 
-  return (
+  const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-950/75 backdrop-blur-xs overflow-y-auto"
       role="dialog"
@@ -898,6 +1079,18 @@ export default function StatCardModal(props: StatCardModalProps) {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setAspect('story')}
+                  aria-pressed={aspect === 'story'}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                    aspect === 'story'
+                      ? 'bg-flag-500 text-white border-flag-500 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
+                  }`}
+                >
+                  {lang === 'bn' ? 'স্টোরি (৯:১৬)' : 'Story (9:16)'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setAspect('landscape')}
                   aria-pressed={aspect === 'landscape'}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
@@ -935,7 +1128,7 @@ export default function StatCardModal(props: StatCardModalProps) {
                 >
                   {t.statCard.aspectSquare}
                 </button>
-                {mode === 'comparison' && (
+                {(mode === 'comparison' || mode === 'player') && (
                   <button
                     type="button"
                     onClick={() => setAspect('story')}
@@ -999,10 +1192,210 @@ export default function StatCardModal(props: StatCardModalProps) {
               ))}
             </div>
           )}
+          {/* Card Language & Quick Reset */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5"
+              role="group"
+              aria-label={lang === 'bn' ? 'কার্ডের ভাষা' : 'Card language'}
+            >
+              <span className="pl-2 pr-1 text-gray-400 dark:text-slate-500" aria-hidden="true">
+                <Globe className="w-3.5 h-3.5" />
+              </span>
+              {(['en', 'bn'] as const).map((code) => {
+                const active = cardLang === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setCardLang(code)}
+                    aria-pressed={active}
+                    className={`min-h-[30px] px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-flag-500 text-white shadow-xs'
+                        : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {code === 'en' ? 'EN' : 'বাংলা'}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowCustomize((prev) => !prev)}
+              aria-expanded={showCustomize}
+              className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                showCustomize
+                  ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
+                  : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700 hover:border-flag-500/50 dark:hover:border-emerald-500/60'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{lang === 'bn' ? 'কাস্টমাইজ' : 'Customize'}</span>
+            </button>
+
+            {hasCustomOptions && (
+              <button
+                type="button"
+                onClick={handleResetOptions}
+                className="min-h-[34px] px-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-gray-600 dark:text-slate-300 hover:text-flag-600 dark:hover:text-emerald-400 hover:border-flag-500/40 dark:hover:border-emerald-500/50 inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{lang === 'bn' ? 'রিসেট' : 'Reset'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
+        {/* Collapsible Customization Studio Panel */}
+        {showCustomize && (
+          <div className="px-6 py-4 bg-white dark:bg-slate-900 border-b border-gray-100 dark:border-slate-800 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              {mode === 'player' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-widest text-gray-500 dark:text-slate-400 mr-1">
+                    {lang === 'bn' ? 'থিম' : 'Theme'}:
+                  </span>
+                  {THEME_OPTIONS.map((opt) => {
+                    const active = theme === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTheme(opt.id)}
+                        aria-pressed={active}
+                        aria-label={lang === 'bn' ? opt.labelBn : opt.labelEn}
+                        className={`min-h-[34px] px-2.5 rounded-xl border inline-flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+                          active
+                            ? 'border-flag-500 dark:border-emerald-400 bg-flag-50 dark:bg-emerald-950/50 text-flag-600 dark:text-emerald-300 shadow-xs'
+                            : 'border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800/70 text-gray-600 dark:text-slate-300 hover:border-gray-400'
+                        }`}
+                      >
+                        <span
+                          className={`w-3.5 h-3.5 rounded-full shrink-0 ${opt.swatchClass}`}
+                          aria-hidden="true"
+                        />
+                        <span>{lang === 'bn' ? opt.labelBn : opt.labelEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                {/* Export File Format */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-black uppercase tracking-widest text-gray-500 dark:text-slate-400">
+                    {lang === 'bn' ? 'ফাইল' : 'File'}:
+                  </span>
+                  {(['png', 'jpeg', 'webp'] as const).map((fmt) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() => setImageFormat(fmt)}
+                      aria-pressed={imageFormat === fmt}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold uppercase border transition-colors cursor-pointer ${
+                        imageFormat === fmt
+                          ? 'bg-flag-500 text-white border-flag-500'
+                          : 'bg-gray-50 dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-flag-500/40'
+                      }`}
+                    >
+                      {fmt === 'jpeg' ? 'JPG' : fmt.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Output Resolution Scale */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-black uppercase tracking-widest text-gray-500 dark:text-slate-400">
+                    {lang === 'bn' ? 'রেজোলিউশন' : 'Scale'}:
+                  </span>
+                  {([1, 2] as const).map((sc) => (
+                    <button
+                      key={sc}
+                      type="button"
+                      onClick={() => setExportScale(sc)}
+                      aria-pressed={exportScale === sc}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        exportScale === sc
+                          ? 'bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 border-gray-900 dark:border-slate-100'
+                          : 'bg-gray-50 dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-400'
+                      }`}
+                    >
+                      {sc === 2 ? '2× HD' : '1×'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {mode === 'player' && (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-2 border-t border-gray-100 dark:border-slate-800">
+                <label className="flex-1 min-w-[200px] block">
+                  <span className="sr-only">
+                    {lang === 'bn' ? 'কাস্টম ট্যাগলাইন লিখুন' : 'Custom card tagline'}
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={customTagline}
+                    onChange={(e) => setCustomTagline(e.target.value)}
+                    placeholder={
+                      lang === 'bn'
+                        ? 'কাস্টম ট্যাগলাইন লিখুন (যেমন: বাংলাদেশের গর্ব)'
+                        : 'Add custom tagline (e.g. Pride of Bengal)'
+                    }
+                    className="w-full min-h-[38px] px-3.5 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-xs font-medium text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-flag-500/40 dark:focus:ring-emerald-500/40"
+                  />
+                </label>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    {
+                      active: showDistrict,
+                      toggle: () => setShowDistrict((v) => !v),
+                      label: lang === 'bn' ? 'জেলা' : 'District',
+                    },
+                    {
+                      active: showFullName,
+                      toggle: () => setShowFullName((v) => !v),
+                      label: lang === 'bn' ? 'পূর্ণ নাম' : 'Full name',
+                    },
+                    {
+                      active: showFormatBadges,
+                      toggle: () => setShowFormatBadges((v) => !v),
+                      label: lang === 'bn' ? 'ফরম্যাট' : 'Formats',
+                    },
+                    {
+                      active: showProfileUrl,
+                      toggle: () => setShowProfileUrl((v) => !v),
+                      label: lang === 'bn' ? 'লিংক' : 'Link',
+                    },
+                  ].map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={chip.toggle}
+                      aria-pressed={chip.active}
+                      className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
+                        chip.active
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-flag-500/50 dark:border-emerald-500/60 text-flag-600 dark:text-emerald-300'
+                          : 'bg-gray-50 dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-400 dark:text-slate-500 line-through'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Preview Stage */}
-        <div className="p-6 bg-gray-950/95 flex items-center justify-center min-h-[280px] sm:min-h-[360px]">
+        <div className="p-6 bg-gray-950/95 flex flex-col items-center justify-center min-h-[280px] sm:min-h-[360px] gap-3">
           {rendering && !generated ? (
             <div className="flex flex-col items-center gap-3 text-white/80 py-12">
               <Loader2 className="w-8 h-8 animate-spin text-flag-gold-400" aria-hidden="true" />
@@ -1013,29 +1406,36 @@ export default function StatCardModal(props: StatCardModalProps) {
               <p className="text-sm font-semibold">{t.errorRecovery.titleUnexpected}</p>
             </div>
           ) : generated ? (
-            <div className="relative flex items-center justify-center w-full">
-              <img
-                src={generated.dataUrl}
-                alt={shareTitle}
-                className={`rounded-2xl shadow-2xl border border-white/10 object-contain transition-opacity ${
-                  rendering ? 'opacity-60' : 'opacity-100'
-                } ${
-                  aspect === 'poster' || aspect === 'story'
-                    ? 'max-h-[460px] w-auto'
-                    : aspect === 'square'
-                      ? 'max-h-[420px] w-auto'
-                      : 'w-full max-h-[420px]'
-                }`}
-              />
-              {rendering && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="px-4 py-2 rounded-full bg-gray-950/80 text-white text-xs font-bold flex items-center gap-2 border border-white/15">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-flag-gold-400" aria-hidden="true" />
-                    <span>{t.statCard.generating}</span>
+            <>
+              <div className="relative flex items-center justify-center w-full">
+                <img
+                  src={generated.dataUrl}
+                  alt={shareTitle}
+                  className={`rounded-2xl shadow-2xl border border-white/10 object-contain transition-opacity ${
+                    rendering ? 'opacity-60' : 'opacity-100'
+                  } ${
+                    aspect === 'poster' || aspect === 'story'
+                      ? 'max-h-[460px] w-auto'
+                      : aspect === 'square'
+                        ? 'max-h-[420px] w-auto'
+                        : 'w-full max-h-[420px]'
+                  }`}
+                />
+                {rendering && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="px-4 py-2 rounded-full bg-gray-950/80 text-white text-xs font-bold flex items-center gap-2 border border-white/15">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-flag-gold-400" aria-hidden="true" />
+                      <span>{t.statCard.generating}</span>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+              <p className="text-[11px] font-semibold text-white/60 tabular-nums tracking-wide">
+                {formatNumber(generated.width, lang)}×{formatNumber(generated.height, lang)} px ·{' '}
+                {imageFormat === 'jpeg' ? 'JPG' : imageFormat.toUpperCase()} ·{' '}
+                {formatNumber(Math.max(1, Math.round(generated.blob.size / 1024)), lang)} KB
+              </p>
+            </>
           ) : null}
         </div>
 
@@ -1046,10 +1446,16 @@ export default function StatCardModal(props: StatCardModalProps) {
               type="button"
               disabled={!generated || rendering}
               onClick={handleDownload}
-              className="flex-1 min-w-[165px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-flag-500 hover:bg-flag-600 disabled:opacity-50 text-white font-bold text-sm transition-colors cursor-pointer shadow-xs"
+              className="flex-1 min-w-[165px] min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-flag-500 hover:bg-flag-600 disabled:opacity-50 text-white font-bold text-sm transition-colors cursor-pointer shadow-xs"
             >
               <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{t.statCard.downloadPng}</span>
+              <span>
+                {imageFormat === 'png'
+                  ? t.statCard.downloadPng
+                  : lang === 'bn'
+                    ? `${imageFormat === 'jpeg' ? 'JPG' : 'WebP'} ডাউনলোড করুন`
+                    : `Download ${imageFormat === 'jpeg' ? 'JPG' : 'WebP'}`}
+              </span>
             </button>
 
             {canCopyImage && (
@@ -1073,12 +1479,38 @@ export default function StatCardModal(props: StatCardModalProps) {
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={() => void handleCopyCaption()}
+              aria-live="polite"
+              className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border font-bold text-sm transition-colors cursor-pointer ${
+                copiedCaption
+                  ? 'bg-flag-50 dark:bg-emerald-950/60 border-flag-500 dark:border-emerald-500 text-flag-600 dark:text-emerald-400'
+                  : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-200 hover:border-flag-500 dark:hover:border-emerald-400 hover:text-flag-600 dark:hover:text-emerald-400'
+              }`}
+            >
+              {copiedCaption ? (
+                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {copiedCaption
+                  ? lang === 'bn'
+                    ? 'ক্যাপশন কপি হয়েছে'
+                    : 'Caption copied'
+                  : lang === 'bn'
+                    ? 'ক্যাপশন কপি'
+                    : 'Copy caption'}
+              </span>
+            </button>
+
             {canNativeShare && (
               <button
                 type="button"
                 disabled={!generated || rendering}
                 onClick={() => void handleNativeShare()}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gray-900 dark:bg-slate-700 hover:bg-black dark:hover:bg-slate-600 disabled:opacity-50 text-white font-bold text-sm transition-colors cursor-pointer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gray-900 dark:bg-slate-700 hover:bg-black dark:hover:bg-slate-600 disabled:opacity-50 text-white font-bold text-sm transition-colors cursor-pointer"
               >
                 <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{t.statCard.shareImage}</span>
@@ -1087,13 +1519,15 @@ export default function StatCardModal(props: StatCardModalProps) {
           </div>
 
           <div className="pt-3 border-t border-gray-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-xs text-gray-500 dark:text-slate-400">{t.statCard.shareHint}</p>
-            <div className="flex items-center gap-2 shrink-0">
+            <p className="text-xs text-gray-500 dark:text-slate-400 min-w-0 truncate" title={shareCaption}>
+              {t.statCard.shareHint}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <a
                 href={`https://api.whatsapp.com/send?text=${encodedText}%20${encodedUrl}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold transition-colors"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold transition-colors"
               >
                 <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{lang === 'bn' ? 'হোয়াটসঅ্যাপ' : 'WhatsApp'}</span>
@@ -1102,16 +1536,25 @@ export default function StatCardModal(props: StatCardModalProps) {
                 href={`https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition-colors"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition-colors"
               >
                 <Facebook className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{lang === 'bn' ? 'ফেসবুক' : 'Facebook'}</span>
               </a>
               <a
+                href={`https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition-colors"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{lang === 'bn' ? 'টেলিগ্রাম' : 'Telegram'}</span>
+              </a>
+              <a
                 href={`https://twitter.com/intent/tweet?text=${encodedText}&url=${encodedUrl}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-900 dark:bg-slate-800 hover:bg-black dark:hover:bg-slate-700 text-white text-xs font-bold transition-colors border border-transparent dark:border-slate-700"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-900 dark:bg-slate-800 hover:bg-black dark:hover:bg-slate-700 text-white text-xs font-bold transition-colors border border-transparent dark:border-slate-700"
               >
                 <Twitter className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{lang === 'bn' ? 'এক্স' : 'X'}</span>
@@ -1122,4 +1565,8 @@ export default function StatCardModal(props: StatCardModalProps) {
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

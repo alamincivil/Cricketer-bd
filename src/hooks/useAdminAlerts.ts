@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   collection,
+  getDocs,
   limit,
-  onSnapshot,
   orderBy,
   query,
 } from 'firebase/firestore';
 import { auth, db, OperationType } from '../firebase';
 import { CorrectionRecord } from '../services/firestoreData';
 import { useData } from '../contexts/DataContext';
+import { fetchWithCache } from '../services/firestoreCache';
+import { recordFirestoreOp } from '../services/firestoreMetrics';
 
 export interface DebateVoteSnapshotRow {
   debateId: string;
@@ -23,6 +25,7 @@ export interface AdminAlertsState {
   connected: boolean;
   error: string | null;
   lastUpdatedAt: number | null;
+  refresh: () => Promise<void>;
   corrections: {
     total: number;
     pendingCount: number;
@@ -45,6 +48,16 @@ export interface AdminOutletContext {
   adminAlerts: AdminAlertsState;
 }
 
+const ALERTS_CACHE_KEY = 'admin_alerts_snapshot_v1';
+const ALERTS_CACHE_TTL_MS = 2 * 60_000;
+
+interface CachedAdminAlertsPayload {
+  correctionRows: CorrectionRecord[];
+  debateVoteRows: DebateVoteSnapshotRow[];
+  fetchedAt: number;
+  error: string | null;
+}
+
 export function isDebateRelatedCorrection(item: CorrectionRecord): boolean {
   const path = (item.pagePath || '').toLowerCase();
   if (path.startsWith('/debates') || path.includes('debate')) return true;
@@ -55,6 +68,7 @@ export function isDebateRelatedCorrection(item: CorrectionRecord): boolean {
 function toMs(val: unknown): number {
   if (!val) return 0;
   if (val instanceof Date) return val.getTime();
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
   if (
     typeof val === 'object' &&
     'toMillis' in val &&
@@ -75,7 +89,7 @@ function toCount(val: unknown): number {
     : 0;
 }
 
-function logSnapshotError(err: unknown, path: string): string {
+function logFetchError(err: unknown, path: string): string {
   const message = err instanceof Error ? err.message : String(err);
   console.error(
     'Firestore Error: ',
@@ -93,86 +107,122 @@ function logSnapshotError(err: unknown, path: string): string {
   return message;
 }
 
+async function fetchAlertsPayload(force: boolean): Promise<CachedAdminAlertsPayload> {
+  return fetchWithCache(
+    ALERTS_CACHE_KEY,
+    async () => {
+      const correctionsQuery = query(
+        collection(db, 'corrections'),
+        orderBy('createdAt', 'desc'),
+        limit(40)
+      );
+      const debateVotesQuery = query(
+        collection(db, 'debateVotes'),
+        limit(30)
+      );
+
+      let firstError: string | null = null;
+
+      const [correctionRows, debateVoteRows] = await Promise.all([
+        getDocs(correctionsQuery)
+          .then((snap) =>
+            snap.docs.map((d) => {
+              const data = d.data() as Record<string, unknown>;
+              return {
+                ...(data as unknown as CorrectionRecord),
+                id: d.id,
+                createdAt: toMs(data.createdAt),
+              } as unknown as CorrectionRecord;
+            })
+          )
+          .catch((err) => {
+            firstError = firstError || logFetchError(err, 'corrections');
+            return [] as CorrectionRecord[];
+          }),
+        getDocs(debateVotesQuery)
+          .then((snap) =>
+            snap.docs.map((d) => {
+              const data = d.data() as Record<string, unknown>;
+              const sideAVotes = toCount(data.sideAVotes);
+              const sideBVotes = toCount(data.sideBVotes);
+              return {
+                debateId: d.id,
+                sideAVotes,
+                sideBVotes,
+                totalVotes: sideAVotes + sideBVotes,
+                updatedAtMs: toMs(data.updatedAt),
+              };
+            })
+          )
+          .catch((err) => {
+            firstError = firstError || logFetchError(err, 'debateVotes');
+            return [] as DebateVoteSnapshotRow[];
+          }),
+      ]);
+
+      recordFirestoreOp({
+        component: 'Admin / AlertsPulse',
+        category: 'Admin',
+        op: 'read',
+        count: correctionRows.length + debateVoteRows.length,
+        detail: `corrections(${correctionRows.length}) + debateVotes(${debateVoteRows.length})`,
+      });
+
+      return {
+        correctionRows,
+        debateVoteRows,
+        fetchedAt: Date.now(),
+        error: firstError,
+      };
+    },
+    {
+      ttlMs: ALERTS_CACHE_TTL_MS,
+      force,
+      shouldCache: (val) => !(val as CachedAdminAlertsPayload).error,
+      metricComponent: 'Admin / AlertsPulse',
+      metricCategory: 'Admin',
+      estimatedDocs: 20,
+    }
+  );
+}
+
+/**
+ * Loads admin correction & debate vote pulse via bounded, cached one-time reads
+ * instead of persistent onSnapshot listeners to minimize daily Firestore read units.
+ */
 export function useAdminAlerts(enabled: boolean): AdminAlertsState {
   const { debates } = useData();
   const [correctionRows, setCorrectionRows] = useState<CorrectionRecord[]>([]);
   const [debateVoteRows, setDebateVoteRows] = useState<DebateVoteSnapshotRow[]>([]);
-  const [correctionsReady, setCorrectionsReady] = useState(false);
-  const [votesReady, setVotesReady] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
 
+  const load = useCallback(
+    async (force: boolean) => {
+      if (!enabled) return;
+      setLoading(true);
+      setError(null);
+      const payload = await fetchAlertsPayload(force);
+      setCorrectionRows(payload.correctionRows);
+      setDebateVoteRows(payload.debateVoteRows);
+      setError(payload.error);
+      setLastUpdatedAt(payload.fetchedAt);
+      setReady(true);
+      setLoading(false);
+    },
+    [enabled]
+  );
+
   useEffect(() => {
     if (!enabled) return;
+    void load(false);
+  }, [enabled, load]);
 
-    let unmounted = false;
-    setError(null);
-
-    const correctionsQuery = query(
-      collection(db, 'corrections'),
-      orderBy('createdAt', 'desc'),
-      limit(100)
-    );
-
-    const debateVotesQuery = query(
-      collection(db, 'debateVotes'),
-      limit(60)
-    );
-
-    const unsubCorrections = onSnapshot(
-      correctionsQuery,
-      (snap) => {
-        if (unmounted) return;
-        const rows = snap.docs.map((d) => ({
-          ...(d.data() as CorrectionRecord),
-          id: d.id,
-        }));
-        setCorrectionRows(rows);
-        setCorrectionsReady(true);
-        setLastUpdatedAt(Date.now());
-      },
-      (err) => {
-        if (unmounted) return;
-        const msg = logSnapshotError(err, 'corrections');
-        setError(msg);
-        setCorrectionsReady(true);
-      }
-    );
-
-    const unsubVotes = onSnapshot(
-      debateVotesQuery,
-      (snap) => {
-        if (unmounted) return;
-        const rows: DebateVoteSnapshotRow[] = snap.docs.map((d) => {
-          const data = d.data() as Record<string, unknown>;
-          const sideAVotes = toCount(data.sideAVotes);
-          const sideBVotes = toCount(data.sideBVotes);
-          return {
-            debateId: d.id,
-            sideAVotes,
-            sideBVotes,
-            totalVotes: sideAVotes + sideBVotes,
-            updatedAtMs: toMs(data.updatedAt),
-          };
-        });
-        setDebateVoteRows(rows);
-        setVotesReady(true);
-        setLastUpdatedAt(Date.now());
-      },
-      (err) => {
-        if (unmounted) return;
-        const msg = logSnapshotError(err, 'debateVotes');
-        setError((prev) => prev || msg);
-        setVotesReady(true);
-      }
-    );
-
-    return () => {
-      unmounted = true;
-      unsubCorrections();
-      unsubVotes();
-    };
-  }, [enabled]);
+  const refresh = useCallback(async () => {
+    await load(true);
+  }, [load]);
 
   return useMemo<AdminAlertsState>(() => {
     const pendingItems: CorrectionRecord[] = [];
@@ -218,13 +268,12 @@ export function useAdminAlerts(enabled: boolean): AdminAlertsState {
       debates.filter((d) => !activeIds.has(d.id)).length
     );
 
-    const ready = correctionsReady && votesReady;
-
     return {
-      loading: enabled && !ready,
+      loading: enabled && (loading || !ready),
       connected: enabled && ready && !error,
       error,
       lastUpdatedAt,
+      refresh,
       corrections: {
         total: correctionRows.length,
         pendingCount: pendingItems.length,
@@ -247,5 +296,5 @@ export function useAdminAlerts(enabled: boolean): AdminAlertsState {
         lastVoteAtMs,
       },
     };
-  }, [correctionRows, debateVoteRows, debates, enabled, correctionsReady, votesReady, error, lastUpdatedAt]);
+  }, [correctionRows, debateVoteRows, debates, enabled, loading, ready, error, lastUpdatedAt, refresh]);
 }

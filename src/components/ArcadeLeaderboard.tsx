@@ -28,15 +28,15 @@ export default function ArcadeLeaderboard({
   const [entries, setEntries] = useState<ArcadeScoreEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
-    const data = await fetchArcadeLeaderboard();
+    const data = await fetchArcadeLeaderboard(force);
     setEntries(data);
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load, refreshTrigger]);
 
   const rankedRows = useMemo(() => {
@@ -95,7 +95,7 @@ export default function ArcadeLeaderboard({
           type="button"
           onClick={() => {
             playGameSound('reset', soundEnabled);
-            void load();
+            void load(true);
           }}
           disabled={loading}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-300 hover:border-flag-500/50 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"

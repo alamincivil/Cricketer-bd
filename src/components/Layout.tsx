@@ -1,16 +1,24 @@
-import React from 'react';
-import { Outlet } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
 import Header from './Header';
 import Footer from './Footer';
 import Analytics from './Analytics';
 import OfflineIndicator from './OfflineIndicator';
 import MatchdayReminderBanner from './MatchdayReminderBanner';
 import MobileBottomNav from './MobileBottomNav';
+import CompareTrayBar from './CompareTrayBar';
+import RadioCommentaryBar from './RadioCommentaryBar';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import { useLanguage } from '../contexts/LanguageContext';
+import { recordRecentVisit } from '../services/recentVisits';
 
 export default function Layout() {
   const { t } = useLanguage();
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    recordRecentVisit(pathname);
+  }, [pathname]);
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-clip bg-gray-50 text-gray-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
@@ -30,6 +38,8 @@ export default function Layout() {
       </main>
       <Footer />
       <MobileBottomNav />
+      <CompareTrayBar />
+      <RadioCommentaryBar />
       <OfflineIndicator />
     </div>
   );

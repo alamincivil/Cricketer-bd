@@ -20,6 +20,7 @@ import { AnalyticsDailyRecord, fetchAnalyticsDaily } from '../../services/analyt
 import { suggestPortraitUrlFix, validateSafeImageUrl } from '../../utils/mediaValidation';
 import HomeSpotlightInspector from '../../components/admin/HomeSpotlightInspector';
 import AdminLiveAlertsPanel from '../../components/admin/AdminLiveAlertsPanel';
+import FirestoreUsageWidget from '../../components/admin/FirestoreUsageWidget';
 import { AdminOutletContext } from '../../hooks/useAdminAlerts';
 
 export default function AdminDashboardPage() {
@@ -159,6 +160,9 @@ export default function AdminDashboardPage() {
 
       {/* Real-Time Alerts & Community Pulse */}
       {canReviewAlerts && <AdminLiveAlertsPanel alerts={adminAlerts} />}
+
+      {/* Compact Real-Time Firestore Quota Monitor */}
+      {canViewAnalytics && <FirestoreUsageWidget compact />}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">

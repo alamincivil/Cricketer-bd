@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   increment,
   limit,
@@ -11,6 +10,13 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  fetchWithCache,
+  getCachedValue,
+  isFirestoreNotFoundError,
+  setCachedValue,
+} from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 
 export interface PartnershipVoteTally {
   partnershipId: string;
@@ -19,6 +25,8 @@ export interface PartnershipVoteTally {
 
 const LOCAL_STORAGE_KEY = 'cricketer_bd_partnership_vote_v1';
 const PARTNERSHIP_ID_RE = /^[a-z0-9][a-z0-9-]{2,80}$/;
+const POLL_CACHE_KEY = 'poll_partnership_votes';
+const POLL_CACHE_TTL_MS = 3 * 60_000;
 
 export function getSavedLocalPartnershipVote(): string | null {
   if (typeof window === 'undefined') return null;
@@ -40,59 +48,99 @@ export function saveLocalPartnershipVote(partnershipId: string): void {
 }
 
 /**
- * Fetches all Partnership Vault community vote tallies in a single bounded read.
+ * Fetches all Partnership Vault community vote tallies with a 3-minute TTL cache.
  */
-export async function fetchAllPartnershipVotes(): Promise<Record<string, number>> {
-  try {
-    const q = query(collection(db, 'partnershipVotes'), limit(40));
-    const snap = await getDocs(q);
-    const out: Record<string, number> = {};
-    snap.forEach((docSnap) => {
-      const data = docSnap.data() as Record<string, unknown>;
-      if (
-        PARTNERSHIP_ID_RE.test(docSnap.id) &&
-        typeof data.votes === 'number' &&
-        Number.isFinite(data.votes) &&
-        data.votes >= 0
-      ) {
-        out[docSnap.id] = Math.round(data.votes);
+export async function fetchAllPartnershipVotes(force = false): Promise<Record<string, number>> {
+  return fetchWithCache(
+    POLL_CACHE_KEY,
+    async () => {
+      try {
+        const q = query(collection(db, 'partnershipVotes'), limit(40));
+        const snap = await getDocs(q);
+        const out: Record<string, number> = {};
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Record<string, unknown>;
+          if (
+            PARTNERSHIP_ID_RE.test(docSnap.id) &&
+            typeof data.votes === 'number' &&
+            Number.isFinite(data.votes) &&
+            data.votes >= 0
+          ) {
+            out[docSnap.id] = Math.round(data.votes);
+          }
+        });
+        recordFirestoreOp({
+          component: 'Polls / Partnerships',
+          category: 'Polls',
+          op: 'read',
+          count: Math.max(1, Object.keys(out).length),
+          detail: 'partnershipVotes',
+        });
+        return out;
+      } catch {
+        return {};
       }
-    });
-    return out;
-  } catch {
-    return {};
-  }
+    },
+    {
+      ttlMs: POLL_CACHE_TTL_MS,
+      force,
+      metricComponent: 'Polls / Partnerships',
+      metricCategory: 'Polls',
+      estimatedDocs: 10,
+    }
+  );
 }
 
 /**
- * Atomically casts a +1 community vote for an iconic Bangladesh partnership.
+ * Atomically casts a +1 community vote without a preceding getDoc() read when updating an existing tally.
  */
 export async function castPartnershipVote(partnershipId: string): Promise<number | null> {
   if (!PARTNERSHIP_ID_RE.test(partnershipId)) return null;
   const ref = doc(db, 'partnershipVotes', partnershipId);
+  const cached = getCachedValue<Record<string, number>>(POLL_CACHE_KEY);
+  const knownPrev = cached?.[partnershipId] ?? 0;
 
   try {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
+    try {
+      await updateDoc(ref, {
+        votes: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+      recordFirestoreOp({
+        component: 'Polls / Partnerships',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Vote ${partnershipId}`,
+      });
+      recordFirestoreOp({
+        component: 'Polls / Partnerships',
+        category: 'Polls',
+        op: 'saved_read',
+        count: 1,
+        detail: 'Skipped pre-read getDoc()',
+      });
+      const next = knownPrev + 1;
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [partnershipId]: next }, POLL_CACHE_TTL_MS);
+      return next;
+    } catch (err) {
+      if (!isFirestoreNotFoundError(err)) throw err;
       await setDoc(ref, {
         partnershipId,
         votes: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      recordFirestoreOp({
+        component: 'Polls / Partnerships',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Create vote ${partnershipId}`,
+      });
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [partnershipId]: 1 }, POLL_CACHE_TTL_MS);
       return 1;
     }
-
-    await updateDoc(ref, {
-      votes: increment(1),
-      updatedAt: serverTimestamp(),
-    });
-    const prev = existing.data() as { votes?: unknown };
-    const prevVotes =
-      typeof prev.votes === 'number' && Number.isFinite(prev.votes) && prev.votes >= 0
-        ? Math.round(prev.votes)
-        : 0;
-    return prevVotes + 1;
   } catch {
     return null;
   }

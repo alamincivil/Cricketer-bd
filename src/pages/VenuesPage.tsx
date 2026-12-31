@@ -31,9 +31,21 @@ import { Player } from '../types/player';
 import SEOHead from '../components/SEOHead';
 import PlayerAvatar from '../components/PlayerAvatar';
 import VenueBlueprintVisual from '../components/VenueBlueprintVisual';
+import VenueCompareExplorer from '../components/VenueCompareExplorer';
 
 type TierFilter = 'all' | VenueTier;
 type PitchFilter = 'all' | VenuePitchArchetype;
+type FormatFilter = 'all' | 'Test' | 'ODI' | 'T20I';
+type MatrixSort = 'default' | 'capacity' | 'spin' | 'pace' | 'batting' | 'name';
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function normalizeDigits(str: string): string {
+  return str.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+}
+
+const VALID_TIERS: TierFilter[] = ['all', 'test-hub', 'regional-international', 'academy-coastal'];
+const VALID_PITCHES: PitchFilter[] = ['all', 'spin', 'batting', 'pace', 'balanced', 'coastal', 'academy'];
+const VALID_FORMATS: FormatFilter[] = ['all', 'Test', 'ODI', 'T20I'];
 
 function getPlayerCareerMatches(player: Player): number {
   return (
@@ -64,12 +76,53 @@ export default function VenuesPage() {
     ? (initialVenueParam as string)
     : BANGLADESH_VENUES[0].id;
 
+  const rawTier = searchParams.get('tier') as TierFilter | null;
+  const rawPitch = searchParams.get('pitch') as PitchFilter | null;
+  const rawFormat = searchParams.get('format') as FormatFilter | null;
+  const rawLights = searchParams.get('lights');
+
   const [selectedVenueId, setSelectedVenueId] = useState<string>(initialVenueId);
-  const [tierFilter, setTierFilter] = useState<TierFilter>('all');
-  const [pitchFilter, setPitchFilter] = useState<PitchFilter>('all');
+  const [tierFilter, setTierFilter] = useState<TierFilter>(
+    rawTier && VALID_TIERS.includes(rawTier) ? rawTier : 'all'
+  );
+  const [pitchFilter, setPitchFilter] = useState<PitchFilter>(
+    rawPitch && VALID_PITCHES.includes(rawPitch) ? rawPitch : 'all'
+  );
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>(
+    rawFormat && VALID_FORMATS.includes(rawFormat) ? rawFormat : 'all'
+  );
+  const [lightsOnly, setLightsOnly] = useState<boolean>(rawLights === '1');
+  const [matrixSort, setMatrixSort] = useState<MatrixSort>('default');
+  const [matrixFilteredOnly, setMatrixFilteredOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [showAllPlayers, setShowAllPlayers] = useState<boolean>(false);
+
+  const updateFilterParams = (updates: {
+    tier?: TierFilter;
+    pitch?: PitchFilter;
+    format?: FormatFilter;
+    lights?: boolean;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.tier !== undefined) {
+      if (updates.tier === 'all') next.delete('tier');
+      else next.set('tier', updates.tier);
+    }
+    if (updates.pitch !== undefined) {
+      if (updates.pitch === 'all') next.delete('pitch');
+      else next.set('pitch', updates.pitch);
+    }
+    if (updates.format !== undefined) {
+      if (updates.format === 'all') next.delete('format');
+      else next.set('format', updates.format);
+    }
+    if (updates.lights !== undefined) {
+      if (!updates.lights) next.delete('lights');
+      else next.set('lights', '1');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   // Sync venue selection if URL param changes externally
   useEffect(() => {
@@ -140,36 +193,63 @@ export default function VenuesPage() {
   }, [players, playerMap]);
 
   const filteredVenues = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeDigits(searchQuery.trim()).toLowerCase();
     return BANGLADESH_VENUES.filter((v) => {
       if (tierFilter !== 'all' && v.tier !== tierFilter) return false;
       if (pitchFilter !== 'all' && v.pitchArchetype !== pitchFilter) return false;
+      if (formatFilter !== 'all' && !v.formatsHosted.includes(formatFilter)) return false;
+      if (lightsOnly && !v.floodlights) return false;
       if (!q) return true;
 
-      const haystack = [
-        v.shortNameEn,
-        v.shortNameBn,
-        v.officialNameEn,
-        v.officialNameBn,
-        v.nicknameEn,
-        v.nicknameBn,
-        v.cityEn,
-        v.cityBn,
-        v.divisionEn,
-        v.divisionBn,
-        v.pitchHeadlineEn,
-        v.pitchHeadlineBn,
-        v.pitchDescriptionEn,
-        v.pitchDescriptionBn,
-        ...v.formatsHosted,
-        ...v.historicMatches.flatMap((m) => [m.titleEn, m.titleBn, m.summaryEn]),
-      ]
-        .join(' ')
-        .toLowerCase();
+      const haystack = normalizeDigits(
+        [
+          v.shortNameEn,
+          v.shortNameBn,
+          v.officialNameEn,
+          v.officialNameBn,
+          v.nicknameEn,
+          v.nicknameBn,
+          v.cityEn,
+          v.cityBn,
+          v.divisionEn,
+          v.divisionBn,
+          String(v.capacity),
+          String(v.established),
+          v.pitchHeadlineEn,
+          v.pitchHeadlineBn,
+          v.pitchDescriptionEn,
+          v.pitchDescriptionBn,
+          ...v.formatsHosted,
+          ...v.historicMatches.flatMap((m) => [m.titleEn, m.titleBn, m.summaryEn, m.year]),
+        ].join(' ')
+      ).toLowerCase();
 
       return haystack.includes(q);
     });
-  }, [tierFilter, pitchFilter, searchQuery]);
+  }, [tierFilter, pitchFilter, formatFilter, lightsOnly, searchQuery]);
+
+  const sortedMatrixVenues = useMemo(() => {
+    const base = matrixFilteredOnly ? filteredVenues : BANGLADESH_VENUES;
+    const copy = [...base];
+    switch (matrixSort) {
+      case 'capacity':
+        return copy.sort((a, b) => b.capacity - a.capacity);
+      case 'spin':
+        return copy.sort((a, b) => b.pitchRatings.spin - a.pitchRatings.spin || b.capacity - a.capacity);
+      case 'pace':
+        return copy.sort((a, b) => b.pitchRatings.pace - a.pitchRatings.pace || b.capacity - a.capacity);
+      case 'batting':
+        return copy.sort((a, b) => b.pitchRatings.batting - a.pitchRatings.batting || b.capacity - a.capacity);
+      case 'name':
+        return copy.sort((a, b) =>
+          (lang === 'bn' ? a.shortNameBn : a.shortNameEn).localeCompare(
+            lang === 'bn' ? b.shortNameBn : b.shortNameEn
+          )
+        );
+      default:
+        return copy;
+    }
+  }, [matrixFilteredOnly, filteredVenues, matrixSort, lang]);
 
   // Keep active venue synced if current selection gets filtered out
   const activeVenue = useMemo(() => {
@@ -210,7 +290,16 @@ export default function VenuesPage() {
   const handleResetFilters = () => {
     setTierFilter('all');
     setPitchFilter('all');
+    setFormatFilter('all');
+    setLightsOnly(false);
+    setMatrixFilteredOnly(false);
     setSearchQuery('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('tier');
+    next.delete('pitch');
+    next.delete('format');
+    next.delete('lights');
+    setSearchParams(next, { replace: true });
   };
 
   const renderPitchGauge = (label: string, score: number) => {
@@ -239,7 +328,12 @@ export default function VenuesPage() {
     );
   };
 
-  const hasActiveFilters = tierFilter !== 'all' || pitchFilter !== 'all' || searchQuery.trim().length > 0;
+  const hasActiveFilters =
+    tierFilter !== 'all' ||
+    pitchFilter !== 'all' ||
+    formatFilter !== 'all' ||
+    lightsOnly ||
+    searchQuery.trim().length > 0;
   const visibleLocalPlayers = showAllPlayers ? activeVenuePlayers : activeVenuePlayers.slice(0, 8);
   const activeVenueHasImage = Boolean(activeVenue.imageUrl && !failedImages[activeVenue.id]);
 
@@ -324,7 +418,10 @@ export default function VenuesPage() {
                   key={tab.id}
                   type="button"
                   aria-pressed={tierFilter === tab.id}
-                  onClick={() => setTierFilter(tab.id)}
+                  onClick={() => {
+                    setTierFilter(tab.id);
+                    updateFilterParams({ tier: tab.id });
+                  }}
                   className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flag-500 ${
                     tierFilter === tab.id
                       ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 shadow-sm'
@@ -363,45 +460,126 @@ export default function VenuesPage() {
             </div>
           </div>
 
-          {/* Pitch Archetype Interactive Filter Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-100 dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'all', label: vp.pitchFilterAll },
-                  { id: 'spin', label: vp.pitchSpin },
-                  { id: 'batting', label: vp.pitchBatting },
-                  { id: 'pace', label: vp.pitchPace },
-                  { id: 'balanced', label: vp.pitchBalanced },
-                  { id: 'coastal', label: vp.pitchCoastal },
-                  { id: 'academy', label: vp.pitchAcademy },
-                ] as const
-              ).map((option) => (
+          {/* Pitch Archetype + Format + Floodlights Filter Row */}
+          <div className="space-y-3 pt-3 border-t border-gray-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: vp.pitchFilterAll },
+                    { id: 'spin', label: vp.pitchSpin },
+                    { id: 'batting', label: vp.pitchBatting },
+                    { id: 'pace', label: vp.pitchPace },
+                    { id: 'balanced', label: vp.pitchBalanced },
+                    { id: 'coastal', label: vp.pitchCoastal },
+                    { id: 'academy', label: vp.pitchAcademy },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={pitchFilter === option.id}
+                    onClick={() => {
+                      setPitchFilter(option.id);
+                      updateFilterParams({ pitch: option.id });
+                    }}
+                    className={`px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flag-500 ${
+                      pitchFilter === option.id
+                        ? 'bg-flag-600 dark:bg-emerald-600 text-white'
+                        : 'bg-gray-100 dark:bg-slate-800/80 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+
+              {hasActiveFilters && (
                 <button
-                  key={option.id}
                   type="button"
-                  aria-pressed={pitchFilter === option.id}
-                  onClick={() => setPitchFilter(option.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flag-500 ${
-                    pitchFilter === option.id
-                      ? 'bg-flag-600 dark:bg-emerald-600 text-white'
-                      : 'bg-gray-100 dark:bg-slate-800/80 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-800'
-                  }`}
+                  onClick={handleResetFilters}
+                  className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {option.label}
+                  {vp.clearFilters}
                 </button>
-              ))}
+              )}
             </div>
 
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="text-xs font-bold text-flag-600 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {vp.clearFilters}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label={lang === 'bn' ? 'ফরম্যাট ফিল্টার' : 'Format filter'}
+                  className="inline-flex items-center p-1 rounded-lg bg-gray-100 dark:bg-slate-950 border border-gray-200 dark:border-slate-800"
+                >
+                  {(['all', 'Test', 'ODI', 'T20I'] as const).map((fmt) => {
+                    const active = formatFilter === fmt;
+                    const label =
+                      fmt === 'all'
+                        ? lang === 'bn'
+                          ? 'সব ফরম্যাট'
+                          : 'All Formats'
+                        : fmt === 'Test'
+                          ? lang === 'bn'
+                            ? 'টেস্ট'
+                            : 'Test'
+                          : fmt === 'ODI'
+                            ? lang === 'bn'
+                              ? 'ওয়ানডে'
+                              : 'ODI'
+                            : lang === 'bn'
+                              ? 'টি-টোয়েন্টি'
+                              : 'T20I';
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setFormatFilter(fmt);
+                          updateFilterParams({ format: fmt });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-md text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 shadow-sm'
+                            : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={lightsOnly}
+                  onClick={() => {
+                    const next = !lightsOnly;
+                    setLightsOnly(next);
+                    updateFilterParams({ lights: next });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    lightsOnly
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                      : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  {lightsOnly ? (
+                    <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{lang === 'bn' ? 'ফ্লাডলাইট সহ' : 'Under Lights'}</span>
+                </button>
+              </div>
+
+              <p className="text-xs font-semibold text-gray-500 dark:text-slate-400 tabular-nums">
+                {lang === 'bn'
+                  ? `${formatNumber(filteredVenues.length, lang)}টি ভেন্যু পাওয়া গেছে`
+                  : `${formatNumber(filteredVenues.length, lang)} of ${formatNumber(BANGLADESH_VENUES.length, lang)} venues`}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -893,15 +1071,69 @@ export default function VenuesPage() {
           </>
         )}
 
+        {/* Zero-Firestore Side-by-Side Stadium Comparison Explorer */}
+        <VenueCompareExplorer
+          lang={lang}
+          activeVenueId={activeVenue.id}
+          onSelectVenue={(venueId) => handleSelectVenue(venueId, true)}
+          getPlayerCount={(venue) => getVenueLinkedPlayers(venue).length}
+        />
+
         {/* Ground-by-Ground Comparison Matrix */}
         <section className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200/80 dark:border-slate-800 overflow-hidden shadow-sm">
-          <div className="px-6 py-5 border-b border-gray-100 dark:border-slate-800">
-            <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-slate-100 tracking-tight">
-              {vp.compareGroundsTitle}
-            </h2>
-            <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">
-              {vp.compareGroundsSubtitle}
-            </p>
+          <div className="px-6 py-5 border-b border-gray-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-slate-100 tracking-tight">
+                {vp.compareGroundsTitle}
+              </h2>
+              <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">
+                {vp.compareGroundsSubtitle}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100 dark:bg-slate-950 border border-gray-200 dark:border-slate-800">
+                {(
+                  [
+                    { id: 'default', en: 'Curated', bn: 'নির্বাচিত' },
+                    { id: 'capacity', en: 'Capacity', bn: 'ধারণক্ষমতা' },
+                    { id: 'spin', en: 'Spin', bn: 'স্পিন' },
+                    { id: 'pace', en: 'Pace', bn: 'পেস' },
+                    { id: 'batting', en: 'Batting', bn: 'ব্যাটিং' },
+                    { id: 'name', en: 'Name', bn: 'নাম' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={matrixSort === opt.id}
+                    onClick={() => setMatrixSort(opt.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      matrixSort === opt.id
+                        ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 shadow-sm'
+                        : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {lang === 'bn' ? opt.bn : opt.en}
+                  </button>
+                ))}
+              </div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  aria-pressed={matrixFilteredOnly}
+                  onClick={() => setMatrixFilteredOnly((prev) => !prev)}
+                  className={`px-3 py-2 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    matrixFilteredOnly
+                      ? 'bg-flag-600 dark:bg-emerald-600 text-white border-flag-600 dark:border-emerald-600'
+                      : 'bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-gray-300'
+                  }`}
+                >
+                  {lang === 'bn'
+                    ? `ফিল্টারকৃত (${formatNumber(filteredVenues.length, lang)})`
+                    : `Filtered (${formatNumber(filteredVenues.length, lang)})`}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -917,7 +1149,7 @@ export default function VenuesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-slate-800 text-sm">
-                {BANGLADESH_VENUES.map((venue) => {
+                {sortedMatrixVenues.map((venue) => {
                   const isCurrent = venue.id === activeVenue.id;
                   return (
                     <tr

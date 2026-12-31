@@ -76,6 +76,7 @@ export const TigressesPage = lazyWithRetry(() => import('../pages/TigressesPage'
 export const ThrillersPage = lazyWithRetry(() => import('../pages/ThrillersPage'));
 export const JerseysPage = lazyWithRetry(() => import('../pages/JerseysPage'));
 export const TrophyCabinetPage = lazyWithRetry(() => import('../pages/TrophyCabinetPage'));
+export const MatchPredictorPage = lazyWithRetry(() => import('../pages/MatchPredictorPage'));
 export const NotFoundPage = lazyWithRetry(() => import('../pages/NotFoundPage'));
 
 export const AdminLoginPage = lazyWithRetry(() => import('../pages/admin/AdminLoginPage'));
@@ -99,6 +100,7 @@ const PREFETCHERS: Record<string, () => Promise<unknown>> = {
   '/': () => import('../pages/HomePage'),
   '/players': () => import('../pages/PlayersPage'),
   '/fixtures': () => import('../pages/FixturesPage'),
+  '/predictor': () => import('../pages/MatchPredictorPage'),
   '/games': () => import('../pages/GamesPage'),
   '/daily': () => import('../pages/DailyPage'),
   '/quiz': () => import('../pages/QuizPage'),

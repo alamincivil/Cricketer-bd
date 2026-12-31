@@ -2,7 +2,6 @@ import {
   FieldValue,
   collection,
   doc,
-  getDoc,
   getDocs,
   increment,
   limit,
@@ -12,6 +11,13 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  fetchWithCache,
+  getCachedValue,
+  isFirestoreNotFoundError,
+  setCachedValue,
+} from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 
 export type WinnerPickKey = 'ban' | 'opp' | 'draw';
 export type StarPickKey = 'star1' | 'star2' | 'star3';
@@ -33,6 +39,8 @@ export interface LocalFixtureVote {
 
 const LOCAL_STORAGE_KEY = 'cricketer_bd_matchday_votes_v1';
 const FIXTURE_ID_RE = /^[a-z0-9][a-z0-9-]{2,80}$/;
+const POLL_CACHE_KEY = 'poll_matchday_predictions';
+const POLL_CACHE_TTL_MS = 2 * 60_000;
 
 const WINNER_FIELD_MAP: Record<WinnerPickKey, keyof MatchdayPredictionTally> = {
   ban: 'banVotes',
@@ -109,24 +117,43 @@ export function saveLocalMatchdayVote(
 }
 
 /**
- * Fetches all matchday prediction tallies in a single bounded Firestore read.
+ * Fetches all matchday prediction tallies with a 2-minute TTL cache.
  */
-export async function fetchAllMatchdayPredictions(): Promise<
-  Record<string, MatchdayPredictionTally>
-> {
-  try {
-    const q = query(collection(db, 'matchdayPredictions'), limit(40));
-    const snap = await getDocs(q);
-    const out: Record<string, MatchdayPredictionTally> = {};
-    snap.forEach((docSnap) => {
-      if (FIXTURE_ID_RE.test(docSnap.id)) {
-        out[docSnap.id] = hydrateTally(docSnap.id, docSnap.data() as Record<string, unknown>);
+export async function fetchAllMatchdayPredictions(
+  force = false
+): Promise<Record<string, MatchdayPredictionTally>> {
+  return fetchWithCache(
+    POLL_CACHE_KEY,
+    async () => {
+      try {
+        const q = query(collection(db, 'matchdayPredictions'), limit(40));
+        const snap = await getDocs(q);
+        const out: Record<string, MatchdayPredictionTally> = {};
+        snap.forEach((docSnap) => {
+          if (FIXTURE_ID_RE.test(docSnap.id)) {
+            out[docSnap.id] = hydrateTally(docSnap.id, docSnap.data() as Record<string, unknown>);
+          }
+        });
+        recordFirestoreOp({
+          component: 'Polls / MatchdayPredictor',
+          category: 'Polls',
+          op: 'read',
+          count: Math.max(1, Object.keys(out).length),
+          detail: 'matchdayPredictions',
+        });
+        return out;
+      } catch {
+        return {};
       }
-    });
-    return out;
-  } catch {
-    return {};
-  }
+    },
+    {
+      ttlMs: POLL_CACHE_TTL_MS,
+      force,
+      metricComponent: 'Polls / MatchdayPredictor',
+      metricCategory: 'Polls',
+      estimatedDocs: 8,
+    }
+  );
 }
 
 async function submitSingleVoteSlot(
@@ -135,32 +162,56 @@ async function submitSingleVoteSlot(
 ): Promise<MatchdayPredictionTally | null> {
   if (!FIXTURE_ID_RE.test(fixtureId)) return null;
   const ref = doc(db, 'matchdayPredictions', fixtureId);
+  const cached = getCachedValue<Record<string, MatchdayPredictionTally>>(POLL_CACHE_KEY);
+  const knownPrev = cached?.[fixtureId] ?? createEmptyTally(fixtureId);
 
   try {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
+    try {
+      const updatePayload: Record<string, FieldValue> = {
+        [fieldKey]: increment(1),
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(ref, updatePayload);
+      recordFirestoreOp({
+        component: 'Polls / MatchdayPredictor',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Vote ${fixtureId} (${fieldKey})`,
+      });
+      recordFirestoreOp({
+        component: 'Polls / MatchdayPredictor',
+        category: 'Polls',
+        op: 'saved_read',
+        count: 1,
+        detail: 'Skipped pre-read getDoc()',
+      });
+      const next: MatchdayPredictionTally = {
+        ...knownPrev,
+        [fieldKey]: knownPrev[fieldKey] + 1,
+      };
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [fixtureId]: next }, POLL_CACHE_TTL_MS);
+      return next;
+    } catch (err) {
+      if (!isFirestoreNotFoundError(err)) throw err;
       const base = createEmptyTally(fixtureId);
-      const createPayload = {
+      await setDoc(ref, {
         ...base,
         [fieldKey]: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      };
-      await setDoc(ref, createPayload);
-      return { ...base, [fieldKey]: 1 };
+      });
+      recordFirestoreOp({
+        component: 'Polls / MatchdayPredictor',
+        category: 'Polls',
+        op: 'write',
+        count: 1,
+        detail: `Create vote ${fixtureId} (${fieldKey})`,
+      });
+      const next: MatchdayPredictionTally = { ...base, [fieldKey]: 1 };
+      setCachedValue(POLL_CACHE_KEY, { ...(cached || {}), [fixtureId]: next }, POLL_CACHE_TTL_MS);
+      return next;
     }
-
-    const updatePayload: Record<string, FieldValue> = {
-      [fieldKey]: increment(1),
-      updatedAt: serverTimestamp(),
-    };
-    await updateDoc(ref, updatePayload);
-
-    const prev = hydrateTally(fixtureId, existing.data() as Record<string, unknown>);
-    return {
-      ...prev,
-      [fieldKey]: prev[fieldKey] + 1,
-    };
   } catch {
     // Graceful offline / network fallback — caller still updates local optimistic state
     return null;

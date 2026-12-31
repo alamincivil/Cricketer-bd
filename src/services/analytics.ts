@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   increment,
   limit,
@@ -12,6 +11,12 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  getCachedValue,
+  isFirestoreNotFoundError,
+  setCachedValue,
+} from './firestoreCache';
+import { recordFirestoreOp } from './firestoreMetrics';
 
 export interface AnalyticsDailyRecord {
   date: string;
@@ -126,49 +131,219 @@ function wasTrackedInSession(sessionKey: string): boolean {
   }
 }
 
+interface PendingAnalyticsBatch {
+  dateId: string;
+  totalViews: number;
+  pageViews: Record<string, number>;
+  playerViews: Record<string, number>;
+  searches: Record<string, number>;
+  zeroSearches: Record<string, number>;
+  comparisons: number;
+  quizStarts: number;
+  quizCompletes: number;
+  quizScoreSum: number;
+  mapClicks: number;
+  districtClicks: Record<string, number>;
+  dreamXiShares: number;
+  statCardDownloads: number;
+}
+
+const FLUSH_INTERVAL_MS = 60_000;
+const ANALYTICS_READ_TTL_MS = 5 * 60_000;
+const ANALYTICS_CACHE_KEY = 'analytics_daily_superset';
+
+let pendingBatch: PendingAnalyticsBatch | null = null;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let analyticsWriteQueue: Promise<void> = Promise.resolve();
+let lifecycleListenersAttached = false;
 
-async function applyDailyUpdate(
-  updateFields: Record<string, unknown>,
-  createBaseOverrides: Record<string, unknown>
-): Promise<void> {
-  analyticsWriteQueue = analyticsWriteQueue.then(async () => {
-    const dateId = getTodayDateId();
-    const ref = doc(db, 'analyticsDaily', dateId);
+function createEmptyBatch(dateId: string): PendingAnalyticsBatch {
+  return {
+    dateId,
+    totalViews: 0,
+    pageViews: {},
+    playerViews: {},
+    searches: {},
+    zeroSearches: {},
+    comparisons: 0,
+    quizStarts: 0,
+    quizCompletes: 0,
+    quizScoreSum: 0,
+    mapClicks: 0,
+    districtClicks: {},
+    dreamXiShares: 0,
+    statCardDownloads: 0,
+  };
+}
 
-    try {
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
-        await setDoc(ref, {
-          date: dateId,
-          totalViews: 0,
-          pageViews: {},
-          playerViews: {},
-          searches: {},
-          zeroSearches: {},
-          comparisons: 0,
-          quizStarts: 0,
-          quizCompletes: 0,
-          quizScoreSum: 0,
-          mapClicks: 0,
-          districtClicks: {},
-          dreamXiShares: 0,
-          statCardDownloads: 0,
-          ...createBaseOverrides,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(ref, {
-          ...updateFields,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } catch (err) {
-      // Analytics must never crash public visitor navigation
-      console.warn('[Analytics] Skipped counter update:', err instanceof Error ? err.message : err);
+function ensureLifecycleListeners(): void {
+  if (lifecycleListenersAttached || typeof window === 'undefined') return;
+  lifecycleListenersAttached = true;
+
+  const handleHideOrUnload = () => {
+    void flushPendingAnalytics();
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      handleHideOrUnload();
     }
   });
+  window.addEventListener('pagehide', handleHideOrUnload);
+}
+
+function getPendingBatch(): PendingAnalyticsBatch {
+  const today = getTodayDateId();
+  if (pendingBatch && pendingBatch.dateId !== today) {
+    // Day rolled over — flush previous day's batch before starting a new one
+    void flushPendingAnalytics();
+  }
+  if (!pendingBatch) {
+    pendingBatch = createEmptyBatch(today);
+  }
+  return pendingBatch;
+}
+
+function scheduleFlush(): void {
+  ensureLifecycleListeners();
+  if (flushTimer !== null) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    void flushPendingAnalytics();
+  }, FLUSH_INTERVAL_MS);
+}
+
+function hasBatchData(batch: PendingAnalyticsBatch): boolean {
+  return (
+    batch.totalViews > 0 ||
+    batch.comparisons > 0 ||
+    batch.quizStarts > 0 ||
+    batch.quizCompletes > 0 ||
+    batch.quizScoreSum > 0 ||
+    batch.mapClicks > 0 ||
+    batch.dreamXiShares > 0 ||
+    batch.statCardDownloads > 0 ||
+    Object.keys(batch.pageViews).length > 0 ||
+    Object.keys(batch.playerViews).length > 0 ||
+    Object.keys(batch.searches).length > 0 ||
+    Object.keys(batch.zeroSearches).length > 0 ||
+    Object.keys(batch.districtClicks).length > 0
+  );
+}
+
+function buildBatchUpdateFields(batch: PendingAnalyticsBatch): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (batch.totalViews > 0) fields.totalViews = increment(batch.totalViews);
+  if (batch.comparisons > 0) fields.comparisons = increment(batch.comparisons);
+  if (batch.quizStarts > 0) fields.quizStarts = increment(batch.quizStarts);
+  if (batch.quizCompletes > 0) fields.quizCompletes = increment(batch.quizCompletes);
+  if (batch.quizScoreSum > 0) fields.quizScoreSum = increment(batch.quizScoreSum);
+  if (batch.mapClicks > 0) fields.mapClicks = increment(batch.mapClicks);
+  if (batch.dreamXiShares > 0) fields.dreamXiShares = increment(batch.dreamXiShares);
+  if (batch.statCardDownloads > 0) fields.statCardDownloads = increment(batch.statCardDownloads);
+
+  for (const [k, v] of Object.entries(batch.pageViews)) {
+    if (v > 0) fields[`pageViews.${k}`] = increment(v);
+  }
+  for (const [k, v] of Object.entries(batch.playerViews)) {
+    if (v > 0) fields[`playerViews.${k}`] = increment(v);
+  }
+  for (const [k, v] of Object.entries(batch.searches)) {
+    if (v > 0) fields[`searches.${k}`] = increment(v);
+  }
+  for (const [k, v] of Object.entries(batch.zeroSearches)) {
+    if (v > 0) fields[`zeroSearches.${k}`] = increment(v);
+  }
+  for (const [k, v] of Object.entries(batch.districtClicks)) {
+    if (v > 0) fields[`districtClicks.${k}`] = increment(v);
+  }
+
+  return fields;
+}
+
+/**
+ * Flushes all buffered analytics events for the session in a single Firestore
+ * write without a preceding getDoc() read (falls back to setDoc only on the
+ * first write of a new day when the document does not yet exist).
+ */
+export async function flushPendingAnalytics(): Promise<void> {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (!pendingBatch || !hasBatchData(pendingBatch)) return;
+
+  const batch = pendingBatch;
+  pendingBatch = null;
+
+  analyticsWriteQueue = analyticsWriteQueue.then(async () => {
+    const ref = doc(db, 'analyticsDaily', batch.dateId);
+    const updateFields = buildBatchUpdateFields(batch);
+
+    try {
+      await updateDoc(ref, {
+        ...updateFields,
+        updatedAt: serverTimestamp(),
+      });
+      recordFirestoreOp({
+        component: 'Analytics / DailyBatch',
+        category: 'Analytics',
+        op: 'write',
+        count: 1,
+        detail: `Flushed batch (${batch.dateId})`,
+      });
+      recordFirestoreOp({
+        component: 'Analytics / DailyBatch',
+        category: 'Analytics',
+        op: 'saved_read',
+        count: 1,
+        detail: 'Skipped pre-read getDoc()',
+      });
+    } catch (err) {
+      if (isFirestoreNotFoundError(err)) {
+        try {
+          await setDoc(ref, {
+            date: batch.dateId,
+            totalViews: batch.totalViews,
+            pageViews: batch.pageViews,
+            playerViews: batch.playerViews,
+            searches: batch.searches,
+            zeroSearches: batch.zeroSearches,
+            comparisons: batch.comparisons,
+            quizStarts: batch.quizStarts,
+            quizCompletes: batch.quizCompletes,
+            quizScoreSum: batch.quizScoreSum,
+            mapClicks: batch.mapClicks,
+            districtClicks: batch.districtClicks,
+            dreamXiShares: batch.dreamXiShares,
+            statCardDownloads: batch.statCardDownloads,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          recordFirestoreOp({
+            component: 'Analytics / DailyBatch',
+            category: 'Analytics',
+            op: 'write',
+            count: 1,
+            detail: `Created daily doc (${batch.dateId})`,
+          });
+        } catch (createErr) {
+          console.warn(
+            '[Analytics] Skipped daily create:',
+            createErr instanceof Error ? createErr.message : createErr
+          );
+        }
+        return;
+      }
+
+      // Analytics must never crash public visitor navigation
+      console.warn(
+        '[Analytics] Skipped counter update:',
+        err instanceof Error ? err.message : err
+      );
+    }
+  });
+
   return analyticsWriteQueue;
 }
 
@@ -179,16 +354,10 @@ export async function trackPageView(pathname: string): Promise<void> {
   const dateId = getTodayDateId();
   if (wasTrackedInSession(`cbd_pv_${dateId}_${pathname}`)) return;
 
-  await applyDailyUpdate(
-    {
-      totalViews: increment(1),
-      [`pageViews.${pageKey}`]: increment(1),
-    },
-    {
-      totalViews: 1,
-      pageViews: { [pageKey]: 1 },
-    }
-  );
+  const batch = getPendingBatch();
+  batch.totalViews += 1;
+  batch.pageViews[pageKey] = (batch.pageViews[pageKey] || 0) + 1;
+  scheduleFlush();
 }
 
 export async function trackPlayerView(playerId: string): Promise<void> {
@@ -198,14 +367,9 @@ export async function trackPlayerView(playerId: string): Promise<void> {
   const dateId = getTodayDateId();
   if (wasTrackedInSession(`cbd_plv_${dateId}_${safeKey}`)) return;
 
-  await applyDailyUpdate(
-    {
-      [`playerViews.${safeKey}`]: increment(1),
-    },
-    {
-      playerViews: { [safeKey]: 1 },
-    }
-  );
+  const batch = getPendingBatch();
+  batch.playerViews[safeKey] = (batch.playerViews[safeKey] || 0) + 1;
+  scheduleFlush();
 }
 
 export async function trackSearchQuery(queryText: string, resultCount: number): Promise<void> {
@@ -215,19 +379,12 @@ export async function trackSearchQuery(queryText: string, resultCount: number): 
   const dateId = getTodayDateId();
   if (wasTrackedInSession(`cbd_sq_${dateId}_${safeKey}`)) return;
 
-  const updateFields: Record<string, unknown> = {
-    [`searches.${safeKey}`]: increment(1),
-  };
-  const createOverrides: Record<string, unknown> = {
-    searches: { [safeKey]: 1 },
-  };
-
+  const batch = getPendingBatch();
+  batch.searches[safeKey] = (batch.searches[safeKey] || 0) + 1;
   if (resultCount === 0) {
-    updateFields[`zeroSearches.${safeKey}`] = increment(1);
-    createOverrides.zeroSearches = { [safeKey]: 1 };
+    batch.zeroSearches[safeKey] = (batch.zeroSearches[safeKey] || 0) + 1;
   }
-
-  await applyDailyUpdate(updateFields, createOverrides);
+  scheduleFlush();
 }
 
 export async function trackComparison(playerAId: string, playerBId: string): Promise<void> {
@@ -235,28 +392,18 @@ export async function trackComparison(playerAId: string, playerBId: string): Pro
   const pairKey = [playerAId, playerBId].sort().join('__');
   if (wasTrackedInSession(`cbd_cmp_${dateId}_${pairKey}`)) return;
 
-  await applyDailyUpdate(
-    {
-      comparisons: increment(1),
-    },
-    {
-      comparisons: 1,
-    }
-  );
+  const batch = getPendingBatch();
+  batch.comparisons += 1;
+  scheduleFlush();
 }
 
 export async function trackQuizStart(): Promise<void> {
   const dateId = getTodayDateId();
   if (wasTrackedInSession(`cbd_qs_${dateId}_${Math.floor(Date.now() / 60000)}`)) return;
 
-  await applyDailyUpdate(
-    {
-      quizStarts: increment(1),
-    },
-    {
-      quizStarts: 1,
-    }
-  );
+  const batch = getPendingBatch();
+  batch.quizStarts += 1;
+  scheduleFlush();
 }
 
 const MAX_QUIZ_SCORE_PER_SUBMISSION = 200;
@@ -267,16 +414,11 @@ export async function trackQuizComplete(score: number, totalQuestions?: number):
       ? Math.min(MAX_QUIZ_SCORE_PER_SUBMISSION, Math.round(totalQuestions))
       : MAX_QUIZ_SCORE_PER_SUBMISSION;
   const safeScore = Math.max(0, Math.min(upperBound, Math.round(score)));
-  await applyDailyUpdate(
-    {
-      quizCompletes: increment(1),
-      quizScoreSum: increment(safeScore),
-    },
-    {
-      quizCompletes: 1,
-      quizScoreSum: safeScore,
-    }
-  );
+
+  const batch = getPendingBatch();
+  batch.quizCompletes += 1;
+  batch.quizScoreSum += safeScore;
+  scheduleFlush();
 }
 
 export async function trackMapDistrictClick(district: string): Promise<void> {
@@ -286,16 +428,10 @@ export async function trackMapDistrictClick(district: string): Promise<void> {
   const dateId = getTodayDateId();
   if (wasTrackedInSession(`cbd_mc_${dateId}_${safeKey}`)) return;
 
-  await applyDailyUpdate(
-    {
-      mapClicks: increment(1),
-      [`districtClicks.${safeKey}`]: increment(1),
-    },
-    {
-      mapClicks: 1,
-      districtClicks: { [safeKey]: 1 },
-    }
-  );
+  const batch = getPendingBatch();
+  batch.mapClicks += 1;
+  batch.districtClicks[safeKey] = (batch.districtClicks[safeKey] || 0) + 1;
+  scheduleFlush();
 }
 
 export async function trackDreamXiShare(mode: string, squadKey?: string): Promise<void> {
@@ -303,14 +439,9 @@ export async function trackDreamXiShare(mode: string, squadKey?: string): Promis
   const safeKey = sanitizeMapKey(squadKey || mode || 'all_time') || 'all_time';
   if (wasTrackedInSession(`cbd_dxs_${dateId}_${safeKey}`)) return;
 
-  await applyDailyUpdate(
-    {
-      dreamXiShares: increment(1),
-    },
-    {
-      dreamXiShares: 1,
-    }
-  );
+  const batch = getPendingBatch();
+  batch.dreamXiShares += 1;
+  scheduleFlush();
 }
 
 export async function trackStatCardDownload(cardKey: string): Promise<void> {
@@ -318,26 +449,62 @@ export async function trackStatCardDownload(cardKey: string): Promise<void> {
   const safeKey = sanitizeMapKey(cardKey || 'card') || 'card';
   if (wasTrackedInSession(`cbd_scd_${dateId}_${safeKey}`)) return;
 
-  await applyDailyUpdate(
-    {
-      statCardDownloads: increment(1),
-    },
-    {
-      statCardDownloads: 1,
-    }
-  );
+  const batch = getPendingBatch();
+  batch.statCardDownloads += 1;
+  scheduleFlush();
 }
 
-export async function fetchAnalyticsDaily(daysLimit: number = 30): Promise<AnalyticsDailyRecord[]> {
+interface CachedAnalyticsSuperset {
+  requestedLimit: number;
+  rows: AnalyticsDailyRecord[];
+}
+
+export async function fetchAnalyticsDaily(
+  daysLimit: number = 30,
+  force: boolean = false
+): Promise<AnalyticsDailyRecord[]> {
+  const boundedLimit = Math.min(Math.max(daysLimit, 1), 90);
+  if (!force) {
+    const cached = getCachedValue<CachedAnalyticsSuperset>(ANALYTICS_CACHE_KEY);
+    if (cached && cached.requestedLimit >= boundedLimit) {
+      const sliced = cached.rows.slice(0, boundedLimit);
+      recordFirestoreOp({
+        component: 'Analytics / DailyReport',
+        category: 'Analytics',
+        op: 'cache_hit',
+        estimatedSavedReads: Math.max(1, sliced.length),
+        detail: `Sliced ${boundedLimit}d from cached ${cached.requestedLimit}d`,
+      });
+      return sliced;
+    }
+  }
+
   const path = 'analyticsDaily';
   try {
     const q = query(
       collection(db, path),
       orderBy('date', 'desc'),
-      limit(Math.min(Math.max(daysLimit, 1), 90))
+      limit(boundedLimit)
     );
     const snapshot = await getDocs(q);
-    return snapshot.docs.map((d) => d.data() as AnalyticsDailyRecord);
+    const rows = snapshot.docs.map((d) => d.data() as AnalyticsDailyRecord);
+    recordFirestoreOp({
+      component: 'Analytics / DailyReport',
+      category: 'Analytics',
+      op: 'read',
+      count: Math.max(1, rows.length),
+      detail: `analyticsDaily (${boundedLimit}d)`,
+    });
+
+    const existing = getCachedValue<CachedAnalyticsSuperset>(ANALYTICS_CACHE_KEY);
+    if (!existing || boundedLimit >= existing.requestedLimit || force) {
+      setCachedValue<CachedAnalyticsSuperset>(
+        ANALYTICS_CACHE_KEY,
+        { requestedLimit: boundedLimit, rows },
+        ANALYTICS_READ_TTL_MS
+      );
+    }
+    return rows;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
